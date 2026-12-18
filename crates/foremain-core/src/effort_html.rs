@@ -44,11 +44,22 @@ fn anchor(group: &str, name: &str) -> String {
     s
 }
 
-/// What changes when the board changes: its JSON without the time it was
-/// made. Two boards with equal digests render the same page, ages aside.
+/// What changes when the page changes: the board's JSON without the time it
+/// was made and without each lane's last activity, which the page does not
+/// show. Two boards with equal digests render the same page, ages aside, so
+/// a busy lane alone never sends the page again.
 pub fn digest(b: &Board) -> String {
     let mut b = b.clone();
     b.at = 0;
+    for l in b
+        .groups
+        .iter_mut()
+        .flat_map(|g| g.entries.iter_mut())
+        .flat_map(|e| e.rows.iter_mut())
+        .flat_map(|r| r.lanes.iter_mut())
+    {
+        l.active = 0;
+    }
     let j = serde_json::to_vec(&b).unwrap_or_default();
     hex(&Sha256::digest(&j)[..8])
 }
@@ -343,7 +354,7 @@ fn title(group: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::effort_board::{Evidence, Focus, Post, board, parse};
+    use crate::effort_board::{Evidence, Focus, Lane, Post, board, parse};
 
     fn sample() -> Board {
         let (rows, problems) =
@@ -353,8 +364,16 @@ mod tests {
                 id: "m1".into(),
                 bus: "b".into(),
                 at: 10_000 - 4000,
-                track: "t".into(),
+                track: "w".into(),
                 text: "alpha <script>".into(),
+            }],
+            lanes: vec![Lane {
+                name: "w".into(),
+                machine: "m".into(),
+                session: "s".into(),
+                state: "idle".into(),
+                waits_on: None,
+                active: 9_000,
             }],
             ..Evidence::default()
         };
@@ -390,11 +409,21 @@ mod tests {
     }
 
     #[test]
-    fn the_digest_ignores_the_time_the_board_was_made() {
+    fn the_digest_ignores_the_time_and_lane_activity_the_page_does_not_show() {
         let a = sample();
         let mut b = a.clone();
         b.at += 50;
         assert_eq!(digest(&a), digest(&b));
+        let lane = b
+            .groups
+            .iter_mut()
+            .flat_map(|g| g.entries.iter_mut())
+            .flat_map(|e| e.rows.iter_mut())
+            .flat_map(|r| r.lanes.iter_mut())
+            .next()
+            .expect("the sample has a lane");
+        lane.active += 50;
+        assert_eq!(digest(&a), digest(&b), "a lane's activity is not shown");
         b.groups.pop();
         assert_ne!(digest(&a), digest(&b));
     }

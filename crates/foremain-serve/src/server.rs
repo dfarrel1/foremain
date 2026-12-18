@@ -146,6 +146,8 @@ struct App {
     now: fn() -> i64,
     /// The last board read and when, shared by every open status page.
     efforts: std::sync::Mutex<Option<(i64, Value)>>,
+    /// Held while the board is read, so one read runs at a time.
+    reading: std::sync::Mutex<()>,
 }
 
 type Shared = Arc<App>;
@@ -342,19 +344,35 @@ async fn state(State(app): State<Shared>, h: HeaderMap) -> Response {
 impl App {
     /// The board, read again when the last read is [`STATUS_EVERY_SECS`]
     /// old.
+    /// The board, read at most once every [`STATUS_EVERY_SECS`]: one read
+    /// runs at a time, and its answer is kept from the time it finished, so
+    /// pages waiting on a slow read take its answer and start no read of
+    /// their own.
     fn efforts_now(&self) -> Value {
-        let now = (self.now)();
-        if let Ok(g) = self.efforts.lock()
-            && let Some((at, v)) = g.as_ref()
-            && now - at < STATUS_EVERY_SECS
-        {
-            return v.clone();
+        let fresh = || {
+            let g = self.efforts.lock().ok()?;
+            let (at, v) = g.as_ref()?;
+            ((self.now)() - at < STATUS_EVERY_SECS).then(|| v.clone())
+        };
+        if let Some(v) = fresh() {
+            return v;
+        }
+        let _one = self.reading.lock();
+        if let Some(v) = fresh() {
+            return v;
         }
         let v = self.backend.efforts();
         if let Ok(mut g) = self.efforts.lock() {
-            *g = Some((now, v.clone()));
+            *g = Some(((self.now)(), v.clone()));
         }
         v
+    }
+
+    /// Whether the device key in `h` still names a paired device. No rate
+    /// gate: an open stream asks before each event.
+    fn paired(&self, h: &HeaderMap) -> bool {
+        let key = header_str(h, "x-foremain-device");
+        !key.is_empty() && self.devices.authenticate(key, (self.now)()).is_some()
     }
 }
 
@@ -371,7 +389,8 @@ async fn status(State(app): State<Shared>, h: HeaderMap) -> Response {
 
 /// The board pushed as server-sent events: one `board` event now and one
 /// each time its digest changes, read every [`STATUS_EVERY_SECS`]; the
-/// stream ends after [`STATUS_STREAM_SECS`] and the page reconnects.
+/// stream ends after [`STATUS_STREAM_SECS`] and the page reconnects. The
+/// device is checked before each event, so a revoked one gets nothing more.
 async fn status_stream(State(app): State<Shared>, h: HeaderMap) -> Response {
     use axum::response::sse::{Event, KeepAlive, Sse};
     if let Err(f) = app.device(&h) {
@@ -379,29 +398,34 @@ async fn status_stream(State(app): State<Shared>, h: HeaderMap) -> Response {
     }
     let until = tokio::time::Instant::now() + std::time::Duration::from_secs(STATUS_STREAM_SECS);
     let every = std::time::Duration::from_secs(STATUS_EVERY_SECS.unsigned_abs());
-    let stream = futures_util::stream::unfold(
-        (app, String::new(), true),
-        move |(app, last, first)| async move {
-            loop {
-                if !first || !last.is_empty() {
-                    tokio::time::sleep(every).await;
-                }
-                if tokio::time::Instant::now() >= until {
-                    return None;
-                }
-                let a = app.clone();
-                let v = blocking(move || a.efforts_now()).await.ok()?;
-                let digest = v
-                    .get("digest")
-                    .and_then(Value::as_str)
-                    .map_or_else(|| v.to_string(), str::to_owned);
-                if digest != last || first {
-                    let ev = Event::default().event("board").data(v.to_string());
-                    return Some((Ok::<_, std::convert::Infallible>(ev), (app, digest, false)));
+    let stream =
+        futures_util::stream::unfold((app, String::new(), true), move |(app, last, first)| {
+            let h = h.clone();
+            async move {
+                loop {
+                    if !first || !last.is_empty() {
+                        tokio::time::sleep(every).await;
+                    }
+                    if tokio::time::Instant::now() >= until {
+                        return None;
+                    }
+                    let (a, hh) = (app.clone(), h.clone());
+                    if !blocking(move || a.paired(&hh)).await.unwrap_or(false) {
+                        return None;
+                    }
+                    let a = app.clone();
+                    let v = blocking(move || a.efforts_now()).await.ok()?;
+                    let digest = v
+                        .get("digest")
+                        .and_then(Value::as_str)
+                        .map_or_else(|| v.to_string(), str::to_owned);
+                    if digest != last || first {
+                        let ev = Event::default().event("board").data(v.to_string());
+                        return Some((Ok::<_, std::convert::Infallible>(ev), (app, digest, false)));
+                    }
                 }
             }
-        },
-    );
+        });
     Sse::new(stream)
         .keep_alive(KeepAlive::default())
         .into_response()
@@ -755,6 +779,7 @@ pub fn router(settings: Settings, backend: Arc<dyn Backend>, now: fn() -> i64) -
         gate: Gate::default(),
         now,
         efforts: std::sync::Mutex::new(None),
+        reading: std::sync::Mutex::new(()),
     });
     Router::new()
         .route("/api/pair", post(pair))
