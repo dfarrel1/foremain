@@ -1,6 +1,6 @@
 # foremAIn: design
 
-**Status:** partly built. Status words in this document: **built** = code, tests, and measured against the real harness or tool; **written** = code and tests on recorded or fixture input, not yet measured against the real harness; **designed** = decided, no code. Built today: phases 0 to 6 of section 17 (workspace, tracks, guards and the hook dispatcher, the Codex CLI adapter and the git fallback, the tools, the bus and `abusd`, sessions, `top`, `lens`, asks and maps), T0 (team data model), P0 (`foremain converge`) and F0 (`foremain forge`). In phase 9 the pi adapter is built: `cargo xtask harness-check pi` passes against the real pi on a local model (17). The Hermes adapter and the Gemini CLI and Antigravity adapters are written: each stays written until the harness check passes against that harness. Phase 11 (launch) is partly built: the release workflow, cargo-dist archives, `SHA256SUMS`, `install.sh`, the marketplace entry pinned to the tag, the install-paths CI job and the project page in `site/` are built; v0.1.0 is the first release, with build attestations, and crates.io publishing and the `foremain.wasm` in the tag's tree are designed. Phase 10 (phone) is partly written: `foremain serve` with pairing, device revoke, request checks, the app shell and its offline cache, and notifications of new asks by ntfy and by Web Push (VAPID, RFC 8291 encryption) are written; the real-device gate has not run. T1 (team mode) is partly written ahead of launch: `abusd` takes the team space, members, trusted keys and team link from the applied team directory and reloads it without a restart (20.8). Designed: phases 7, 8, 12, the rest of 10 and T1, T2, F1, remote workers (23), the token economy (24), observability (26) autonomy by model capability (29), and peripheral awareness (30) apart from `foremain peripheral fingerprint`, `diff`, `fleet`, its OpenTelemetry export, the `top` drift badge, the keeper's daily check, machine resources in `top` (30.8) and the converge entries, which are written, specialist routing (40), and capacity awareness (31) apart from limit recovery in the keeper and the re-login fix in the accounts view, which are written. Link health and repair for the bus are written (12.1): two-way canaries, the repair ladder, `foremain bus status` and `foremain bus repair`. Deterministic rewrites and review gates (33), the adoption-ranked adapters (34), and links and files per session (37) are designed. The daily inchworm review (15.10) is written. The inchworm gate for long runs (38) is written apart from its callers. The runtime priors catalog and its canaries (44) are partly built. The account-holding drive (42) is designed, with its decision written. The work graph and its reconciler (43) are written. Fleet failover (45) is written, with a simulated three-machine fleet test. Hunger and goldilocks (46) are written in shadow mode, proposing and acting on nothing; acting on lanes, machines and CI runner bounds is designed. Security and privacy for more than one person (39) is designed, with its first slice written: the redaction corpus, redaction of bus messages, phone output and push, and the fresh-install test, and the evidence page. Each section below marks what it describes when that differs from this line.
+**Status:** partly built. Status words in this document: **built** = code, tests, and measured against the real harness or tool; **written** = code and tests on recorded or fixture input, not yet measured against the real harness; **designed** = decided, no code. Built today: phases 0 to 6 of section 17 (workspace, tracks, guards and the hook dispatcher, the Codex CLI adapter and the git fallback, the tools, the bus and `abusd`, sessions, `top`, `lens`, asks and maps), T0 (team data model), P0 (`foremain converge`) and F0 (`foremain forge`). In phase 9 the pi adapter is built: `cargo xtask harness-check pi` passes against the real pi on a local model (17). The Hermes adapter and the Gemini CLI and Antigravity adapters are written: each stays written until the harness check passes against that harness. Phase 11 (launch) is partly built: the release workflow, cargo-dist archives, `SHA256SUMS`, `install.sh`, the marketplace entry pinned to the tag, the install-paths CI job and the project page in `site/` are built; v0.1.0 is the first release, with build attestations, and crates.io publishing and the `foremain.wasm` in the tag's tree are designed. Phase 10 (phone) is partly written: `foremain serve` with pairing, device revoke, request checks, the app shell and its offline cache, and notifications of new asks by ntfy and by Web Push (VAPID, RFC 8291 encryption) are written; the real-device gate has not run. T1 (team mode) is partly written ahead of launch: `abusd` takes the team space, members, trusted keys and team link from the applied team directory and reloads it without a restart (20.8). Designed: phases 7, 8, 12, the rest of 10 and T1, T2, F1, remote workers (23), the token economy (24), observability (26) autonomy by model capability (29), placement (48), and peripheral awareness (30) apart from `foremain peripheral fingerprint`, `diff`, `fleet`, its OpenTelemetry export, the `top` drift badge, the keeper's daily check, machine resources in `top` (30.8) and the converge entries, which are written, specialist routing (40), and capacity awareness (31) apart from limit recovery in the keeper and the re-login fix in the accounts view, which are written. Link health and repair for the bus are written (12.1): two-way canaries, the repair ladder, `foremain bus status` and `foremain bus repair`. Deterministic rewrites and review gates (33), the adoption-ranked adapters (34), and links and files per session (37) are designed. The daily inchworm review (15.10) is written. The inchworm gate for long runs (38) is written apart from its callers. The runtime priors catalog and its canaries (44) are partly built. The account-holding drive (42) is designed, with its decision written. The work graph and its reconciler (43) are written. Fleet failover (45) is written, with a simulated three-machine fleet test. Hunger and goldilocks (46) are written in shadow mode, proposing and acting on nothing; acting on lanes, machines and CI runner bounds is designed. Security and privacy for more than one person (39) is designed, with its first slice written: the redaction corpus, redaction of bus messages, phone output and push, and the fresh-install test, and the evidence page. Each section below marks what it describes when that differs from this line.
 
 **Repository:** `github.com/dfarrel1/foremain`.
 
@@ -4258,7 +4258,7 @@ moves/<id>.yaml                      a failover move: plan, approval, result (fl
 rescues/<machine>/<lane>.yaml        what a returning machine rescued (fleet-rescue.v1)
 ```
 
-**Who writes what.** A machine writes only `machines/<itself>.json`, its own register files, its own rescue records, and the files of lanes whose lease it holds. A lease changes hands only through a move or an expired-lease take (45.4). Most files therefore have one writer. Two files can have two: a lease, when two machines take it at once or a move transfers it, and a move record, which the proposer writes and whichever machine approves it rewrites.
+**Who writes what.** A machine writes only `machines/<itself>.json`, its own register files, its own rescue records, and the files of lanes whose lease it holds. A lease changes hands only through a move, an expired-lease take (45.4) or a placement (48.5), which writes a lease for the machine it chose. Most files therefore have one writer. Two files can have two: a lease, when two machines take it at once or a move transfers it, and a move record, which the proposer writes and whichever machine approves it rewrites.
 
 **Sync.** The clone lives at `${XDG_STATE_HOME}/foremain/fleet/`. The keeper syncs it every 60 seconds: fetch, replay this machine's uncommitted changes as one commit on the fetched tip, push without force, and on a non-fast-forward rejection fetch and replay again, up to three attempts. This is the loop issue claims use without a forge (21.5). A replay that conflicts is settled, never left half done: the remote's version of the file wins, so the machine that pushed first keeps its write, with one exception: of two versions of a move record, an applied one wins over a proposed one. The sync names each file whose local change it dropped. No conflict leaves a commit in the clone that cannot be replayed, so one conflict never stops a machine's later syncs. `foremain fleet sync` runs one sync now. `foremain fleet path` prints the clone's directory, where a person edits briefs and registers with any editor; the next sync pushes them.
 
@@ -4326,7 +4326,7 @@ Each heartbeat carries the machine's capacity:
 
 The heartbeat's `capacity` holds the slots, the lanes held now (this machine's unexpired leases), the free disk of the filesystem holding the home directory, whether any headroom item (30.8) is critical, the five-minute load per core, and each account's used percent, whether a limit is used up, and its sessions. `foremain fleet status` shows free slots and free disk per machine.
 
-**Placing a lane.** A machine is a candidate when it is live, its headroom is not critical, it has at least `fleet.min_disk_gib` free (default 20), it has a free slot, and at least one of its accounts has room under the ceiling (a machine that read no account's usage stays a candidate, unless every account it lists is used up). Lanes go to the candidate with the most free slots, then the most account room, then the lowest load per core, and no machine receives more lanes than it has free slots. A lane starts on the account with the most room on its target machine (31.4).
+**Placing a lane.** A machine is a candidate when it is live, its headroom is not critical, it has at least `fleet.min_disk_gib` free (default 20), it has a free slot, and at least one of its accounts has room under the ceiling (a machine that read no account's usage stays a candidate, unless every account it lists is used up). Lanes go to the candidate with the most free slots, then the most account room, then the lowest load per core, and no machine receives more lanes than it has free slots. A lane starts on the account with the most room on its target machine (31.4). Placement (48) is designed to replace this ordering with one rule, by measured headroom, for every lane start and restart.
 
 ### 45.8 Commands
 
@@ -4447,7 +4447,7 @@ A value that cannot be used (a window that is not `HH:MM-HH:MM`, a negative cap,
 **Decisions**, in this order:
 
 1. **Machines.** A machine over its band's `high`, critical, or under `fleet.min_disk_gib` free gets no new lane (`hold`, with the reason). Its free slots are its slots minus its lanes or busy sessions, whichever is more, since a session started by hand holds no lease and still takes a slot. Only the allowed number of machines take lanes; under fewer than are up, lanes stay where most already run.
-2. **Starts.** Each ready item, most urgent first (the critical path, then least slack), gets a `start` card on the machine with the most free slots and an account with room: allowed, under its usage ceiling, under its lane count, and without a used-up limit.
+2. **Starts.** Each ready item, most urgent first (the critical path, then least slack), gets a `start` card on the machine with the most free slots and an account with room: allowed, under its usage ceiling, under its lane count, and without a used-up limit. Placement (48, designed) moves this choice to the rule every lane start uses.
 3. **Ready work left over** gets one card saying why it waits: no account has room, one start per account per pass, every allowed machine is full, or no spend cap allows another machine. When adding a machine is all that stands in its way and the limits permit one, the card is `add machine`.
 4. **Idle sessions.** A session idle past `idle_after` that holds nothing gets `stop`. One that holds open work (uncommitted or unpushed changes, an open branch) gets `hand off`: push or pass the work on first, never close it. One waiting on something still alive, working, or recently active is left alone.
 
@@ -4473,3 +4473,82 @@ Each kind of capacity is changed through one provider interface, so the decision
 **Work machines are changed through the deployment's repository.** Goldilocks holds no cloud credentials. To add or remove a machine it opens a change in the deployment's repository that adds or removes one work-host instance, and stops there: a person reviews and applies it. Every machine it adds sets `retire_after`. To remove a machine it first proposes stopping it with its disk kept; it proposes destroying the machine only once `retire_after` has passed or a person says to.
 
 Acting keeps every rule of 46.4: a session holding open work is handed off before it is stopped and is never closed with work on it; an added machine needs both limits set; bursts only as the level allows. Each action is recorded with the card it carried out. The page is one status view with the level as a single control and the limits it implies beside it, in the house style, light and dark.
+
+## 48. Placement: where a lane starts and restarts
+
+**Status:** designed, not built. It is built as part of HUNGER step 2 (48.7).
+
+Every lane start and restart goes to the machine and account with the most measured headroom that the hunger setting (46) allows. One rule makes that choice for every path that starts a lane: a person's `lane start`, goldilocks' start cards (46.4), the failover plan (45.5) and a lane restarted after a hand-off. The rule reads only the fleet store, so placing a lane never waits on another machine over SSH, and the target machine starts the lane itself through its lease (45.4). It replaces interim scripts that score each host over SSH as (cores − load) / cores − 0.01 per session and start the lane there in tmux.
+
+### 48.1 Terms
+
+| Term | Meaning |
+|---|---|
+| placement | the choice of a machine and an account for one lane, recorded in the fleet store |
+| new lane | a lane with no lease yet |
+| restart | a lane that already has a lease: a failover move, or a lane whose session ended (a hand-off, a crash) and starts again |
+| headroom | how far a machine's load per core is under the `high` of its band (46.1), after the lanes placed on it that its load does not show yet |
+| pending | a placement whose lane the target's heartbeat does not show running yet |
+
+### 48.2 Who asks for a placement
+
+| Caller | What is placed | Status |
+|---|---|---|
+| `foremain lane start <lane> --place` | a new lane, or a restart of a lane this machine holds | designed |
+| `foremain lane restart <lane>` | a restart: the lane's session has ended, and the lane may go to another machine | designed |
+| goldilocks (46.4) | each `start` card's machine and account | written as proposals in shadow mode, with its own ordering; moves to this rule |
+| the failover plan (45.5) | each lane of a severed machine | written with the ordering of 45.7; moves to this rule |
+| limit recovery (31.3) | the account only: a stopped session resumes on its own machine | written; unchanged |
+| session restore at boot (36.3) | nothing: restore brings back this machine's own sessions | written; unchanged |
+
+Lanes are placed only on fleet machines (45.1). A remote worker (23) runs no agent session, so it is never a target; a job a lane sends to a worker (23.8) runs on the worker and does not count against the lane's machine.
+
+### 48.3 Inputs
+
+- **Machines:** each live machine's heartbeat in the fleet store (45.3, 45.7): its five-minute load per core, cores, slots and lanes held, free disk, whether any headroom item is critical, its busy sessions, and each account's room. A heartbeat older than two `fleet.heartbeat` periods is not read for placement; the machine is named with its age.
+- **Pending placements:** `registers/placements/<machine>.jsonl` (45.2), one line per placement written by the machine that placed it: the time, the lane, the target, the account and whether it was a restart. A lane counts as pending on its target until its session has run there for 5 minutes, the time the five-minute load average takes to show most of it: a placement whose session the target's heartbeat does not show yet, or a session that heartbeat shows started less than 5 minutes ago. A placement whose session has not appeared after three heartbeats stops counting and is named as not started.
+- **The hunger setting:** what is allowed (46.3): the level, how many machines take lanes, lanes per account, the usage ceiling, the accounts new lanes may use, and whether bursts are on.
+
+### 48.4 The rule
+
+**Candidates.** A machine is a candidate when it is live, no headroom item is critical, it has `fleet.min_disk_gib` free, it has a free slot after its pending placements, its load per core is under its band's `high`, and one of its accounts has room. When the setting allows fewer machines than are up, only the allowed number take lanes, the ones already carrying the most lanes (46.4).
+
+**Headroom.** For a candidate, headroom = `high` − load per core − pending × lane load ÷ cores. Lane load is the machine's own measure: its load per core times its cores (the five-minute load average), divided by its busy sessions; with no busy session, one core. Counting pending placements keeps two placements in one minute from both choosing the machine whose load has not risen yet.
+
+**Choice.** The lane goes to the candidate with the most headroom; ties go to the most free slots, then the most account room, then the machine's name. On that machine it takes the account with room that is least used, then the one with fewest sessions. An account has room when the setting allows it, its usage was read, it is under the ceiling and under the lanes per account, counting pending placements, and none of its limits is used up. Without bursts an account takes one start per minute, counted from the placements register across every machine.
+
+**New lanes and restarts.** A new lane is placed only at a level that starts new lanes; at `off` it is refused with the level named. `off` lets running lanes finish, so at `off` a lane whose session was running is still restarted: a failover move, and a lane whose session ended without a hand-off or stop card (a crash, a machine restart). A lane handed off or stopped (its lease released, or a `hand off` or `stop` card carried out, 46.6) is not restarted at `off`, so `off` drains. Such a restart is held by the deployment's limits alone: an account has room when it is not used up, is under `max_lanes_per_account` when the limits set one, and is allowed by `accounts`; no level's ceiling or lane count applies, since the restart replaces a session that was already counted. The machine conditions (live, not critical, disk, a free slot, under its band) hold at every level.
+
+**No candidate.** A new lane waits and the answer names each machine's reason (over its band, no free slot, no account with room, heartbeat too old). When adding a machine is all that stands in the way and the limits permit one, goldilocks proposes `add machine` (46.4, 46.6). A restart with no candidate waits and is tried again at each fleet sync; it is named once, as failover names `no room` (45.5), and again only when the reason changes. A person can still start a lane on a named machine with `lane start --on <machine>`, which skips the rule but not the lease.
+
+### 48.5 Starting the lane on its machine
+
+A placement starts a lane by writing its lease, never by reaching into the target.
+
+1. The placing machine syncs the fleet store, places the lane, and writes the lease with the target as `owner` and the placement line to its register, in one sync. A new lane's lease starts at generation 1. A restart raises the generation and sets `moved_from`; it is refused, naming the holder, when another machine holds an unexpired lease on the lane, as `lane take` refuses (45.4).
+2. After the sync the placing machine reads the lease again, as `lane take` does. Two machines placing one lane in the same minute both write its lease, and the sync keeps the version pushed first. The machine whose lease is not the one kept appends a line to its register voiding its placement, so it never counts as pending, and reports that the lane was placed by the other machine, naming the target.
+3. The target's keeper, on its next sync, sees a lease it holds with no live session and starts the lane once per generation, as it starts a moved lane (45.5): the checkout, the harness in a tab named after the lane, the brief as the first prompt. It uses the account the placement named while that account still has room, and otherwise picks one by the rule of 48.4 on its own machine.
+4. When the lane ran on another live machine before, that machine reads on its next sync that it no longer holds the lane and stands down (45.6): it ends the lane's local session if one still runs and pushes the lane's unpushed work to a rescue branch for the new holder.
+
+A lane reaches its target within two fleet syncs, about two minutes at the default 60-second sync. Without `fleet.repo` the fleet is this machine alone: `lane start --place` checks this machine against the rule and the setting and starts the lane here or refuses.
+
+### 48.6 Commands and what a person sees
+
+| Command | Does |
+|---|---|
+| `foremain lane place <lane> [--restart] [--json]` | Shows where the lane would go and writes nothing: every machine with its headroom, free slots, best account and, for a machine that is not a candidate, why |
+| `foremain lane start <lane> --place` | Places the lane and writes its lease (48.5) |
+| `foremain lane start <lane> --on <machine>` | Writes the lease for the named machine without the rule |
+| `foremain lane restart <lane> [--here]` | Places a lane whose session has ended; `--here` keeps it on this machine |
+
+Each placement posts one bus line on the `capacity` topic naming the lane, the target, the account and the headroom it had. `foremain hunger` lists pending placements beside the proposals.
+
+### 48.7 Build order
+
+Each step is one pull request with its tests, as part of HUNGER step 2.
+
+| Step | Builds |
+|---|---|
+| PL1 | The rule in `foremain_core::placement`, with the placements register and `lane place`. `fleet::place` (45.7) and `goldilocks::place` (46.4) call it, so failover, goldilocks and a person's start choose the same way |
+| PL2 | `lane start --place`, `--on` and `lane restart`: the lease written for the target, the target's keeper starting the lane, the earlier machine standing down, the bus line |
+| PL3 | The simulated fleet test of 45.11 (FL7) extended: three machines with different loads, two placements in one minute spread by the pending count, a restart that moves a lane and the earlier machine standing down |
