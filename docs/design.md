@@ -4745,7 +4745,13 @@ P(block within w) = 1 − B(a, b + w) / B(a, b)        B is the beta function
 
 `w` is the overlap for a pair edge and the node's forecast remaining hours for a queue edge. A node pair with several pair substrates combines them as `1 − Π(1 − P)`. A queue edge's share for one named blocking node is its chance times that node's share of the blocks observed there, or an equal share among the other active users before any are.
 
-**Expected wait.** The lengths of finished blocks are fitted per kind by the log-normal model of workgraph.md, prior median 1 hour and P90 6 hours. A block still open is scored by its survival, as an open node is. The expected wait shown for an edge is `P(block within w)` times the median length, with the P10 to P90 length beside it.
+**Expected wait.** The lengths of finished blocks are fitted per kind by the log-normal model of workgraph.md, prior median 1 hour and P90 6 hours. A block still open is scored by its survival, as an open node is. The expected wait shown for an edge is `P(block within w)` times the mean length, with the P10 to P90 length beside it. The mean is that of the log-normal with the fitted median and P90:
+
+```
+mean = median × exp(σ² / 2)        σ = ln(P90 / median) / 1.2816
+```
+
+It is 2.7 hours at the prior. The mean is used because a few long blocks carry most of the waiting, which a median leaves out. The figure covers the first block in `w`; later ones are not added.
 
 **Communication.** Each pair of sessions that own active nodes has a Gamma distribution over exchanges per hour, updated by adding exchanges to its shape and hours both were live to its rate. The prior shape is 1, with a mean of 1 per hour when their nodes share a pair substrate or a `lock`, `signer` or `record`, and 0.1 per hour otherwise. The predicted count over `w` hours is negative binomial. Exchanges are counted because messages come in bursts: over three days of one deployment's bus, hourly message counts of the busier pairs varied up to 3.8 times as much as a Poisson rate allows at the 90th percentile, and hourly exchange counts 1.0 to 1.2 times. One session owning both nodes needs no exchange.
 
@@ -4783,15 +4789,16 @@ Every pass scores each edge's last 24 hours against the prediction made before t
 
 With many edges some fall outside by chance, so the status shows the number of surprising edges beside the number chance alone allows, at most one in ten. An edge is put to a person only when its bits pass `log₂(20 × edges scored)`, which holds false raises to about one pass in twenty. Coupling surprise has its own total and does not enter drift (drift.md), whose ledger counts nodes.
 
-The share of edges inside their interval is kept per kind. It should be at least 0.90; a kind below 0.80 with at least 10 scored days is marked `provisional` and does not hold work back (51.8).
+The share of edges inside their interval is kept per kind. It should be at least 0.90. A kind is `provisional` until it has 10 scored days, which are days on which at least one of its edges was scored, and again whenever its share falls below 0.80. A provisional kind holds no work back (51.8), so a starting prior never does.
 
 ### 51.6 Separable work
 
-A node is **separable** when all three hold:
+A node is **separable** when both hold:
 
 1. its chance of a block with each active node over their overlap, in either direction, is under 0.10 (`coupling.separable_below`);
-2. it shares no `lock`, `signer` or `record` with an active node;
-3. its chance of waiting on its `branch` and `reviewers` is under 0.5 (`coupling.hold_above`).
+2. it shares no `lock`, `signer` or `record` with an active node.
+
+Its expected waits on its `branch` and `reviewers` are shown beside it and do not change the answer: almost every node has them, and the owners of two nodes cannot shorten them by talking to each other.
 
 Separable nodes start in parallel as fast as hunger allows. Their brief says that no coordination is needed and names the paths they own; they post their result and nothing else. The estimate used is the mean, because starting separable work wrongly costs one wait, and withholding it costs the whole time it could have run.
 
@@ -4812,7 +4819,7 @@ For each coupled edge, worst expected wait first and the critical path ahead of 
 | `record` | one record covers a batch, naming each exact head | the authority judges every head it names |
 | `record`, `branch` | move the check to the point it protects, such as a disclosure check at publication instead of at merge | nothing it guards against can happen before it runs, it reads the same inputs, and it refuses the same cases |
 | `reviewers` | review the critical path first; authors take their next node while waiting | the number and independence of reviews is unchanged |
-| any | **serialize**: one owner, critical path first, then shortest | always |
+| any | **serialize**: one owner, critical path first, then shortest | the fallback when no move above passes. It keeps every check and review, and can finish later than nodes that sometimes wait, so its forecast is printed with it |
 
 **The no-harm rule.** A move is proposed only when all of these hold, and the proposal prints each with its evidence:
 
@@ -4824,13 +4831,22 @@ For each coupled edge, worst expected wait first and the critical path ahead of 
 | Delivery is no later | the program's forecast is run with the move and without it, from the same seed; its P50 and P90 finish may not be later |
 | It can be undone | the move names its undo |
 
-When a condition fails, the next move is tried. When one cannot be checked by code, the proposal says which, and goes to a person as a question. When no move passes, the pass proposes to serialize under one owner and names the condition that ruled out the others. Moving a check, changing what a record covers and changing who signs always need a person, whatever the conditions say.
+When a condition fails, the next move is tried. When one cannot be checked by code, the proposal says which, and goes to a person as a question. When no move passes, the pass proposes to serialize under one owner, names the condition that ruled out each of the others, and prints the program's P50 and P90 finish serialized and as it stands. When serialized is later, the proposal says by how much, and a person chooses between the two. Moving a check, changing what a record covers and changing who signs always need a person, whatever the conditions say.
 
 Moves are suggestions (43.7). The reconciler carries out none of them.
 
 ### 51.8 What uses the result
 
-**Hunger (46.4).** A ready item whose chance of waiting on active work is at or above `coupling.hold_above` gets no `start` card. Its card says what it waits for, and the item is offered to the session that owns the substrate as its next one. Separable items take the freed capacity. An item that others wait for is never held for this reason. Hunger follows the estimates in shadow mode first, as it does its other decisions (46.5).
+**Hunger (46.4).** A ready item is held, which means it gets no `start` card, when one edge meets all of these:
+
+| Condition | Why |
+|---|---|
+| The edge is a `lock`, `signer` or `record` that active nodes are using, or a `path` pair edge with an active node | a second lane cannot make progress there. `branch` and `reviewers` never hold an item, since its author works on while they wait |
+| Its expected wait is at least `coupling.hold_above` (default 0.5) of the item's forecast remaining hours | an hour's wait in a 28-hour item leaves 27 hours of work |
+| Its kind is not `provisional` (51.5) | an assumption holds nothing until it has been scored |
+| No other node waits for the item | holding it would hold them too |
+
+The card of a held item says what it waits for, and the item is offered to the session that owns the node it would wait on as its next one. Separable items take the freed capacity. The hold ends when the substrate is free, or once the expected wait has passed, and an item is held once. It then starts, so its hours become trials and a hold that was wrong is learned from. Hunger follows the estimates in shadow mode first, as it does its other decisions (46.5).
 
 **Placement (48).** Its rule is unchanged: it chooses the machine for what hunger starts. Coupling decides whether another lane helps, and has no bearing on where it runs.
 
@@ -4867,15 +4883,17 @@ Coupling is advice on top of the reconciler, so every failure falls back to the 
 
 ### 51.11 The test day
 
-One invented day of records is the acceptance test of the whole section, with the couplings a busy program shows in practice. Each row must come out as written, and the five unrelated efforts must never be held.
+One invented day of records is the acceptance test of the whole section, with the couplings a busy program shows in practice. Ten scored days come before it, so no kind is provisional unless the row says so. Each row must come out as written, and the five unrelated efforts must never be held.
 
 | In the records | Expected result |
 |---|---|
-| Two sessions deploy under one lock | `lock` edge above `hold_above`; one owner runs both |
+| Two sessions deploy under one lock | the expected wait on the `lock` edge is above `hold_above` of the second deploy's hours, so it is held; one owner runs both |
 | A branch moves under trees built by hand from its tip | `branch` blocks above the interval; pin a commit per run |
 | Every change waits for one signer | `signer` is the top edge by expected wait; sign in batches, and a question to a person about a second signer |
 | A release record is needed for each of 100 pull requests | `record` edge; one record per batch, and a question to a person about checking at publication |
 | A rule sends every change through one account's review | `reviewers` blocks above the interval; critical path first, with no proposal to review less |
+| Every node, the five unrelated efforts included, needs the same reviewers, who are busy all day | `reviewers` blocks above the interval; no node is held, and the five stay separable |
+| Two nodes change one file, and nothing has been scored yet | not separable; neither is held, because `path` is provisional |
 | Stall alerts make up most of a busy hour's posts | counted as noise; no exchange, no edge |
 | Five efforts in separate repositories or paths | all separable; no exchange predicted above 0.1 per hour |
 | Two nodes with no shared substrate block each other three times | surprising under `none`; asks for the `uses` line |
