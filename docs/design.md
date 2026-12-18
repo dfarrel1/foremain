@@ -4599,7 +4599,7 @@ The hunter finds work that looks alive and is not, saves anything unsaved, clear
 | cause | what produced the zombie: its kind and its source, the lane, role or run that started it (49.5) |
 | hunt | one pass of the rules: a dry run, or a clean that acts |
 | foremAIn-started session | a session with a ledger entry (36.2) that names a role or a lane, or that a lane's lease names; every other session is a person's own |
-| open work | uncommitted changes or unpushed commits in the session's folder, a branch or worktree it holds, an open node of a `dag.graphs` program (43) that names it as owner, or a lease (45.4) that names it |
+| open work | uncommitted changes or unpushed commits in the session's folder, a branch or worktree it holds, an open node of a `dag.graphs` program (43) that names it as owner, or a lease (45.4) that names it, except when hunger closes a lane it holds (46.7): closing releases that lease |
 | declared wait | a wait the session view reads for the session (`session_view::declared`): a ledger run in `running` state, an interval loop, an open ask, a job it started |
 | rate | findings per 100 foremAIn-started sessions, by cause, per week |
 
@@ -4616,7 +4616,7 @@ Goldilocks' idle-session step (46.4, step 4) and the hunter use one function for
 
 No record gives the moment a wait ended, so the keeper's minute look, and each `foremain hunt`, keep in `${XDG_STATE_HOME}/foremain/hunt/watch.json` when each ended wait and each lane without a session was first seen so. `hunt.wake_after` and the two heartbeats of `lease-without-session` count from there. After a gap in the looks of more than two heartbeats the first times start again. A session whose folder cannot be read is listed as not judged.
 
-This keeps the rule of 46.4 and 46.6 that a session with open work is handed off and never closed. A session that owns an open node is handed off here; the work graph also sees the node go silent and offers its own `wake` or `reassign` (43.6). Goldilocks' `wake` card for an ended wait and its use of this function are built in HZ4.
+This keeps the rule of 46.4 and 46.6 that a session with open work is handed off and never closed. The one exception is the lease: when hunger closes an idle lane this machine holds (46.7), the lane's lease alone is not open work, since closing releases it first. A lane whose work node is open is still handed off there, never closed. A session that owns an open node is handed off here; the work graph also sees the node go silent and offers its own `wake` or `reassign` (43.6). Goldilocks' `wake` card for an ended wait and its use of this function are built in HZ4.
 
 ### 49.3 Other kinds and their rules
 
