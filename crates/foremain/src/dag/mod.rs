@@ -8,6 +8,7 @@
 //! `gh`), acts (`act`) and keeps the state folder.
 
 pub mod act;
+pub mod coupling;
 pub mod gh;
 pub mod read;
 
@@ -1041,6 +1042,15 @@ pub fn command() -> Command {
                 .arg(Arg::new("offline").long("offline").action(ArgAction::SetTrue).help("Make no GitHub call: read the cache only")),
         )
         .subcommand(
+            Command::new("coupling")
+                .about("What active nodes share, how likely each is to wait on another or on a shared queue and for how long, the exchanges expected between owners, and the work that needs no coordination (design 51)")
+                .arg(file_arg())
+                .arg(Arg::new("json").long("json").action(ArgAction::SetTrue).help("Print the predictions as JSON"))
+                .arg(Arg::new("node").long("node").value_name("ID").help("Explain one node: what it shares and each estimate with its counts and interval"))
+                .arg(Arg::new("top").long("top").value_name("N").value_parser(clap::value_parser!(usize)).default_value("10").help("Edges and owner pairs to list"))
+                .arg(Arg::new("offline").long("offline").action(ArgAction::SetTrue).help("Make no GitHub call: read the cache only")),
+        )
+        .subcommand(
             Command::new("reconcile")
                 .about("Run passes: read, decide, carry out the granted actions, write the state and audit log")
                 .arg(file_arg())
@@ -1143,36 +1153,9 @@ pub fn run(m: &ArgMatches, sys: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>)
                 1
             }
         },
-        Some(("status", sm)) => {
-            let (ctx, cfg) = match ctx_or_exit(sys, io.err) {
-                Ok(c) => c,
-                Err(c) => return c,
-            };
-            match real_pass(
-                &ctx,
-                &cfg,
-                &file(sm),
-                Mode {
-                    offline: sm.get_flag("offline"),
-                    ..Mode::default()
-                },
-            ) {
-                Ok(r) => {
-                    let back = crate::status_links::back(&ctx, |i| {
-                        r.status
-                            .nodes
-                            .iter()
-                            .map(|n| crate::ask_cmd::node_of(&r.status.program, "", n))
-                            .map(|n| (effort_links::node_key(&n), i.of_node(&n)))
-                            .collect()
-                    });
-                    print(&r, sm.get_flag("json"), back.as_ref(), io);
-                    0
-                }
-                Err(p) => refused(io.err, &p),
-            }
-        }
+        Some(("status", sm)) => status_cmd(sm, &file(sm), sys, io),
         Some(("drift", sm)) => drift_cmd(sm, &file(sm), sys, io),
+        Some(("coupling", sm)) => coupling_cmd(sm, &file(sm), sys, io),
         Some(("reconcile", sm)) => {
             let dry = sm.get_flag("dry-run");
             loop {
@@ -1221,6 +1204,41 @@ pub fn run(m: &ArgMatches, sys: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>)
             io,
         ),
         _ => 2,
+    }
+}
+
+fn status_cmd(
+    sm: &ArgMatches,
+    file: &Path,
+    sys: &crate::repo::Ctx,
+    io: &mut crate::repo::Io<'_>,
+) -> u8 {
+    let (ctx, cfg) = match ctx_or_exit(sys, io.err) {
+        Ok(c) => c,
+        Err(c) => return c,
+    };
+    match real_pass(
+        &ctx,
+        &cfg,
+        file,
+        Mode {
+            offline: sm.get_flag("offline"),
+            ..Mode::default()
+        },
+    ) {
+        Ok(r) => {
+            let back = crate::status_links::back(&ctx, |i| {
+                r.status
+                    .nodes
+                    .iter()
+                    .map(|n| crate::ask_cmd::node_of(&r.status.program, "", n))
+                    .map(|n| (effort_links::node_key(&n), i.of_node(&n)))
+                    .collect()
+            });
+            print(&r, sm.get_flag("json"), back.as_ref(), io);
+            0
+        }
+        Err(p) => refused(io.err, &p),
     }
 }
 
@@ -1274,6 +1292,76 @@ fn drift_cmd(
         let _ = write!(io.out, "{}", surprise::render_report(&rep));
     }
     if rep.differences.is_empty() { 0 } else { 2 }
+}
+
+fn coupling_cmd(
+    sm: &ArgMatches,
+    file: &Path,
+    sys: &crate::repo::Ctx,
+    io: &mut crate::repo::Io<'_>,
+) -> u8 {
+    use foremain_workgraph::coupling as model;
+    let (ctx, cfg) = match ctx_or_exit(sys, io.err) {
+        Ok(c) => c,
+        Err(c) => return c,
+    };
+    let offline = sm.get_flag("offline");
+    let r = match real_pass(
+        &ctx,
+        &cfg,
+        file,
+        Mode {
+            offline,
+            ..Mode::default()
+        },
+    ) {
+        Ok(r) => r,
+        Err(p) => return refused(io.err, &p),
+    };
+    let g = match load_graph(file) {
+        Ok(l) => l.graph,
+        Err(p) => return refused(io.err, &p),
+    };
+    let dir = state_dir(&ctx.state, &r.status.program);
+    let mut cache = Cache::load(&dir.join("cache.json"));
+    let mut api = gh::GhCli {
+        token: cfg.token(&ctx.env),
+    };
+    let budget = if offline { 0 } else { cfg.budget() };
+    let mut gh = Gh::new(&mut api, &mut cache, ctx.now, cfg.ttl(), budget);
+    let found = coupling::found(&r.status, &mut gh);
+    let p = model::predict(&coupling::input(
+        &g,
+        &r.status,
+        found,
+        model::Settings::default(),
+    ));
+    if let Some(id) = sm.get_one::<String>("node") {
+        return match model::render_node(&p, id) {
+            Some(t) => {
+                let _ = write!(io.out, "{t}");
+                0
+            }
+            None => refused(
+                io.err,
+                &[format!(
+                    "{id} is not an active node of {}",
+                    r.status.program
+                )],
+            ),
+        };
+    }
+    if sm.get_flag("json") {
+        crate::say!(
+            io.out,
+            "{}",
+            serde_json::to_string_pretty(&p).unwrap_or_default()
+        );
+    } else {
+        let top = sm.get_one::<usize>("top").copied().unwrap_or(10);
+        let _ = write!(io.out, "{}", model::render(&p, top));
+    }
+    0
 }
 
 fn order_cmd(

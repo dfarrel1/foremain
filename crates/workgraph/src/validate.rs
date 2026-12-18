@@ -34,6 +34,7 @@ pub fn problems(g: &WorkGraph, text: &str) -> Vec<String> {
     }
     durations(g, &mut out);
     kinds(g, &mut out);
+    out.extend(crate::coupling::problems(g));
     route(&g.escalate_to, &mut out);
     if let Some(l) = &g.lead
         && !matches!(Owner::parse(l), Ok(Owner::Session(_)))

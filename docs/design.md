@@ -4796,7 +4796,7 @@ The board has four groups, each left out when empty: **focus** (the focus effort
 
 ## 51. Coordination: predicting, learning and reducing it
 
-**Status:** designed. No part of this section has code. It reads the work graph (43), its duration model and forecast ([workgraph.md](workgraph.md)), the actual layer ([drift.md](drift.md)), hunger (46) and placement (48). The duration model (`crates/workgraph/src/dist.rs`), the forecast and the readers for the bus, pull requests and the merge queue are written.
+**Status:** the predictions are written: substrates, `uses` and `substrates` in `work-graph.v1`, the priors, the chance of a block, the expected wait, the exchange rate, the separable test of 51.6, the pull-request file reader and `foremain dag coupling` (`crates/workgraph/src/coupling.rs`, `crates/foremain/src/dag/coupling.rs`). Their tests use fixture input; no estimate has been compared with a real program's waits. Designed, not built: the `coupling:` settings (the defaults in the code are the values in this section), `component` and `schema` substrates found from paths, the observation and update of 51.4 and 51.5, the moves of 51.7, and the uses in 51.8. It reads the work graph (43), its duration model and forecast ([workgraph.md](workgraph.md)), the actual layer ([drift.md](drift.md)), hunger (46) and placement (48).
 
 Some work can run side by side with nobody talking. Other work shares something, such as a file, a lock or the one person who can sign, and each piece waits for the others however many sessions are added. This section makes the work graph say which is which before the work starts, correct itself from what then happens, run the separate work freely, and propose how to separate the rest without lowering quality or delaying delivery.
 
@@ -4829,6 +4829,8 @@ Substrates come from the graph file and from what the work shows. A node gains o
 | `branch` | both merge into it or build from its tip | the base of each node's pull request; `uses` | 0.02 |
 | `reviewers` | both wait for the same group's review | the repository of each node's pull request; `uses` | 0.05 |
 | `none` | no shared substrate is known | the remainder | 0.002 |
+
+A path or branch belongs to one repository, so `README.md` in two repositories is two files. One found from a pull request carries its repository, as `path:<owner>/<repo>:<file>`. One written in `uses` may carry it the same way; otherwise it is in the repository of the node's pull request, else of the node's `repo`, else of the graph's `repo`. When none of these names a hosted repository, the path can be in any, and meets the same path everywhere.
 
 The priors are assumptions, each worth 20 observed hours, and can be set in `coupling.priors`. `none` is a kind like the others, so blocks between nodes thought to be unrelated are counted and the estimate for unrelated work rises when they happen.
 
@@ -4896,10 +4898,11 @@ The share of edges inside their interval is kept per kind. It should be at least
 
 ### 51.6 Separable work
 
-A node is **separable** when both hold:
+A node is **separable** when all three hold:
 
 1. its chance of a block with each active node over their overlap, in either direction, is under 0.10 (`coupling.separable_below`);
-2. it shares no `lock`, `signer` or `record` with an active node.
+2. it shares no `lock`, `signer` or `record` with as many other active nodes as may hold it at once (its `capacity`);
+3. its pull request and the full list of files it changes were read. Otherwise what it shares is not known, and the output and `--json` give the reason.
 
 Its expected waits on its `branch` and `reviewers` are shown beside it and do not change the answer: almost every node has them, and the owners of two nodes cannot shorten them by talking to each other.
 
@@ -4944,7 +4947,7 @@ Moves are suggestions (43.7). The reconciler carries out none of them.
 
 | Condition | Why |
 |---|---|
-| The edge is a `lock`, `signer` or `record` that active nodes are using, or a `path` pair edge with an active node | a second lane cannot make progress there. `branch` and `reviewers` never hold an item, since its author works on while they wait |
+| The edge is a `lock`, `signer` or `record` that as many active nodes are using as its `capacity`, or a `path` pair edge with an active node | a second lane cannot make progress there. `branch` and `reviewers` never hold an item, since its author works on while they wait |
 | Its expected wait is at least `coupling.hold_above` (default 0.5) of the item's forecast remaining hours | an hour's wait in a 28-hour item leaves 27 hours of work |
 | Its kind is not `provisional` (51.5) | an assumption holds nothing until it has been scored |
 | No other node waits for the item | holding it would hold them too |
@@ -4968,8 +4971,8 @@ The card of a held item says what it waits for, and the item is offered to the s
 
 | Command | Does |
 |---|---|
-| `foremain dag coupling <file> [--json]` | the top blocking edges with predicted and observed, surprises, the move for each, the separable list |
-| `foremain dag coupling <file> --node <id>` | one node: what it shares, each estimate with its counts and interval, the events behind it, and which conditions each move passed or failed |
+| `foremain dag coupling <file> [--json] [--top N] [--offline]` | the top blocking edges with predicted and observed, surprises, the move for each, the separable list. Written: the predictions, the owner pairs and the separable list; an edge whose expected wait rounds to zero is listed only in `--json` |
+| `foremain dag coupling <file> --node <id>` | one node: what it shares, each estimate with its counts and interval, the events behind it, and which conditions each move passed or failed. Written: what it shares, its estimates and why it is or is not separable |
 
 File names, node ids and session names stay in the state folder; nothing here is sent anywhere.
 
@@ -4980,6 +4983,7 @@ Coupling is advice on top of the reconciler, so every failure falls back to the 
 | Failure | What happens |
 |---|---|
 | A source cannot be read | It is named in the output, and its hours are not trials, so a blind hour never counts as an hour without a block |
+| A node's pull request or changed files cannot be read in full | The node is listed as not read, with the reason, and is never separable |
 | `model.json` is missing or does not parse | It is rebuilt from `events.jsonl`; a line there that does not parse is named and skipped |
 | The coupling step fails or passes its time limit of 20 seconds | The pass finishes without a `coupling` block, and hunger holds nothing back |
 | The estimates hold work that could have run | The status counts held items and for how long; `coupling.enabled: false` removes every effect, and the events are kept |
@@ -5007,7 +5011,7 @@ Each step is one pull request with its tests.
 
 | Step | Builds |
 |---|---|
-| CP1 | `crates/workgraph/src/coupling.rs`: substrates, edges, the priors and the predictions of 51.3, with no I/O; `uses` and `substrates` in `work-graph.v1`; the pull-request file reader; `foremain dag coupling` showing predictions |
+| CP1, written | `crates/workgraph/src/coupling.rs`: substrates, edges, the priors and the predictions of 51.3, with no I/O; `uses` and `substrates` in `work-graph.v1`; the pull-request file reader; `foremain dag coupling` showing predictions |
 | CP2 | The readers of 51.4, `events.jsonl`, the update on each pass, the intervals, surprise and coverage; the test day's observed rows |
 | CP3 | The moves and the no-harm rule, with the forecast run with and without each move; the test day's recommendations |
 | CP4 | Hunger's hold and offer, in shadow mode, and the `coupling` block in `status.json` for the status surface |

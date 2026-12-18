@@ -19,6 +19,7 @@
 //! the clock come in as arguments.
 
 pub mod actual;
+pub mod coupling;
 pub mod dist;
 pub mod forecast;
 pub mod goldilocks;
@@ -98,6 +99,10 @@ pub struct WorkGraph {
     /// The Monte Carlo forecast.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub forecast: Option<ForecastOpts>,
+    /// Queue substrates (design 51.2) by `<kind>:<name>`, with how many
+    /// may hold one at once.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub substrates: BTreeMap<String, SubstrateOpts>,
     /// The repository a lane started on this program's work clones: a
     /// remote URL or a path (design 46.7). A node may name its own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -315,6 +320,11 @@ pub struct Node {
     /// again when it overruns: any done-predicate.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub probe: Option<Predicate>,
+    /// What it shares with other work (design 51.2), `<kind>:<name>`:
+    /// `path`, `component`, `schema`, `lock`, `signer`, `record`, `branch`
+    /// or `reviewers`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub uses: Vec<String>,
     /// The repository a lane started on this node clones, when not the
     /// graph's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -322,6 +332,16 @@ pub struct Node {
     /// The branch a lane started on this node works on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub branch: Option<String>,
+}
+
+/// A queue substrate's settings.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SubstrateOpts {
+    /// How many nodes may hold it at once (default 1); only for `lock`,
+    /// `signer` and `record`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub capacity: Option<u32>,
 }
 
 /// Extra places a node's activity shows.
