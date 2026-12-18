@@ -1178,7 +1178,6 @@ mod tests {
     }
 
     #[cfg(target_os = "linux")]
-    #[cfg(target_os = "linux")]
     #[test]
     fn a_live_sessions_launch_id_covers_processes_that_left_its_tree() {
         let mut child = std::process::Command::new("sleep")
@@ -1193,6 +1192,7 @@ mod tests {
         assert_eq!(ids, BTreeSet::from(["sid-at-launch".to_owned()]));
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn this_process_has_a_start_time_and_its_environment_reads() {
         let me = i64::from(std::process::id());

@@ -118,7 +118,7 @@ pub enum Output {
 
 impl Output {
     /// Every listed output.
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 18] = [
         Self::BusStatus,
         Self::CodeClaims,
         Self::Lens,
