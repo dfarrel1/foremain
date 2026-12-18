@@ -315,3 +315,116 @@ fn a_long_run_is_recorded_through_its_phases_and_named_in_the_entry() {
     assert!(out(&o).contains("failed"), "{}", out(&o));
     assert_eq!(list_json(&home)[0]["runs"][0]["state"], "failed");
 }
+
+/// `seed` reads each running session's window and launch prompt from its
+/// process, so this runs where `/proc` is.
+#[cfg(target_os = "linux")]
+#[test]
+fn seed_records_the_sessions_of_one_tmux_session_with_their_owner_and_brief() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().canonicalize().unwrap();
+    let w = home.display().to_string();
+    // A `tmux` that answers `display-message -p -t <pane> #S:#W`.
+    let bin = home.join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    let tmux = bin.join("tmux");
+    fs::write(
+        &tmux,
+        "#!/bin/sh\ncase \"$4\" in %1) echo work:lane-a;; %2) echo work:lane-b;; %3) echo mine:notes;; esac\n",
+    )
+    .unwrap();
+    fs::set_permissions(&tmux, fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
+
+    // Three running sessions: two in `work`, one in a person's own window.
+    let resumed = "Read /h/handoffs/6563d88d-d79d-40d7-a145-b56e6454316f-2026-12-18.md first";
+    let registry = home.join(".claude/sessions");
+    fs::create_dir_all(&registry).unwrap();
+    let mut running = Vec::new();
+    for (sid, pane, prompt) in [
+        ("lane-a-1", "%1", "Read ~/inbox/lanes/lane-a.md, then begin"),
+        ("lane-b-2", "%2", resumed),
+        ("notes-3", "%3", "Read ~/notes/mine.md"),
+    ] {
+        let c = Command::new("sh")
+            .args(["-c", "read _; :", "claude", prompt])
+            .env("TMUX_PANE", pane)
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        // The child has its own command line once it has run `sh`.
+        let cmdline = format!("/proc/{}/cmdline", c.id());
+        while !fs::read_to_string(&cmdline).unwrap().contains(prompt) {
+            std::thread::yield_now();
+        }
+        fs::write(
+            registry.join(format!("{}.json", c.id())),
+            serde_json::json!({"sessionId": sid, "pid": c.id(), "cwd": w}).to_string(),
+        )
+        .unwrap();
+        running.push(c);
+    }
+
+    let seed = || {
+        let o = fm(
+            &home,
+            &[
+                "sessions",
+                "ledger",
+                "seed",
+                "--tmux",
+                "work",
+                "--owner",
+                "track:lead",
+            ],
+            None,
+            &[("PATH", path.as_str())],
+        );
+        assert!(o.status.success(), "{}", out(&o));
+        out(&o)
+    };
+    let said = seed();
+    assert!(
+        said.contains("seeded 2 of 2 running session(s)"),
+        "the person's own session is left out: {said}"
+    );
+    let rows = list_json(&home);
+    let of = |sid: &str| rows.iter().find(|r| r["session_id"] == sid).unwrap();
+    assert_eq!(rows.len(), 2, "{rows:?}");
+    assert_eq!(of("lane-a-1")["owner"], "track:lead");
+    assert_eq!(of("lane-a-1")["brief"], "~/inbox/lanes/lane-a.md");
+    assert_eq!(of("lane-a-1")["terminal"], "tmux:work:lane-a");
+    assert_eq!(of("lane-b-2")["owner"], "track:lead");
+    assert!(
+        of("lane-b-2")["brief"].is_null(),
+        "a resume note is no brief"
+    );
+
+    // An owner the launcher gave stays.
+    let o = fm(
+        &home,
+        &[
+            "sessions",
+            "ledger",
+            "record",
+            "--session",
+            "lane-a-1",
+            "--owner",
+            "track:other",
+        ],
+        None,
+        &[],
+    );
+    assert!(o.status.success(), "{}", out(&o));
+    seed();
+    let rows = list_json(&home);
+    let a = rows.iter().find(|r| r["session_id"] == "lane-a-1").unwrap();
+    assert_eq!(a["owner"], "track:other");
+
+    for mut c in running {
+        c.kill().unwrap();
+        c.wait().unwrap();
+    }
+}
