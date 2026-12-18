@@ -191,6 +191,14 @@ pub enum Action {
 /// What a resumed or continued session is told.
 pub const CONTINUE: &str = "You stopped at a usage limit and now run on an account with room. No usage credits, ever. Continue where you left off; redo the last step if it did not finish, and re-check what your helpers were doing.";
 
+impl Room {
+    /// Its percent used (100 when not read) and its sessions, for
+    /// [`by_room`].
+    fn use_of(&self) -> (f64, usize) {
+        (self.used_percent.unwrap_or(100.0), self.sessions)
+    }
+}
+
 /// Whether `r` has room under `p`: read, under the ceiling, under the lane
 /// cap and not used up.
 pub fn has_room(r: &Room, p: &Policy) -> bool {
@@ -198,15 +206,33 @@ pub fn has_room(r: &Room, p: &Policy) -> bool {
 }
 
 /// The account with the most room: under the ceiling and the lane cap, not
-/// maxed, least used, then fewest sessions. `None` when no account has room
-/// (an account whose usage was not read has none). For a new unattended run,
+/// maxed, first by [`by_room`]. `None` when no account has room (an account
+/// whose usage was not read has none). For a new unattended run,
 /// such as the daily review (design 15.10).
 pub fn most_room<'a>(rooms: &'a [Room], policy: &Policy) -> Option<&'a Room> {
-    rooms.iter().filter(|r| has_room(r, policy)).min_by(|a, b| {
-        a.used_percent
-            .partial_cmp(&b.used_percent)
-            .unwrap_or(std::cmp::Ordering::Equal)
-            .then(a.sessions.cmp(&b.sessions))
+    rooms
+        .iter()
+        .filter(|r| has_room(r, policy))
+        .min_by(|a, b| by_room(a.use_of(), b.use_of()))
+}
+
+/// Under this percent used, an account's live sessions decide between
+/// accounts, not its usage.
+pub const SPREAD_BELOW_PCT: f64 = 60.0;
+
+/// Which of two accounts with room, each its percent used and its live
+/// sessions, takes the next session first: one under [`SPREAD_BELOW_PCT`]
+/// before one past it; under it the one with fewest sessions, then least
+/// used; past it the least used, then fewest sessions. Usage lags the
+/// sessions that cause it, so ordering by usage alone puts every start of a
+/// busy hour on one account.
+pub fn by_room(a: (f64, usize), b: (f64, usize)) -> std::cmp::Ordering {
+    let past = |u: f64| u >= SPREAD_BELOW_PCT;
+    let (used, sessions) = (a.0.total_cmp(&b.0), a.1.cmp(&b.1));
+    past(a.0).cmp(&past(b.0)).then(if past(a.0) {
+        used.then(sessions)
+    } else {
+        sessions.then(used)
     })
 }
 
@@ -266,12 +292,7 @@ pub fn plan(
                 let target = load
                     .iter_mut()
                     .filter(|r| r.name != l.account && has_room(r, policy))
-                    .min_by(|a, b| {
-                        a.used_percent
-                            .partial_cmp(&b.used_percent)
-                            .unwrap_or(std::cmp::Ordering::Equal)
-                            .then(a.sessions.cmp(&b.sessions))
-                    });
+                    .min_by(|a, b| by_room(a.use_of(), b.use_of()));
                 match target {
                     Some(t) => {
                         t.sessions += 1;
@@ -468,8 +489,15 @@ pub fn detect_dialog(text: &str) -> Option<Dialog> {
         let path = lines
             .iter()
             .position(|l| l.trim() == "Accessing workspace:")
-            .and_then(|i| lines[i + 1..].iter().find(|l| !l.trim().is_empty()))
-            .map_or_default(|l| l.trim().to_owned());
+            .map_or_default(|i| {
+                // A narrow window cuts a long path over several lines.
+                lines[i + 1..]
+                    .iter()
+                    .map(|l| l.trim())
+                    .skip_while(|l| l.is_empty())
+                    .take_while(|l| !l.is_empty())
+                    .collect::<String>()
+            });
         return Some(Dialog::FolderTrust {
             path,
             home: low.contains("this is your home folder"),
@@ -729,7 +757,21 @@ mod tests {
     }
 
     #[test]
-    fn most_room_is_the_least_used_account_under_ceiling_and_cap() {
+    fn under_sixty_percent_the_account_with_fewest_sessions_goes_first() {
+        use std::cmp::Ordering::{Greater, Less};
+        let order = |a, b| by_room(a, b);
+        // 15 sessions on the least used account, none on the other.
+        assert_eq!(order((11.0, 0), (4.0, 15)), Less);
+        // One past 60% waits behind one under it, whatever their sessions.
+        assert_eq!(order((61.0, 0), (59.0, 9)), Greater);
+        // Both past it: the least used.
+        assert_eq!(order((70.0, 3), (65.0, 8)), Greater);
+        // Equal sessions under it: the least used.
+        assert_eq!(order((30.0, 2), (20.0, 2)), Greater);
+    }
+
+    #[test]
+    fn most_room_is_the_least_loaded_account_under_ceiling_and_cap() {
         let p = Policy::default();
         let rooms = [
             room("default", 92.0, 1),
@@ -921,6 +963,9 @@ mod tests {
         );
         // The default is "No, exit": a bare Enter would quit.
         assert_eq!(answer(&d, &trust).unwrap(), [Key::Down, Key::Enter]);
+        let narrow = trust.replacen("/srv/u/src/app", "/srv/u/s\n rc/app", 1);
+        assert_ne!(narrow, trust);
+        assert_eq!(detect_dialog(&narrow), Some(d));
         let home = dialog("folder-trust-home");
         assert!(matches!(
             detect_dialog(&home),
