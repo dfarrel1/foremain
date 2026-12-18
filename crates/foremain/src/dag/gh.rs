@@ -701,12 +701,29 @@ impl<'a> Gh<'a> {
     }
 }
 
+/// Whether `checks[i]` was run again: a later run has its name and workflow.
+/// GitHub keeps listing the old run, often as cancelled. An unfinished run
+/// counts as the newest: while queued it may have no start time.
+fn replaced(checks: &[Value], i: usize) -> bool {
+    let id = |c: &Value| (s(c, "name"), s(c, "context"), s(c, "workflowName"));
+    let order = |c: &Value| {
+        let unfinished = s(c, "conclusion").is_empty() && s(c, "state").is_empty();
+        (unfinished, c.get("startedAt").and_then(ts))
+    };
+    checks
+        .iter()
+        .enumerate()
+        .any(|(j, c)| j != i && id(c) == id(&checks[i]) && (order(c), j) > (order(&checks[i]), i))
+}
+
 /// Every check at the head: whether all passed (and there is one), each
-/// one's name and result, and an artifact per check that has a time.
+/// one's name and result, and an artifact per check that has a time. A
+/// check that was run again is judged by its newest run.
 fn check_results(checks: &[Value], arts: &mut Vec<Artifact>) -> (bool, Vec<(String, String)>) {
     let mut green = !checks.is_empty();
     let mut results = Vec::new();
-    for c in checks {
+    for (i, c) in checks.iter().enumerate() {
+        let old = replaced(checks, i);
         let name = if s(c, "name").is_empty() {
             s(c, "context")
         } else {
@@ -722,8 +739,10 @@ fn check_results(checks: &[Value], arts: &mut Vec<Artifact>) -> (bool, Vec<(Stri
             result.to_ascii_uppercase().as_str(),
             "SUCCESS" | "SKIPPED" | "NEUTRAL"
         );
-        green &= ok;
-        results.push((name.clone(), result.clone()));
+        if !old {
+            green &= ok;
+            results.push((name.clone(), result.clone()));
+        }
         if let Some(at) = c
             .get("completedAt")
             .and_then(ts)
@@ -892,6 +911,36 @@ mod tests {
         assert_eq!(p.artifacts[0].by, "w0");
         assert_eq!(p.artifacts[0].refs, ["acme/lib#4"]);
         assert_eq!(p.artifacts[1].refs, ["acme/app#9"]);
+    }
+
+    #[test]
+    fn a_rerun_check_is_judged_by_its_newest_run() {
+        let run = |wf: &str, result: &str, at: &str| serde_json::json!({"name": "ci", "workflowName": wf, "conclusion": result, "startedAt": at});
+        let green = |runs: &[Value]| check_results(runs, &mut Vec::new());
+        let old = "2027-01-15T10:00:00Z";
+        let new = "2027-01-15T10:05:00Z";
+        let pass = vec![("ci".to_owned(), "SUCCESS".to_owned())];
+        // A cancelled run that a newer one replaced, in either order.
+        assert_eq!(
+            green(&[run("w", "CANCELLED", old), run("w", "SUCCESS", new)]),
+            (true, pass.clone())
+        );
+        assert_eq!(
+            green(&[run("w", "SUCCESS", new), run("w", "CANCELLED", old)]),
+            (true, pass)
+        );
+        // The newest run failed or is still running: not green.
+        assert!(!green(&[run("w", "SUCCESS", old), run("w", "FAILURE", new)]).0);
+        assert!(!green(&[run("w", "SUCCESS", old), run("w", "", new)]).0);
+        // Queued again, with no start time yet: running, whatever came before.
+        let queued = serde_json::json!({"name": "ci", "workflowName": "w", "conclusion": ""});
+        let running = (false, vec![("ci".to_owned(), String::new())]);
+        assert_eq!(green(&[queued.clone(), run("w", "SUCCESS", old)]), running);
+        assert_eq!(green(&[queued, run("w", "FAILURE", old)]), running);
+        // The same name in two workflows is two checks.
+        let (ok, results) = green(&[run("a", "FAILURE", old), run("b", "SUCCESS", new)]);
+        assert!(!ok);
+        assert_eq!(results.len(), 2);
     }
 
     #[test]
