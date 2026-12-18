@@ -1153,35 +1153,7 @@ pub fn run(m: &ArgMatches, sys: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>)
                 1
             }
         },
-        Some(("status", sm)) => {
-            let (ctx, cfg) = match ctx_or_exit(sys, io.err) {
-                Ok(c) => c,
-                Err(c) => return c,
-            };
-            match real_pass(
-                &ctx,
-                &cfg,
-                &file(sm),
-                Mode {
-                    offline: sm.get_flag("offline"),
-                    ..Mode::default()
-                },
-            ) {
-                Ok(r) => {
-                    let back = crate::status_links::back(&ctx, |i| {
-                        r.status
-                            .nodes
-                            .iter()
-                            .map(|n| crate::ask_cmd::node_of(&r.status.program, "", n))
-                            .map(|n| (effort_links::node_key(&n), i.of_node(&n)))
-                            .collect()
-                    });
-                    print(&r, sm.get_flag("json"), back.as_ref(), io);
-                    0
-                }
-                Err(p) => refused(io.err, &p),
-            }
-        }
+        Some(("status", sm)) => status_cmd(sm, &file(sm), sys, io),
         Some(("drift", sm)) => drift_cmd(sm, &file(sm), sys, io),
         Some(("coupling", sm)) => coupling_cmd(sm, &file(sm), sys, io),
         Some(("reconcile", sm)) => {
@@ -1232,6 +1204,41 @@ pub fn run(m: &ArgMatches, sys: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>)
             io,
         ),
         _ => 2,
+    }
+}
+
+fn status_cmd(
+    sm: &ArgMatches,
+    file: &Path,
+    sys: &crate::repo::Ctx,
+    io: &mut crate::repo::Io<'_>,
+) -> u8 {
+    let (ctx, cfg) = match ctx_or_exit(sys, io.err) {
+        Ok(c) => c,
+        Err(c) => return c,
+    };
+    match real_pass(
+        &ctx,
+        &cfg,
+        file,
+        Mode {
+            offline: sm.get_flag("offline"),
+            ..Mode::default()
+        },
+    ) {
+        Ok(r) => {
+            let back = crate::status_links::back(&ctx, |i| {
+                r.status
+                    .nodes
+                    .iter()
+                    .map(|n| crate::ask_cmd::node_of(&r.status.program, "", n))
+                    .map(|n| (effort_links::node_key(&n), i.of_node(&n)))
+                    .collect()
+            });
+            print(&r, sm.get_flag("json"), back.as_ref(), io);
+            0
+        }
+        Err(p) => refused(io.err, &p),
     }
 }
 
