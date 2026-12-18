@@ -282,6 +282,10 @@ pub struct Entry {
     /// The values set on their own.
     #[serde(default, skip_serializing_if = "Overrides::is_empty")]
     pub overrides: Overrides,
+    /// The keeper carries out goldilocks' start and stop cards (design
+    /// 46.7); off, it only proposes.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub act: bool,
 }
 
 /// The entries of one register file. A line that does not parse is an
@@ -334,7 +338,30 @@ pub fn next(
         machine: machine.to_owned(),
         level: level.or(current.map(|c| c.level)).unwrap_or_default(),
         overrides: base.with(over),
+        act: current.is_some_and(|c| c.act),
     }
+}
+
+/// The entry `hunger act on|off` writes: the current level and values,
+/// with acting turned on or off.
+pub fn with_act(current: Option<&Entry>, act: bool, machine: &str, now: i64) -> Entry {
+    Entry {
+        act,
+        ..next(current, None, &Overrides::default(), machine, now)
+    }
+}
+
+/// The entry that last turned acting on or off; none when it never was.
+pub fn act_set(entries: &[Entry]) -> Option<&Entry> {
+    let mut was = false;
+    let mut by = None;
+    for e in entries {
+        if e.act != was {
+            by = Some(e);
+            was = e.act;
+        }
+    }
+    by
 }
 
 /// What is allowed now: the level and the values set on their own, under
@@ -508,6 +535,7 @@ mod tests {
             machine: "host-a".into(),
             level,
             overrides,
+            act: false,
         }
     }
 
@@ -678,6 +706,28 @@ mod tests {
             200,
         );
         assert!(third.overrides.is_empty());
+    }
+
+    #[test]
+    fn acting_is_its_own_switch_and_a_level_change_carries_it() {
+        let medium = next(None, Some(Level::Medium), &Overrides::default(), "a", 100);
+        assert!(!medium.act && act_set(std::slice::from_ref(&medium)).is_none());
+        let on = with_act(Some(&medium), true, "b", 200);
+        assert!(on.act && on.level == Level::Medium);
+        let high = next(
+            Some(&on),
+            Some(Level::High),
+            &Overrides::default(),
+            "a",
+            300,
+        );
+        assert!(high.act, "a level change keeps acting on");
+        let off = with_act(Some(&high), false, "a", 400);
+        let all = [medium, on.clone(), high, off.clone()];
+        assert_eq!(act_set(&all), Some(&off));
+        assert_eq!(act_set(&all[..3]), Some(&on));
+        // Off is not written, so older lines read as off.
+        assert!(!serde_json::to_string(&off).unwrap().contains("act"));
     }
 
     #[test]

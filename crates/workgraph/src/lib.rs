@@ -98,6 +98,10 @@ pub struct WorkGraph {
     /// The Monte Carlo forecast.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub forecast: Option<ForecastOpts>,
+    /// The repository a lane started on this program's work clones: a
+    /// remote URL or a path (design 46.7). A node may name its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repo: Option<String>,
     /// The work.
     pub nodes: Vec<Node>,
 }
@@ -228,6 +232,9 @@ pub enum Grant {
     Reassign,
     /// Raise an ask to a person.
     Raise,
+    /// Let goldilocks, when acting, start a lane on a ready node (design
+    /// 46.7).
+    Start,
 }
 
 /// Defaults for every node.
@@ -308,6 +315,13 @@ pub struct Node {
     /// again when it overruns: any done-predicate.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub probe: Option<Predicate>,
+    /// The repository a lane started on this node clones, when not the
+    /// graph's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repo: Option<String>,
+    /// The branch a lane started on this node works on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
 }
 
 /// Extra places a node's activity shows.

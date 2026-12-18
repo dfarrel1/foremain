@@ -7,7 +7,7 @@
 
 use std::collections::BTreeMap;
 
-use foremain_core::fleet::{Capacity, MachineFile};
+use foremain_core::fleet::{self, Capacity, MachineFile};
 use foremain_core::placement::{self, account_key};
 use foremain_core::session_view::{Rest, Row, View, ago, rest};
 use serde::{Deserialize, Serialize};
@@ -151,17 +151,57 @@ pub struct Card {
 }
 
 /// Work whose dependencies are met and that no live session holds.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Ready {
     /// `<program>/<node>`.
     pub id: String,
+    /// The lane a start runs it in: `<program>.<node>` (design 46.7).
+    pub lane: String,
+    /// The repository the lane clones: the node's, else the graph's.
+    pub repo: Option<String>,
+    /// The branch the lane works on, when the node names one.
+    pub branch: Option<String>,
+    /// The program grants `start`, so acting may carry the card out.
+    pub granted: bool,
+    /// The lane's first prompt: the work, its next step and what marks it
+    /// done.
+    pub brief: String,
+}
+
+impl Ready {
+    /// `id` alone, as a pass that does not act needs it.
+    pub fn named(id: &str) -> Ready {
+        Ready {
+            id: id.to_owned(),
+            lane: id.replace('/', "."),
+            ..Ready::default()
+        }
+    }
+}
+
+/// The brief a lane started on `n` opens with (design 46.7).
+pub fn brief(program: &str, n: &crate::Node) -> String {
+    let mut out = format!("# {program}/{}: {}\n\n", n.id, n.title);
+    out.push_str(&format!(
+        "foremAIn's hunger pass started this lane on work node `{}` of program `{program}`.\n",
+        n.id
+    ));
+    if let Some(s) = n.step.as_deref().filter(|s| !s.trim().is_empty()) {
+        out.push_str(&format!("\nNext step: {}\n", s.trim()));
+    }
+    if let Some(p) = &n.done {
+        out.push_str(&format!("\nDone when: {}.\n", p.words()));
+    }
+    out
 }
 
 /// The ready work of one program's last pass that no live session holds,
 /// most urgent first: the critical path, then the least slack. Work a
 /// person owns is theirs, and work whose predicate could not be read is
-/// not known to be open; neither is listed.
-pub fn ready_of(s: &Status) -> Vec<Ready> {
+/// not known to be open; neither is listed. `graph` is the program's work
+/// graph, read for what a start needs (design 46.7): the repository, the
+/// branch, the `start` grant and the brief.
+pub fn ready_of(s: &Status, graph: Option<&crate::WorkGraph>) -> Vec<Ready> {
     let free = |n: &&NodeStatus| {
         let open = matches!(
             n.outcome,
@@ -175,9 +215,21 @@ pub fn ready_of(s: &Status) -> Vec<Ready> {
     };
     let mut v: Vec<&NodeStatus> = s.nodes.iter().filter(free).collect();
     v.sort_by_key(|n| (!n.critical, n.slack));
+    let granted = graph.is_some_and(|g| g.grants.contains(&crate::Grant::Start));
     v.into_iter()
-        .map(|n| Ready {
-            id: format!("{}/{}", s.program, n.id),
+        .map(|n| {
+            let mut r = Ready::named(&format!("{}/{}", s.program, n.id));
+            r.granted = granted;
+            if let Some(g) = graph {
+                let node = g.nodes.iter().find(|x| x.id == n.id);
+                r.repo = node
+                    .and_then(|x| x.repo.clone())
+                    .or_else(|| g.repo.clone())
+                    .filter(|x| !x.trim().is_empty());
+                r.branch = node.and_then(|x| x.branch.clone());
+                r.brief = node.map_or_else(String::new, |x| brief(&s.program, x));
+            }
+            r
         })
         .collect()
 }
@@ -290,26 +342,37 @@ fn idle_cards(m: &MachineFile, idle_after: i64, now: i64) -> Vec<Card> {
     m.top
         .sessions
         .iter()
-        .filter(|r| r.state == View::Idle)
         .filter_map(|r| {
-            let last = r.active.max(r.spoke);
-            if last <= 0 || now - last < idle_after {
-                return None;
-            }
-            let (kind, what) = match rest(r) {
-                Rest::Waiting(_) => return None,
-                Rest::Stalled(why) => (Kind::HandOff, why),
-                Rest::Done => (Kind::Stop, "holds no open work".to_owned()),
-            };
+            let (kind, why) = idle_kind(r, idle_after, now)?;
             Some(Card {
                 kind,
                 subject: name_of(r),
                 machine: Some(m.machine.clone()),
                 account: None,
-                why: format!("idle {} · {what}", ago(now, last)),
+                why,
             })
         })
         .collect()
+}
+
+/// What an idle session past `idle_after` gets, and why: `stop` when it
+/// holds nothing, `hand off` when it holds open work or waits on something
+/// dead. `None` while it works, has been idle less long, or waits on
+/// something alive (design 46.4).
+pub fn idle_kind(r: &Row, idle_after: i64, now: i64) -> Option<(Kind, String)> {
+    if r.state != View::Idle {
+        return None;
+    }
+    let last = r.active.max(r.spoke);
+    if last <= 0 || now - last < idle_after {
+        return None;
+    }
+    let (kind, what) = match rest(r) {
+        Rest::Waiting(_) => return None,
+        Rest::Stalled(why) => (Kind::HandOff, why),
+        Rest::Done => (Kind::Stop, "holds no open work".to_owned()),
+    };
+    Some((kind, format!("idle {} · {what}", ago(now, last))))
 }
 
 /// A machine a lane may start on, and what is left of it.
@@ -439,6 +502,32 @@ fn waiting_card(
     }
 }
 
+/// The hold card for a ready item no lane can be started for, whatever room
+/// there is: it names no repository a lane can clone, it names a branch in
+/// one whose owner and name a lease cannot match, or a lane cannot carry
+/// its name.
+fn unplaceable_card(r: &Ready) -> Option<Card> {
+    let repo = r.repo.as_deref().map_or_default(str::trim);
+    let why = if repo.is_empty() {
+        "names no repository to start a lane in\nfix: set `repo` on the node or its graph (design 46.7)"
+    } else if !fleet::cloneable(repo) {
+        "its `repo` is not one a lane can clone\nfix: set `repo` to a remote URL or an absolute path (design 46.7)"
+    } else if r.branch.is_some() && !fleet::names_owner_and_name(repo) {
+        "it names a `branch`, and its `repo` names no owner/name for the lane's lease to guard it in\nfix: set `repo` to the remote URL (design 45.4)"
+    } else if !fleet::lane_name_ok(&r.lane) {
+        "its lane name is not one a lane can carry (letters, digits, `-`, `_`, `.`)"
+    } else {
+        return None;
+    };
+    Some(Card {
+        kind: Kind::Hold,
+        subject: r.id.clone(),
+        machine: None,
+        account: None,
+        why: why.to_owned(),
+    })
+}
+
 /// One pass over the live machines. `ready` is in the order it should
 /// start; `None` when no source of ready work is configured. Each start is
 /// placed by the rule of design 48 ([`placement::place`]), counting the
@@ -490,8 +579,13 @@ pub fn pass(
     let mut reg = register.to_vec();
     let mut cards = Vec::new();
     let mut waiting: Vec<&str> = Vec::new();
+    let mut unplaceable = Vec::new();
     for r in ready.unwrap_or_default() {
-        let a = placement::place(&r.id, placement::Kind::New, machines, &reg, &rules, now);
+        if let Some(c) = unplaceable_card(r) {
+            unplaceable.push(c);
+            continue;
+        }
+        let a = placement::place(&r.lane, placement::Kind::New, machines, &reg, &rules, now);
         let (Some(machine), Some(account)) = (a.to, a.account) else {
             waiting.push(&r.id);
             continue;
@@ -510,7 +604,7 @@ pub fn pass(
         reg.push(placement::Placement {
             schema_version: placement::PLACEMENT_SCHEMA_VERSION,
             at: now,
-            lane: r.id.clone(),
+            lane: r.lane.clone(),
             target: machine.clone(),
             account: Some(account.clone()),
             restart: false,
@@ -526,9 +620,15 @@ pub fn pass(
             subject: r.id.clone(),
             machine: Some(machine),
             account: Some(key),
-            why: "ready, and no session holds it".into(),
+            why: if r.granted {
+                "ready, and no session holds it".into()
+            } else {
+                "ready, and no session holds it · its program does not grant `start`, so a person starts it"
+                    .into()
+            },
         });
     }
+    cards.extend(unplaceable);
     if !waiting.is_empty() && allowed.level != Level::Off {
         cards.push(waiting_card(waiting.len(), &accounts, &seats, up, allowed));
     }
@@ -598,6 +698,7 @@ mod tests {
             machine: "host-a".into(),
             level,
             overrides: Overrides::default(),
+            act: false,
         };
         allowed(Some(&e), limits, up, NOW)
     }
@@ -605,7 +706,8 @@ mod tests {
     fn work(n: usize) -> Vec<Ready> {
         (0..n)
             .map(|i| Ready {
-                id: format!("p/n{i}"),
+                repo: Some("https://example.com/p.git".into()),
+                ..Ready::named(&format!("p/n{i}"))
             })
             .collect()
     }
@@ -854,7 +956,73 @@ mod tests {
         }))
         .unwrap();
         s.nodes[4].owner_state = Some("busy".into());
-        let got: Vec<_> = ready_of(&s).into_iter().map(|r| r.id).collect();
+        let got: Vec<_> = ready_of(&s, None).into_iter().map(|r| r.id).collect();
         assert_eq!(got, ["p/crit", "p/tight", "p/slack"]);
+    }
+
+    #[test]
+    fn a_start_needs_a_repository_and_carries_the_programs_grant() {
+        let node = |id: &str, slack: i64| {
+            serde_json::json!({"id": id, "title": id, "outcome": "silent", "owner": "unassigned",
+                "age": 0, "finish": 0, "slack": slack, "critical": false, "rung": 0})
+        };
+        let s: Status = serde_json::from_value(serde_json::json!({
+            "schema_version": 1, "program": "p", "title": "P", "at": 0, "finish": 0,
+            "critical": [], "nodes": [node("own", 1), node("graphs", 2)],
+        }))
+        .unwrap();
+        let mut g: crate::WorkGraph = serde_json::from_value(serde_json::json!({
+            "schema_version": 1, "program": "p", "grants": ["wake", "start"],
+            "repo": "https://example.com/g.git",
+            "nodes": [
+                {"id": "own", "title": "Own repo", "repo": "/srv/own", "branch": "work/own",
+                 "step": "open the PR", "done": {"kind": "pr_merged", "pr": "o/r#1"}},
+                {"id": "graphs", "title": "Graph repo"},
+            ],
+        }))
+        .unwrap();
+        let r = ready_of(&s, Some(&g));
+        assert_eq!(r[0].lane, "p.own");
+        assert_eq!(
+            (r[0].repo.as_deref(), r[0].branch.as_deref()),
+            (Some("/srv/own"), Some("work/own"))
+        );
+        assert_eq!(r[1].repo.as_deref(), Some("https://example.com/g.git"));
+        assert!(r[0].granted && r[0].brief.contains("Next step: open the PR"));
+        assert!(r[0].brief.contains("Done when: get o/r#1 merged."));
+
+        // Without the grant the card says a person starts it; without a
+        // repository the work is held, never started.
+        g.grants.retain(|x| *x != crate::Grant::Start);
+        g.repo = None;
+        let r = ready_of(&s, Some(&g));
+        assert!(!r[0].granted && r[1].repo.is_none());
+        let limits = Limits::default();
+        let rep = pass(
+            &[machine("host-a", 16, 1.0, &[("work", 10.0, 0)])],
+            Some(&r),
+            &[],
+            &at(Level::Max, &limits, 1),
+            &limits,
+            0,
+            60,
+            NOW,
+        );
+        let start = rep.cards.iter().find(|c| c.kind == Kind::Start).unwrap();
+        assert_eq!(start.subject, "p/own");
+        assert!(start.why.contains("does not grant `start`"));
+        let hold = rep.cards.iter().find(|c| c.subject == "p/graphs").unwrap();
+        assert!(hold.kind == Kind::Hold && hold.why.contains("names no repository"));
+
+        // A repository no lane can clone, or a branch no lease can guard.
+        let mut x = Ready::named("p/x");
+        x.repo = Some("o/r".into());
+        assert!(unplaceable_card(&x).unwrap().why.contains("can clone"));
+        x.repo = Some("https://example.com/r.git".into());
+        assert!(unplaceable_card(&x).is_none());
+        x.branch = Some("work/x".into());
+        assert!(unplaceable_card(&x).unwrap().why.contains("no owner/name"));
+        x.repo = Some("https://example.com/o/r.git".into());
+        assert!(unplaceable_card(&x).is_none());
     }
 }

@@ -465,8 +465,14 @@ fn repo_key(s: &str) -> Vec<String> {
     parts
 }
 
+/// True when `repo` is one git can clone: a remote URL or an absolute path,
+/// not a bare `owner/name`.
+pub fn cloneable(repo: &str) -> bool {
+    repo.contains("://") || repo.contains(':') || repo.starts_with('/')
+}
+
 /// True when a repository name has both an owner and a name to match.
-fn names_owner_and_name(repo: &str) -> bool {
+pub fn names_owner_and_name(repo: &str) -> bool {
     repo_key(repo).len() == 2
 }
 

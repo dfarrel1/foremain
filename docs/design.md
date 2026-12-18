@@ -4381,7 +4381,7 @@ Each step is one pull request with its tests.
 
 ## 46. Hunger and goldilocks: how hard the capacity is used
 
-**Status:** written: the setting, `foremain hunger`, `hunger set` and `hunger history` (46.2, 46.3, 46.5), and the goldilocks pass in shadow mode (46.4), which proposes and logs and acts on nothing; unit tests in `crates/workgraph/src/hunger.rs`, `crates/workgraph/src/goldilocks.rs` and `crates/foremain/src/hunger_cmd.rs`. Designed: acting on lanes, adding and removing work machines, CI runner pool bounds, teams, and the page (46.6).
+**Status:** written: the setting, `foremain hunger`, `hunger set` and `hunger history` (46.2, 46.3, 46.5), the goldilocks pass (46.4), which proposes and logs in shadow mode, and acting on lanes with `hunger act on` (46.7): starting lanes for ready work and closing idle lanes that hold nothing; unit tests in `crates/workgraph/src/hunger.rs`, `crates/workgraph/src/goldilocks.rs`, `crates/foremain/src/hunger_cmd.rs` and `crates/foremain/src/hunger_act.rs`. Designed: adding and removing work machines, CI runner pool bounds, teams, and the page (46.6).
 
 A team running many sessions on several machines and accounts has to decide, all day, how much work to run at once. Too little leaves machines and paid usage idle while ready work waits. Too much throttles machines until every session on them slows down, or spends an account's usage window in an hour and leaves it empty for the rest of the day. **Hunger** is the one setting that says how hard foremAIn uses what it has. **Goldilocks** reads that setting, the machines' heartbeats and the work graph's ready work, and proposes what to start, hold, add, hand off or stop, so that each machine and account carries a steady load: neither idle nor overloaded, and no bursts unless the setting allows them.
 
@@ -4458,15 +4458,15 @@ The keeper runs a pass every minute, after the fleet store's sync, on one machin
 
 `foremain hunger` shows, in order: the level ladder with the current level marked; who set it and when, with any value set on its own; what is allowed (machines with how many are up, lanes per account, the usage ceiling, bursts, the spend cap) and each value the limits lowered; the accounts table (sessions, usage, and room or why not); the machines table (standing against the band, load per core, band, busy, idle, free); the ready work and anything not read; and the proposals, the first 12, or all with `--all`. `--json` prints the same as the `hunger` output (v1). `hunger history` lists every change, oldest first.
 
-Goldilocks moves from proposing to acting (46.6) when a week of its logged proposals matches what the people running the work did by hand.
+Acting is turned on with `foremain hunger act on` (46.7) once a week of its logged proposals matches what the people running the work did by hand.
 
-### 46.6 Acting, machines, CI runners and teams (designed)
+### 46.6 Machines, CI runners and teams (designed)
 
 Each kind of capacity is changed through one provider interface, so the decision stays in foremAIn and the deployment supplies the means:
 
 | Capacity | Provider | What goldilocks sets |
 |---|---|---|
-| lanes on machines that are up | `foremain lane start` (45.4) and a matching stop on every machine | which ready item starts on which machine and account; which idle session is handed off or stopped |
+| lanes on machines that are up | `foremain lane start --place` (48.5) and a matching stop on every machine: written (46.7) | which ready item starts on which machine and account; which idle session is stopped; hand-offs stay proposals |
 | work machines | a Terraform module and an Ansible role that the deployment vendors from a foremAIn release, with its own values | how many work machines run, between none added and `max_machines`, under `spend_cap_usd`, by opening a change in the deployment's repository (below) |
 | CI runners | the deployment's runner pool, which scales itself on its queue length | the pool's floor and ceiling only |
 | teams | the team directory (20) | which teams' accounts new lanes may use |
@@ -4474,6 +4474,36 @@ Each kind of capacity is changed through one provider interface, so the decision
 **Work machines are changed through the deployment's repository.** Goldilocks holds no cloud credentials. To add or remove a machine it opens a change in the deployment's repository that adds or removes one work-host instance, and stops there: a person reviews and applies it. Every machine it adds sets `retire_after`. To remove a machine it first proposes stopping it with its disk kept; it proposes destroying the machine only once `retire_after` has passed or a person says to.
 
 Acting keeps every rule of 46.4: a session holding open work is handed off before it is stopped and is never closed with work on it; an added machine needs both limits set; bursts only as the level allows. Each action is recorded with the card it carried out. The page is one status view with the level as a single control and the limits it implies beside it, in the house style, light and dark.
+
+### 46.7 Acting on lanes
+
+When acting is on, the keeper carries out goldilocks' `start` and `stop` cards itself: it starts a lane for ready work on the machine and account the placement rule chose, and it closes a lane's session that has sat idle holding nothing. `hand off`, `hold` and `add machine` cards stay proposals for a person.
+
+**The switch.** `foremain hunger act on` and `foremain hunger act off` append a line to the setting's register (46.3) that keeps the current level and values and sets `act`. `hunger set` carries the current `act` forward, so changing the level never turns acting on or off. With no line that sets it, acting is off and the pass runs in shadow mode (46.5). `foremain hunger` shows `acting: on` or `shadow mode`, with who set it and when, and `hunger history` lists each change. The level still bounds what acting does: at `off` no new lane starts (48.4).
+
+**Which work may start.** A `start` card is carried out only when its program grants `start` in its work graph (`grants`, 43); a program that does not is left to people, and its card says so. A graph names the repository a lane works in with `repo` (a remote URL or a path), and a node may name its own `repo` and `branch`. Ready work gets a `hold` card that says why, never a start, when its node and graph name no repository or one git cannot clone (a bare `owner/name`), when it names a branch in a repository without an owner and name for the lease to guard it in (45.4), or when a lane cannot carry its name (below).
+
+Acting places lanes through the fleet store, so it needs `fleet.repo`: without one, nothing is started or closed, and `hunger act on` says so.
+
+**Starting.** The machine that runs the pass (46.5) carries out each `start` card as `lane start --place` does (48.5), with the card's target and account, on every pass rather than only when the cards changed:
+
+1. The lane is named `<program>.<node>`. Its lease records the repository and the branch.
+2. The lane's `brief.md` in the fleet store is written before the lease: the node's title, its `step` when set, what marks it done (its predicate in words), and the program. The keeper that starts the lane sends the brief as the first prompt. Beside it, `node` names the work node, `<program>/<node>` (open nodes, below).
+3. The lease and the placement line are written in one sync; the target's keeper starts the lane (48.5).
+
+Ready work whose lane already has a lease, on any machine, is taken: the pass leaves it out of the ready list, so it is started once. A lane released by a person frees its node for a later pass while the node is still open; hunger never releases a lane whose node is open (below).
+
+**Open nodes.** A lane holds its work node while the node is open, so an idle session of it is handed off, never closed, and closing and starting the same node again cannot loop. The fleet store's `lanes/<lane>/node` names the node. The machine that runs the pass keeps these marks in line with each program's last pass, for every lane with a lease, whether or not it acts: a lane named for a node (`<program>.<node>`), or one a node's owner names (`lane:<lane>`), is marked while that node is not done; the mark is removed when the node is done or gone from a pass read; a program whose pass was not read leaves its marks. A session carrying a marked lane holds `open node <program>/<node>`, so goldilocks gives it `hand off` (46.4), on its own machine and in the cards.
+
+**Stopping.** Every machine's keeper, not only the one that runs the pass, carries out `stop` for its own sessions, since only the machine a session runs on can close it. It closes a session only when all of these hold at that moment:
+
+- it carries a lane whose lease this machine holds; a session a person started without a lane is never closed;
+- it, and every other session carrying the lane, has been idle past `idle_after`, waits on nothing and holds nothing, its lane's open work node included: the session would get a `stop` card (46.4), never a `hand off`. This is the rule of 49.2, a session with open work is handed off and never ended, with one exception: the lane's lease alone is not open work here, since closing releases it;
+- its folder holds no open work, read again just before closing: no uncommitted change and no commit on no remote. A folder whose git read fails is not judged, and the session stays.
+
+Closing reads each session's process and its start time, then releases the lane's lease, so no keeper restarts the lane (48.5). It then reads the folders and the sessions again. Only when every session is the same process and still meets the conditions above does it end them: TERM to the process, which must be gone within 10 seconds, then its tmux pane. The pane is asked of the session's own tmux server, named by `TMUX` in the process's environment, and closed only when the pane's process is the session's process or one of its ancestors: pane ids repeat across servers, and a process started from a pane but not in it inherits its starter's `TMUX_PANE`. A session that turned busy, a process that changed or does not end, or a folder with open work leaves the session running and the lease taken back, unless another machine took the lane meanwhile; the outcome says `not closed` and why. A lease that cannot be released leaves the session running, and a release whose second sync fails puts the lease back in the clone, so this machine still holds the lane it runs.
+
+**What is recorded.** Each action appends one line to `${XDG_STATE_HOME}/foremain/hunger/acted.jsonl`: the time, the card, and what happened (`placed on <machine>`, `closed`, or why it was not carried out). An action that fails is tried again on every pass and logged only when its outcome changes. Each start and each stop posts one line on the bus's `capacity` topic. Retention (39.10) trims this log as it does `goldilocks.jsonl`. The keeper's `hunger` log line says `acting` or `shadow mode`.
 
 ## 48. Placement: where a lane starts and restarts
 
@@ -4497,7 +4527,7 @@ Every lane start and restart goes to the machine and account with the most measu
 |---|---|---|
 | `foremain lane start <lane> --place` | a new lane, or a restart of a lane this machine holds | written |
 | `foremain lane restart <lane>` | a restart: the lane's session has ended, and the lane may go to another machine | written |
-| goldilocks (46.4) | each `start` card's machine and account | written: proposals in shadow mode, placed by this rule |
+| goldilocks (46.4) | each `start` card's machine and account | written: placed by this rule, as proposals in shadow mode and as placements when acting (46.7) |
 | the failover plan (45.5) | each lane of a severed machine | written: placed by this rule as restarts |
 | limit recovery (31.3) | the account only: a stopped session resumes on its own machine | written; unchanged |
 | session restore at boot (36.3) | nothing: restore brings back this machine's own sessions | written; unchanged |
@@ -4518,7 +4548,7 @@ Lanes are placed only on fleet machines (45.1). A remote worker (23) runs no age
 
 **Choice.** The lane goes to the candidate with the most headroom; ties go to the most free slots, then the most account room, then the machine's name. On that machine it takes the account with room that is least used, then the one with fewest sessions. An account has room when the setting allows it, its usage was read, it is under the ceiling and under the lanes per account, counting each pending placement until the target's heartbeat shows its session (the account's own count holds it from then), and none of its limits is used up. Without bursts an account takes one start per minute, counted from the placements register across every machine.
 
-**New lanes and restarts.** A new lane is placed only at a level that starts new lanes; at `off` it is refused with the level named. `off` lets running lanes finish, so at `off` a lane whose session was running is still restarted: a failover move, and a lane whose session ended without a hand-off or stop card (a crash, a machine restart). A lane handed off or stopped (its lease released, or a `hand off` or `stop` card carried out, 46.6) is not restarted at `off`, so `off` drains. Such a restart is held by the deployment's limits alone: an account has room when it is not used up, is under `max_lanes_per_account` when the limits set one, and is allowed by `accounts`; no level's ceiling or lane count applies, since the restart replaces a session that was already counted. The machine conditions (live, not critical, disk, a free slot, under its band) hold at every level.
+**New lanes and restarts.** A new lane is placed only at a level that starts new lanes; at `off` it is refused with the level named. `off` lets running lanes finish, so at `off` a lane whose session was running is still restarted: a failover move, and a lane whose session ended without a hand-off or stop card (a crash, a machine restart). A lane handed off or stopped (its lease released, or a `stop` card carried out, 46.7) is not restarted at `off`, so `off` drains. Such a restart is held by the deployment's limits alone: an account has room when it is not used up, is under `max_lanes_per_account` when the limits set one, and is allowed by `accounts`; no level's ceiling or lane count applies, since the restart replaces a session that was already counted. The machine conditions (live, not critical, disk, a free slot, under its band) hold at every level.
 
 **No candidate.** A new lane waits and the answer names each machine's reason (over its band, no free slot, no account with room, heartbeat too old). When adding a machine is all that stands in the way and the limits permit one, goldilocks proposes `add machine` (46.4, 46.6). A restart with no candidate waits and is tried again at each fleet sync; it is named once, as failover names `no room` (45.5), and again only when the reason changes. A person can still start a lane on a named machine with `lane start --on <machine>`, which skips the rule but not the lease.
 
