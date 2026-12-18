@@ -46,7 +46,19 @@ pub const TALK_SHAPE: f64 = 1.0;
 const HOUR: f64 = 3600.0;
 
 /// The kind of a substrate (51.1, 51.2).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    Serialize,
+    Deserialize,
+    schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum SubKind {
     /// Files or globs both change.

@@ -9,8 +9,9 @@ use std::collections::BTreeMap;
 
 use foremain_workgraph::WorkGraph;
 use foremain_workgraph::coupling::{Input, Prediction, Settings, SubKind, Window, predict};
+use foremain_workgraph::hold;
 use foremain_workgraph::moves::{self, Length, Move, Proposal, Proposals};
-use foremain_workgraph::observe::{Blind, Event, Model, Score};
+use foremain_workgraph::observe::{Blind, Counts, Coverage, Event, Model, Score};
 use foremain_workgraph::reconcile::{NodeStatus, Outcome, Status};
 use foremain_workgraph::signals::{Msg, Surprises, View};
 
@@ -359,4 +360,105 @@ fn the_test_days_moves_come_out_as_written() {
         assert!(!efforts || m.on == "reviewers:team", "{m:?}");
         assert_ne!(m.mv, Move::Serialize, "{m:?}");
     }
+}
+
+/// The items the hold test of 51.8 holds, when every node is active for
+/// `hours` and those without an owner are ready.
+fn held(text: &[String], hours: f64, m: &Model) -> Vec<String> {
+    let g = WorkGraph::parse(&format!(
+        "schema_version: 1\nprogram: day\nnodes:\n{}",
+        text.join("\n")
+    ))
+    .unwrap();
+    let ids: Vec<&str> = g.nodes.iter().map(|n| n.id.as_str()).collect();
+    #[allow(clippy::cast_possible_truncation)]
+    let window = Window {
+        start: T0,
+        finish: T0 + (hours * 3600.0) as i64,
+    };
+    let p = predict(&Input {
+        graph: &g,
+        active: ids.iter().map(|s| (*s).to_owned()).collect(),
+        windows: ids.iter().map(|s| ((*s).to_owned(), window)).collect(),
+        found: BTreeMap::new(),
+        repos: BTreeMap::new(),
+        not_read: BTreeMap::new(),
+        remaining: BTreeMap::new(),
+        now: T0,
+        settings: Settings::default(),
+        model: m.clone(),
+    });
+    let mut status = status(&g, &ids, T0);
+    for n in &mut status.nodes {
+        if n.owner.is_empty() {
+            n.owner = "unassigned".into();
+        }
+    }
+    let length = Length {
+        p50: hours * 3600.0,
+        p90: hours * 1.5 * 3600.0,
+    };
+    hold::candidates(&hold::Input {
+        prediction: &p,
+        model: m,
+        graph: &g,
+        status: &status,
+        lengths: &ids.iter().map(|i| ((*i).to_owned(), length)).collect(),
+        ready: &status
+            .nodes
+            .iter()
+            .filter(|n| n.owner == "unassigned")
+            .map(|n| n.id.clone())
+            .collect::<Vec<_>>(),
+        hold_above: hold::HOLD_ABOVE,
+        now: T0,
+    })
+    .into_keys()
+    .collect()
+}
+
+#[test]
+fn the_test_days_holds_come_out_as_written() {
+    // Two sessions deploy under one lock, which has been scored for ten
+    // days and blocked half its hours: the second deploy is held, and one
+    // owner runs both (the moves above).
+    let mut lock = Model::new(T0);
+    lock.coverage.insert(
+        SubKind::Lock,
+        Coverage {
+            scored: 10,
+            inside: 10,
+            days: 10,
+            last_day: 0,
+        },
+    );
+    lock.kinds.insert(
+        SubKind::Lock,
+        Counts {
+            blocks: 100.0,
+            hours: 200.0,
+        },
+    );
+    let deploys = [
+        "  - {id: deploy-1, owner: 'session:d1', uses: ['lock:staging']}".to_owned(),
+        "  - {id: deploy-2, uses: ['lock:staging']}".to_owned(),
+    ];
+    assert_eq!(held(&deploys, 2.0, &lock), ["deploy-2"]);
+
+    // After the day, with every node of it ready: the reviewers busy all
+    // day and the moving branch hold nothing, the five efforts are never
+    // held, and the two nodes on one file are not held while `path` is
+    // provisional.
+    let (learned, _) = run();
+    let text: Vec<String> = GRAPH
+        .lines()
+        .filter(|l| l.starts_with("  - "))
+        .map(|l| {
+            let at = l.find(", owner").unwrap();
+            let end = l[at..].find("',").unwrap() + at + 1;
+            format!("{}{}", &l[..at], &l[end..])
+        })
+        .collect();
+    assert!(text[0].contains("build-1, uses"), "{}", text[0]);
+    assert_eq!(held(&text, 8.0, &learned), Vec::<String>::new());
 }

@@ -4,6 +4,7 @@
 //! input. [`step`] is the keeper's observation and update, and [`view`]
 //! what `foremain dag coupling` shows.
 
+pub mod block;
 pub mod config;
 pub mod heads;
 pub mod step;

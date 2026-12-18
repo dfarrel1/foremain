@@ -23,6 +23,7 @@ pub mod coupling;
 pub mod dist;
 pub mod forecast;
 pub mod goldilocks;
+pub mod hold;
 pub mod hunger;
 pub mod moves;
 pub mod observe;

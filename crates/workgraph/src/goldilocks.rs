@@ -114,6 +114,9 @@ pub enum Kind {
     AddMachine,
     /// Start nothing new here, or not this work yet.
     Hold,
+    /// Offer held work to the session whose work it would wait on, as its
+    /// next (design 51.8).
+    Offer,
     /// Push or hand off an idle session's open work; it is not closed.
     HandOff,
     /// Close an idle session that holds nothing.
@@ -127,6 +130,7 @@ impl Kind {
             Kind::Start => "start",
             Kind::AddMachine => "add machine",
             Kind::Hold => "hold",
+            Kind::Offer => "offer",
             Kind::HandOff => "hand off",
             Kind::Stop => "stop",
         }

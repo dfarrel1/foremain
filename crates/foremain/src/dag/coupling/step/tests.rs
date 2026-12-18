@@ -3,6 +3,7 @@ use std::path::Path;
 
 use foremain_workgraph::reconcile::{NodeStatus, Outcome};
 
+use super::super::config::HoldMode;
 use super::*;
 
 const H: i64 = 3600;
@@ -53,6 +54,29 @@ nodes:
         ..Status::default()
     };
     vec![(g, status)]
+}
+
+/// A state folder after the program's pass: its `status.json`, and the
+/// step's own folder, which `path` gives.
+struct State {
+    _root: tempfile::TempDir,
+    dir: std::path::PathBuf,
+}
+
+impl State {
+    fn new() -> State {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("coupling");
+        for d in [&dir, &root.path().join("app")] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        write_json(&root.path().join("app/status.json"), &passes(false)[0].1).unwrap();
+        State { _root: root, dir }
+    }
+
+    fn path(&self) -> &Path {
+        &self.dir
+    }
 }
 
 fn msg(at: i64, from: &str, text: &str) -> Msg {
@@ -142,7 +166,7 @@ fn edge<'m>(m: &'m Model, key: &str) -> &'m foremain_workgraph::observe::EdgeSta
 
 #[test]
 fn the_first_step_counts_nothing_already_there() {
-    let t = tempfile::tempdir().unwrap();
+    let t = State::new();
     let bus = Bus::default();
     bus.post(msg(T0 - 600, "one", "HOLD b lock:deploy"));
     run(t.path(), &Config::default(), &bus, T0);
@@ -158,7 +182,7 @@ fn the_first_step_counts_nothing_already_there() {
 
 #[test]
 fn a_bus_hold_is_counted_once_and_its_offset_kept() {
-    let t = tempfile::tempdir().unwrap();
+    let t = State::new();
     let cfg = Config::default();
     let bus = Bus::default();
     run(t.path(), &cfg, &bus, T0);
@@ -179,7 +203,7 @@ fn a_bus_hold_is_counted_once_and_its_offset_kept() {
 
 #[test]
 fn a_lost_model_is_rebuilt_and_its_messages_are_not_read_again() {
-    let t = tempfile::tempdir().unwrap();
+    let t = State::new();
     let cfg = Config::default();
     let bus = Bus::default();
     run(t.path(), &cfg, &bus, T0);
@@ -221,7 +245,7 @@ fn git(dir: &Path, at: i64, args: &[&str]) {
 
 #[test]
 fn a_lock_history_in_a_local_repository_is_read_from_its_last_commit() {
-    let t = tempfile::tempdir().unwrap();
+    let t = State::new();
     let locks = t.path().join("locks");
     std::fs::create_dir(&locks).unwrap();
     git(&locks, T0, &["init", "-q"]);
@@ -242,7 +266,7 @@ fn a_lock_history_in_a_local_repository_is_read_from_its_last_commit() {
         }],
         ..Config::default()
     };
-    let dir = t.path().join("state");
+    let dir = t.path().to_owned();
     let bus = Bus::default();
     run(&dir, &cfg, &bus, T0);
     assert!(model(&dir).edges.values().all(|e| e.counts.blocks == 0.0));
@@ -263,14 +287,14 @@ fn a_lock_history_in_a_local_repository_is_read_from_its_last_commit() {
 
 #[test]
 fn a_feed_skips_a_bad_line_and_leaves_a_partial_one_for_the_next_step() {
-    let t = tempfile::tempdir().unwrap();
+    let t = State::new();
     let feed = t.path().join("feed.jsonl");
     std::fs::write(&feed, "").unwrap();
     let cfg = Config {
         events: vec![feed.display().to_string()],
         ..Config::default()
     };
-    let dir = t.path().join("state");
+    let dir = t.path().to_owned();
     let bus = Bus::default();
     run(&dir, &cfg, &bus, T0);
 
@@ -302,7 +326,7 @@ fn a_feed_skips_a_bad_line_and_leaves_a_partial_one_for_the_next_step() {
 
 #[test]
 fn an_unreadable_bus_leaves_the_hours_uncounted() {
-    let t = tempfile::tempdir().unwrap();
+    let t = State::new();
     let cfg = Config::default();
     let bus = Bus::default();
     run(t.path(), &cfg, &bus, T0);
@@ -317,7 +341,7 @@ fn an_unreadable_bus_leaves_the_hours_uncounted() {
 
 #[test]
 fn with_no_time_left_a_pull_request_is_not_read_and_its_edges_are_blind() {
-    let t = tempfile::tempdir().unwrap();
+    let t = State::new();
     let cfg = Config::default();
     let bus = Bus::default();
     let none = Duration::ZERO;
@@ -337,7 +361,7 @@ fn with_no_time_left_a_pull_request_is_not_read_and_its_edges_are_blind() {
 
 #[test]
 fn a_long_gap_between_steps_is_not_counted() {
-    let t = tempfile::tempdir().unwrap();
+    let t = State::new();
     let cfg = Config::default();
     let bus = Bus::default();
     run(t.path(), &cfg, &bus, T0);
@@ -366,7 +390,7 @@ fn listing(dir: &Path) -> Vec<(String, Vec<u8>)> {
 
 #[test]
 fn the_view_writes_nothing_and_shows_a_nodes_last_events() {
-    let t = tempfile::tempdir().unwrap();
+    let t = State::new();
     let cfg = Config::default();
     let bus = Bus::default();
     run(t.path(), &cfg, &bus, T0);
@@ -391,4 +415,112 @@ fn the_view_writes_nothing_and_shows_a_nodes_last_events() {
         "{}",
         v.render(10)
     );
+}
+
+/// Two deploys under one lock in a state folder with the program's
+/// `status.json`; `b` is ready, and locks are proven to block.
+fn held_day(state: &Path) -> Vec<(WorkGraph, Status)> {
+    use foremain_workgraph::observe::{Counts, Coverage};
+    let mut ps = passes(false);
+    let s = &mut ps[0].1;
+    s.program = "app".into();
+    for n in &mut s.nodes {
+        n.finish = T0 + 3 * H;
+    }
+    s.nodes[1].owner = "unassigned".into();
+    std::fs::create_dir_all(state.join("app")).unwrap();
+    std::fs::create_dir_all(state.join("coupling")).unwrap();
+    write_json(&state.join("app/status.json"), s).unwrap();
+    let mut m = Model::new(T0 - 300);
+    m.coverage.insert(
+        SubKind::Lock,
+        Coverage {
+            scored: 10,
+            inside: 10,
+            days: 10,
+            last_day: 0,
+        },
+    );
+    m.kinds.insert(
+        SubKind::Lock,
+        Counts {
+            blocks: 100.0,
+            hours: 200.0,
+        },
+    );
+    write_json(&state.join("coupling/model.json"), &m).unwrap();
+    ps
+}
+
+fn status(state: &Path) -> Status {
+    let t = std::fs::read_to_string(state.join("app/status.json")).unwrap();
+    serde_json::from_str(&t).unwrap()
+}
+
+#[test]
+fn a_step_writes_the_hold_and_the_programs_block() {
+    let t = tempfile::tempdir().unwrap();
+    let ps = held_day(t.path());
+    let dir = t.path().join("coupling");
+    let bus = Bus::default();
+    let step = |cfg: &Config, now| run_with(&dir, cfg, &ps, &bus, TIME_LIMIT, now);
+    let lines = step(&Config::default(), T0);
+    let has = |lines: &[String], start: &str| lines.iter().any(|l| l.starts_with(start));
+    assert!(
+        has(&lines, "would hold app/b: waits for lock:deploy"),
+        "{lines:?}"
+    );
+    let b = status(t.path()).coupling.unwrap();
+    assert!(!b.hold && b.at == T0);
+    assert_eq!(b.held.len(), 1, "{b:?}");
+    assert_eq!(b.held[0].offer_to.as_deref(), Some("session:one"));
+    assert_eq!(b.edges[0].on, "lock:deploy");
+    assert!(b.edges[0].mv.is_some(), "{b:?}");
+    let ledger = std::fs::read_to_string(dir.join("holds.json")).unwrap();
+    assert!(ledger.contains("app/b"), "{ledger}");
+
+    // Turned on, the same hold goes on from when it began.
+    let on = Config {
+        hold: Some(HoldMode::On),
+        ..Config::default()
+    };
+    let lines = step(&on, T0 + 300);
+    assert!(has(&lines, "hold app/b:"), "{lines:?}");
+    let b = status(t.path()).coupling.unwrap();
+    assert!(b.hold);
+    assert_eq!(b.held[0].since, T0);
+}
+
+#[test]
+fn a_status_from_another_pass_is_left_alone() {
+    let t = tempfile::tempdir().unwrap();
+    let ps = held_day(t.path());
+    let mut newer = ps[0].1.clone();
+    newer.at = T0 + 60;
+    let file = t.path().join("app/status.json");
+    write_json(&file, &newer).unwrap();
+    let dir = t.path().join("coupling");
+    let run = || {
+        run_with(
+            &dir,
+            &Config::default(),
+            &ps,
+            &Bus::default(),
+            TIME_LIMIT,
+            T0,
+        )
+    };
+    let lines = run();
+    assert!(
+        lines.iter().any(|l| l.contains("from another pass")),
+        "{lines:?}"
+    );
+    assert_eq!(status(t.path()), newer);
+    std::fs::remove_file(&file).unwrap();
+    let lines = run();
+    assert!(
+        lines.iter().any(|l| l.contains("app: no status.json")),
+        "{lines:?}"
+    );
+    assert!(!file.exists());
 }

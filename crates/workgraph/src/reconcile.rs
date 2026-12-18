@@ -530,6 +530,10 @@ pub struct Status {
     /// Root-cause items, open and closed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rootcause: Vec<RootCause>,
+    /// Coordination (design 51.8): written by the keeper's coupling step
+    /// after the pass.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub coupling: Option<crate::hold::Block>,
 }
 
 /// The lead session as the session view shows it.
@@ -2132,6 +2136,7 @@ fn status(
         lead,
         untracked,
         rootcause: Vec::new(),
+        coupling: None,
     }
 }
 

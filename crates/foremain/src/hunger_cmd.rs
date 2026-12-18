@@ -15,7 +15,7 @@ use foremain_core::effort_links::{Placed, Proposal, WAITS};
 use foremain_core::fleet::{self, FleetConfig, Liveness, MachineFile};
 use foremain_core::session_view::{Row, ago};
 use foremain_workgraph::WorkGraph;
-use foremain_workgraph::goldilocks::{self, Kind, Ready, Report};
+use foremain_workgraph::goldilocks::{self, Card, Kind, Ready, Report};
 use foremain_workgraph::hunger::{self, Allowed, Entry, Level, Limits, Overrides};
 use foremain_workgraph::reconcile::Status;
 
@@ -245,10 +245,10 @@ fn reading(
     let up = u32::try_from(machines.len()).unwrap_or(u32::MAX);
     let allowed = hunger::allowed(entries.last(), limits, up, now);
     let (passes, unread) = last_passes(sctx);
-    let ready = passes.map(|ps| ready_work(&ps, store));
+    let (ready, held) = ready_work(passes.as_deref(), store, now);
     let heartbeat = fleet.durations()?.heartbeat;
     let register = crate::place::register(&crate::place::register_dir(store, &sctx.state))?;
-    let report = goldilocks::pass(
+    let mut report = goldilocks::pass(
         &machines,
         ready.as_deref(),
         &register,
@@ -258,6 +258,7 @@ fn reading(
         heartbeat,
         now,
     );
+    with_held(&mut report, held);
     let placed = crate::place::Inputs {
         rules: allowed.rules(limits, fleet.min_disk_gib, heartbeat),
         machines,
@@ -568,10 +569,38 @@ pub(crate) fn with_own(
     out
 }
 
+/// The ready work that may start, and the cards of the items coordination
+/// holds (design 51.8): in shadow mode they stay in the ready work.
+fn ready_work(
+    passes: Option<&[(WorkGraph, Status)]>,
+    store: Option<&Store>,
+    now: i64,
+) -> (Option<Vec<Ready>>, Vec<Card>) {
+    let Some(passes) = passes else {
+        return (None, Vec::new());
+    };
+    let blocks: Vec<&foremain_workgraph::hold::Block> = passes
+        .iter()
+        .filter_map(|(_, s)| s.coupling.as_ref())
+        .collect();
+    let (ready, held) = foremain_workgraph::hold::cards(&blocks, unheld(passes, store), now);
+    (Some(ready), held)
+}
+
+/// Cards for held items, after the starts.
+fn with_held(report: &mut Report, held: Vec<Card>) {
+    let at = report
+        .cards
+        .iter()
+        .position(|c| c.kind != Kind::Start)
+        .unwrap_or(report.cards.len());
+    report.cards.splice(at..at, held);
+}
+
 /// The ready work of `passes`, most urgent first within each program.
 /// Work whose lane has a lease on any machine is taken and left out, so
 /// it is started once (design 46.7).
-fn ready_work(passes: &[(WorkGraph, Status)], store: Option<&Store>) -> Vec<Ready> {
+fn unheld(passes: &[(WorkGraph, Status)], store: Option<&Store>) -> Vec<Ready> {
     let mut ready: Vec<Ready> = passes
         .iter()
         .flat_map(|(g, s)| goldilocks::ready_of(s, Some(g)))
@@ -878,10 +907,10 @@ pub fn keeper_pass(sctx: &SCtx) -> Option<String> {
         hold_nodes(store.as_ref(), &mut machines);
         let up = u32::try_from(machines.len()).unwrap_or(u32::MAX);
         let allowed = hunger::allowed(all.last(), &limits, up, sctx.now);
-        let ready = passes.map(|ps| ready_work(&ps, store.as_ref()));
+        let (ready, held) = ready_work(passes.as_deref(), store.as_ref(), sctx.now);
         let register =
             crate::place::register(&crate::place::register_dir(store.as_ref(), &sctx.state))?;
-        let report = goldilocks::pass(
+        let mut report = goldilocks::pass(
             &machines,
             ready.as_deref(),
             &register,
@@ -891,6 +920,7 @@ pub fn keeper_pass(sctx: &SCtx) -> Option<String> {
             fleet.durations()?.heartbeat,
             sctx.now,
         );
+        with_held(&mut report, held);
         // Acting places on every pass, not only when the cards changed: a
         // placed lane's lease takes its work off the next pass's list.
         if acting && let Some(s) = &store {
@@ -1016,6 +1046,84 @@ mod tests {
             err.contains("host-c.jsonl") && err.contains("line 1"),
             "{err}"
         );
+    }
+
+    #[test]
+    fn cards_for_held_items_come_after_the_starts() {
+        let card = |kind: Kind, subject: &str| Card {
+            kind,
+            subject: subject.into(),
+            machine: None,
+            account: None,
+            why: String::new(),
+        };
+        let a = hunger::allowed(None, &Limits::default(), 1, 0);
+        let mut r = goldilocks::pass(&[], None, &[], &a, &Limits::default(), 20, 300, 0);
+        let held = || vec![card(Kind::Hold, "app/b"), card(Kind::Offer, "app/b")];
+        let kinds = |r: &Report| r.cards.iter().map(|c| c.kind).collect::<Vec<_>>();
+        r.cards = vec![
+            card(Kind::Start, "app/a"),
+            card(Kind::Start, "app/c"),
+            card(Kind::Stop, "s1"),
+        ];
+        with_held(&mut r, held());
+        assert_eq!(
+            kinds(&r),
+            [
+                Kind::Start,
+                Kind::Start,
+                Kind::Hold,
+                Kind::Offer,
+                Kind::Stop
+            ]
+        );
+        r.cards = vec![card(Kind::Start, "app/a")];
+        with_held(&mut r, held());
+        assert_eq!(kinds(&r), [Kind::Start, Kind::Hold, Kind::Offer]);
+    }
+
+    #[test]
+    fn a_held_item_is_ready_in_shadow_mode_and_not_with_hold_on() {
+        use foremain_workgraph::coupling::SubKind;
+        use foremain_workgraph::hold::{Block, Held};
+        let g = WorkGraph::parse("schema_version: 1\nprogram: app\nnodes:\n  - {id: b}\n").unwrap();
+        let pass = |hold: bool| {
+            let held = Held {
+                node: "app/b".into(),
+                on: "lock:deploy".into(),
+                kind: SubKind::Lock,
+                waits_on: vec!["app/a".into()],
+                expected_h: 2.0,
+                remaining_h: 3.0,
+                since: 0,
+                until: 7200,
+                offer_to: None,
+                offer_after: None,
+            };
+            let s = Status {
+                program: "app".into(),
+                nodes: vec![foremain_workgraph::reconcile::NodeStatus {
+                    id: "b".into(),
+                    owner: "unassigned".into(),
+                    outcome: foremain_workgraph::reconcile::Outcome::OnTrack,
+                    ..Default::default()
+                }],
+                coupling: Some(Block {
+                    hold,
+                    held: vec![held],
+                    ..Block::default()
+                }),
+                ..Status::default()
+            };
+            vec![(g.clone(), s)]
+        };
+        for (hold, left) in [(false, 1), (true, 0)] {
+            let (ready, cards) = ready_work(Some(&pass(hold)), None, 60);
+            assert_eq!(ready.unwrap().len(), left, "hold {hold}");
+            assert_eq!(cards.len(), 1, "{cards:?}");
+            assert_eq!(cards[0].why.starts_with("would "), !hold, "{cards:?}");
+        }
+        assert_eq!(ready_work(None, None, 60), (None, Vec::new()));
     }
 
     #[test]
