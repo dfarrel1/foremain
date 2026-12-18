@@ -66,6 +66,21 @@ pub const ASSETS: &[Asset] = &[
         content_type: "image/png",
         body: include_bytes!("../web/icon-512.png"),
     },
+    Asset {
+        path: "/status",
+        content_type: "text/html; charset=utf-8",
+        body: include_bytes!("../web/status.html"),
+    },
+    Asset {
+        path: "/status.js",
+        content_type: "text/javascript; charset=utf-8",
+        body: include_bytes!("../web/status.js"),
+    },
+    Asset {
+        path: "/status.css",
+        content_type: "text/css; charset=utf-8",
+        body: include_bytes!("../web/status.css"),
+    },
 ];
 
 /// The asset at `path`.
@@ -130,6 +145,25 @@ mod tests {
             lines < 250,
             "web/app.js and web/sw.js are {lines} lines; the budget is under 250 (design 6)"
         );
+    }
+
+    /// Design 50.5: the status page's script only swaps in the board the
+    /// server renders and counts ages up, under 100 lines; the page loads
+    /// nothing inline and nothing from elsewhere.
+    #[test]
+    fn the_status_page_is_glue_over_the_rendered_board() {
+        let js = text("/status.js");
+        assert!(
+            js.lines().count() < 100,
+            "web/status.js is {} lines; the budget is under 100 (design 50.5)",
+            js.lines().count()
+        );
+        assert!(js.contains("/api/status/stream") && js.contains("X-Foremain-Device"));
+        let html = text("/status");
+        assert!(html.contains(r#"src="/status.js""#) && html.contains(r#"href="/status.css""#));
+        assert!(!html.contains("<style") && !html.contains("<script>"));
+        assert!(!html.contains("http://") && !html.contains("https://"));
+        assert!(!text("/status.css").contains("url("));
     }
 
     #[test]

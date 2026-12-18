@@ -22,6 +22,10 @@ struct Fake {
 }
 
 impl Backend for Fake {
+    fn efforts(&self) -> Value {
+        self.calls.lock().unwrap().push("efforts".into());
+        json!({"digest": "d1", "html": "<nav class=\"rail\"></nav>", "at": now()})
+    }
     fn state(&self) -> Value {
         json!({"sessions": [], "asks": [{"id": "a1", "title": "Ship it?"}], "bus": {"lines": []}, "status": {}})
     }
@@ -709,4 +713,48 @@ async fn a_phone_sends_to_and_stops_its_session_behind_the_write_checks() {
             && log.contains("drive stop refused"),
         "{log}"
     );
+}
+
+#[tokio::test]
+async fn the_status_page_is_served_and_the_board_needs_a_device_key() {
+    let t = T::new();
+    for p in ["/status", "/status.js", "/status.css"] {
+        let (s, _, _) = t.send(Request::get(p).body(Body::empty()).unwrap()).await;
+        assert_eq!(s, StatusCode::OK, "{p}");
+    }
+    let (s, _, _) = t.send(get("/api/status", "")).await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED);
+    let (s, _, _) = t.send(get("/api/status/stream", "x")).await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED);
+    let key = t.paired().await;
+    let (s, v, _) = t.send(get("/api/status", &key)).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(v["digest"], "d1");
+    // A second read within the refresh period is served from the last read.
+    let _ = t.send(get("/api/status", &key)).await;
+    assert_eq!(t.calls().iter().filter(|c| *c == "efforts").count(), 1);
+}
+
+#[tokio::test]
+async fn the_status_stream_sends_the_board_as_its_first_event() {
+    let t = T::new();
+    let key = t.paired().await;
+    let r = t
+        .app
+        .clone()
+        .oneshot(get("/api/status/stream", &key))
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    assert!(
+        r.headers()["content-type"]
+            .to_str()
+            .unwrap()
+            .starts_with("text/event-stream")
+    );
+    let mut body = r.into_body();
+    let frame = body.frame().await.unwrap().unwrap();
+    let text = String::from_utf8(frame.into_data().unwrap().to_vec()).unwrap();
+    assert!(text.contains("event: board"), "{text}");
+    assert!(text.contains(r#""digest":"d1""#), "{text}");
 }
