@@ -438,6 +438,10 @@ pub struct Started {
     pub script: PathBuf,
     /// The account directory the session starts under, when one has room.
     pub account: Option<String>,
+    /// The session id it starts with, when the harness takes one
+    /// (`claude --session-id`); its launcher exports it as
+    /// `FOREMAIN_SESSION` (design 49.3).
+    pub session: Option<String>,
 }
 
 /// Prepare a lane to run here (design 45.5): its checkout, fetched from the
@@ -494,8 +498,9 @@ pub fn start_lane(
     std::fs::write(&prompt_path, prompt).map_err(|e| format!("{}: {e}", prompt_path.display()))?;
     // The launcher exports the account's directory as CLAUDE_CONFIG_DIR, so
     // only a harness whose spec reads that variable starts on an account.
-    let reads_account_dir = foremain_adapters::Harness::parse(harness)
-        .and_then(|h| foremain_adapters::spec(h).config_dir)
+    let spec = foremain_adapters::Harness::parse(harness).map(foremain_adapters::spec);
+    let reads_account_dir = spec
+        .and_then(|s| s.config_dir)
         .is_some_and(|c| c.var == "CLAUDE_CONFIG_DIR");
     let account = reads_account_dir
         .then(|| crate::sessions::accounts::read(ctx))
@@ -505,12 +510,24 @@ pub fn start_lane(
             foremain_core::capacity::most_room(&rooms, &foremain_core::capacity::Policy::default())
                 .map(|r| r.dir.clone())
         });
-    let script = foremain_core::recover::launcher_script(
+    // A harness that takes an id starts with one chosen here, so the
+    // launcher can tie every process of the session to it.
+    let session = spec
+        .and_then(|s| s.launch?.session_id)
+        .and_then(|flag| Some((flag, crate::sessions::handoff::new_session_id()?)));
+    let mut argv = vec![(*program).to_owned()];
+    if let Some((flag, id)) = &session {
+        argv.extend([(*flag).to_owned(), id.clone()]);
+    }
+    let mut script = foremain_core::recover::launcher_script(
         &dir.to_string_lossy(),
-        &[(*program).to_owned()],
+        &argv,
         Some(&prompt_path.to_string_lossy()),
         account.as_deref(),
     );
+    if let Some((_, id)) = &session {
+        script = foremain_core::recover::with_session(&script, id);
+    }
     let script_path = launch_dir.join(format!("lane-{}.sh", lease.lane));
     crate::hook::state::write_private(&script_path, script.as_bytes())
         .map_err(|e| format!("{}: {e}", script_path.display()))?;
@@ -532,6 +549,7 @@ pub fn start_lane(
         branch,
         script: script_path,
         account,
+        session: session.map(|(_, id)| id),
     })
 }
 

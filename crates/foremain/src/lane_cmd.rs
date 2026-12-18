@@ -202,6 +202,9 @@ fn start(
     if let Some(a) = &s.account {
         say!(io.out, "account   {a}");
     }
+    if let Some(id) = &s.session {
+        say!(io.out, "session   {id}");
+    }
     say!(io.out, "launcher  {}", s.script.display());
     Ok(())
 }

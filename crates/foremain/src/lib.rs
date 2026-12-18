@@ -33,6 +33,7 @@ pub mod fun_cmd;
 pub mod git_hook;
 pub mod hook;
 pub mod hunger_cmd;
+pub mod hunt_cmd;
 pub mod inchworm_cmd;
 pub mod instructions;
 pub mod issue_cmd;
@@ -460,6 +461,14 @@ pub const COMMANDS: &[CommandSpec] = &[
         verbs: &["set", "history"],
         command: |_| hunger_cmd::command(),
         run: |m, ctx, io| Code::Injected(hunger_cmd::run(m, ctx, io)),
+    },
+    CommandSpec {
+        name: "hunt",
+        area: Area::Team,
+        about: "Find work that looks alive and is not, with its evidence and cause; a dry run",
+        verbs: &[],
+        command: |_| hunt_cmd::command(),
+        run: |m, ctx, io| Code::Injected(hunt_cmd::run(m, ctx, io)),
     },
     CommandSpec {
         name: "lane",

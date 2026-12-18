@@ -199,6 +199,18 @@ pub fn launcher_script(
     )
 }
 
+/// `script` with `FOREMAIN_SESSION=<session_id>` exported before the
+/// session starts (design 49.3), after the inherited identity is cleared.
+/// Every process the session starts inherits it, also one that forks twice
+/// or calls `setsid`, so the zombie hunter can tie it to its session.
+pub fn with_session(script: &str, session_id: &str) -> String {
+    let line = format!("export FOREMAIN_SESSION={}\n", sh_quote(session_id));
+    match script.find("\ncd ") {
+        Some(i) => format!("{}{line}{}", &script[..=i], &script[i + 1..]),
+        None => format!("{script}{line}"),
+    }
+}
+
 /// `script` with the 1Password service-account token read from
 /// `token_file` into `OP_SERVICE_ACCOUNT_TOKEN` before the session starts
 /// (design 36.5). The token is read when the launcher runs, so it is never
@@ -503,6 +515,29 @@ mod tests {
         assert!(s.contains("claude --resume abc \"$(cat /s/kick.txt)\""));
         assert!(s.contains("FOREMAIN_SESSION_ID") && s.contains("CLAUDE|"));
         assert!(s.ends_with("exec bash -l\n"));
+    }
+
+    #[test]
+    fn the_session_is_exported_after_the_clearing_and_before_the_harness() {
+        let base = launcher_script(
+            "/w",
+            &["claude".into(), "--resume".into(), "s-1".into()],
+            None,
+            None,
+        );
+        let s = with_session(&base, "s-1");
+        let (unset, export, cd) = (
+            s.find("unset").unwrap(),
+            s.find("export FOREMAIN_SESSION=s-1\n").unwrap(),
+            s.find("\ncd ").unwrap(),
+        );
+        assert!(unset < export && export < cd, "{s}");
+        assert!(
+            !CLEARED_ENV_PREFIXES
+                .iter()
+                .any(|p| "FOREMAIN_SESSION".starts_with(p)),
+            "the clearing never removes it"
+        );
     }
 
     #[test]

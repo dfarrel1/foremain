@@ -15,6 +15,7 @@ use foremain_core::fleet::{self, FleetConfig, Liveness, MachineFile};
 use foremain_core::session_view::ago;
 use foremain_workgraph::goldilocks::{self, Kind, Ready, Report};
 use foremain_workgraph::hunger::{self, Allowed, Entry, Level, Limits, Overrides};
+use foremain_workgraph::reconcile::Status;
 
 use crate::fleet_cmd::Store;
 use crate::repo::{Ctx, Io};
@@ -386,10 +387,18 @@ fn live_machines(
 }
 
 /// The ready work of every `dag.graphs` program's last pass, most urgent
-/// first within each; `None` when no program is configured. A program
-/// whose status cannot be read, or is over an hour old, is named in the
-/// second list and adds nothing.
+/// first within each; `None` when no program is configured. What
+/// [`last_passes`] could not read is in the second list.
 fn ready_work(sctx: &SCtx) -> (Option<Vec<Ready>>, Vec<String>) {
+    let (passes, unread) = last_passes(sctx);
+    let ready = passes.map(|p| p.iter().flat_map(goldilocks::ready_of).collect());
+    (ready, unread)
+}
+
+/// The status of every `dag.graphs` program's last pass; `None` when no
+/// program is configured. A program whose status cannot be read, or is
+/// over an hour old, is named in the second list and left out.
+pub(crate) fn last_passes(sctx: &SCtx) -> (Option<Vec<Status>>, Vec<String>) {
     let graphs = match crate::dag::load_config(sctx) {
         Ok(c) => c.graphs,
         Err(e) => return (None, vec![e]),
@@ -397,7 +406,7 @@ fn ready_work(sctx: &SCtx) -> (Option<Vec<Ready>>, Vec<String>) {
     if graphs.is_empty() {
         return (None, Vec::new());
     }
-    let mut ready = Vec::new();
+    let mut passes = Vec::new();
     let mut unread = Vec::new();
     for g in &graphs {
         let program = match crate::dag::load_graph(Path::new(g)) {
@@ -410,14 +419,9 @@ fn ready_work(sctx: &SCtx) -> (Option<Vec<Ready>>, Vec<String>) {
         let path = crate::dag::state_dir(&sctx.state, &program).join("status.json");
         let status = std::fs::read_to_string(&path)
             .map_err(|e| e.to_string())
-            .and_then(|t| {
-                serde_json::from_str::<foremain_workgraph::reconcile::Status>(&t)
-                    .map_err(|e| e.to_string())
-            });
+            .and_then(|t| serde_json::from_str::<Status>(&t).map_err(|e| e.to_string()));
         match status {
-            Ok(s) if sctx.now - s.at <= STATUS_FRESH_SECS => {
-                ready.extend(goldilocks::ready_of(&s));
-            }
+            Ok(s) if sctx.now - s.at <= STATUS_FRESH_SECS => passes.push(s),
             Ok(s) => unread.push(format!(
                 "{program}: its last pass is {} old",
                 ago(sctx.now, s.at)
@@ -425,7 +429,7 @@ fn ready_work(sctx: &SCtx) -> (Option<Vec<Ready>>, Vec<String>) {
             Err(e) => unread.push(format!("{program}: {}: {e}", path.display())),
         }
     }
-    (Some(ready), unread)
+    (Some(passes), unread)
 }
 
 fn set(m: &ArgMatches, ctx: &Ctx, io: &mut Io<'_>) -> Result<(), String> {
