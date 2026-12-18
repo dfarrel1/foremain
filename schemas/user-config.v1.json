@@ -10,6 +10,9 @@
     "context": {
       "description": "Sessions: context-window ceilings per role."
     },
+    "coupling": {
+      "description": "Dag: what work shares, and how waits are observed."
+    },
     "dag": {
       "description": "Dag: the work graph's sources and approvals."
     },

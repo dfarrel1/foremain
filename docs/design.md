@@ -457,7 +457,7 @@ Dropped, because nothing calls them: `work cluster`, `role`, `file claim`, `deci
 | Scope | File | Notes |
 |---|---|---|
 | Repo | `.foremain.yaml` at the repo root, committed; `schema_version: 2` | Keys: `trunk`, `tracker_dir` (default `.foremain/tracks`), `bus`, `check`, `check_timeout`, `master_readonly`, `records` (ADR/finding dirs, opt-in), `autonomous_allowlist` (no default), `policies` (opt-in guards), `harnesses` (which adapters the repo expects), `forge` (`kind: github\|forgejo\|gitea\|gitlab\|none`, `url`, `repo`; detected from the remote when absent; credentials only as `secrets` references), `git` (`require_signed`, `require_dco`). `foremain config migrate` converts `.claude/agent-workflow.yaml`; version 1 is read until 1.0 |
-| User | `${XDG_CONFIG_HOME:-~/.config}/foremain/config.yaml` | `sessions` (machines, terminal, keeper, overwatch harness, `browser_profiles`: each browser profile and the Claude, GitHub and other accounts signed in to it, 37.3), `lens`, `serve` (listener, proxy, TLS files, push channel), `security` (extension points, section 14), `inchworm` (`stable`, `records`, `ledger`, `done_dir`, `max_age_min`; section 13.3), `wait_in_turn` (`guard`; section 13.3), `dag` (`graphs`, `every`, `relay_root`, `token_env`, `github_budget`, `cache_ttl`, `bus`; section 43), `status` (`efforts`, `focus`, `repos`, `bus`, `token_env`; section 50), `fun`, knobs |
+| User | `${XDG_CONFIG_HOME:-~/.config}/foremain/config.yaml` | `sessions` (machines, terminal, keeper, overwatch harness, `browser_profiles`: each browser profile and the Claude, GitHub and other accounts signed in to it, 37.3), `lens`, `serve` (listener, proxy, TLS files, push channel), `security` (extension points, section 14), `inchworm` (`stable`, `records`, `ledger`, `done_dir`, `max_age_min`; section 13.3), `wait_in_turn` (`guard`; section 13.3), `dag` (`graphs`, `every`, `relay_root`, `token_env`, `github_budget`, `cache_ttl`, `bus`; section 43), `coupling` (`enabled`, `priors`, `separable_below`, `components`, `schemas`, `locks`, `events`; section 51.9), `status` (`efforts`, `focus`, `repos`, `bus`, `token_env`; section 50), `fun`, knobs |
 | Environment | `FOREMAIN_*` | One-run overrides; `FOREMAIN_HARNESS`, `FOREMAIN_SESSION_ID`, `FOREMAIN_OWNER`, `FOREMAIN_AGENT_NAME` (the agent named on bus messages) |
 
 The repo marker and track records move out of `.claude/` because they belong to the repo, not to one harness.
@@ -3693,7 +3693,7 @@ Every control has a test that runs without a person, and the same result every r
 | C13 phone device revoke | `revoked_devices_stop_at_once_and_conflicts_are_reported` in `crates/foremain-serve/tests/server.rs`; `pair_status_revoke` in `serve_cli.rs` | A revoked device's next request gets 401 with no restart | every PR | written |
 | C14 machine revocation, send side | The same test | Events signed by the removed key are refused from the reload on, before and after the restart | every PR | written; passing |
 | C15 forge credential revocation | `a_revoked_forge_token_fails_closed` in `crates/foremain/tests/forge_live.rs`, in the Forgejo CI job: a user and a token are made through the API, the token works, it is deleted on the server, and the forge client is called twice more with it | Both calls are refused as an authentication failure whose fix names `FOREMAIN_FORGE_TOKEN`; no retry, no cached value lets a call through. Measured 5 December 2026 against Forgejo 17.0.1: passing. The same through the `secrets` provider is designed | every PR | written; passing |
-| C16 retention | `nothing_older_than_the_period_remains_in_any_store` in `crates/foremain/tests/retention.rs`: fixtures in every store of 39.10, each with a line from before the period and one inside it, in that store's own time format, plus a bus archive and a ledger month wholly before it | With no period nothing is removed; a dry run lists the 12 files with older lines and changes nothing; `--apply` with `retention.days` from the user config leaves no older line in any store and every newer one; a second run finds nothing | every PR | written; passing |
+| C16 retention | `nothing_older_than_the_period_remains_in_any_store` in `crates/foremain/tests/retention.rs`: fixtures in every store of 39.10, each with a line from before the period and one inside it, in that store's own time format, plus a bus archive and a ledger month wholly before it | With no period nothing is removed; a dry run lists the 13 files with older lines and changes nothing; `--apply` with `retention.days` from the user config leaves no older line in any store and every newer one; a second run finds nothing | every PR | written; passing |
 | C16 team period, daily | `the_team_s_period_is_enforced_daily_by_the_keeper_with_one_audit_line_per_run` in `crates/foremain/tests/retention.rs`; `catch_up_never_asks_for_events_older_than_the_retention_period` in `crates/abusd/src/core.rs` | The team directory's 30 days win over the person's 90; one keeper pass removes every older line and keeps every newer one; it writes one `retention.run` audit line with the lines removed per store and no line text; a second pass the same day does not run; a run by hand writes one more line. A catch-up or repair query never reaches before the period, read from the user config and the applied directory | every PR | written |
 
 ### 39.6 Redaction (written)
@@ -3800,6 +3800,7 @@ A person or team sets one retention period, and `foremain retention --apply` lea
 | `foremain/serve/actions.log`, `foremain/foremain.log`, `foremain/deliver.log`, session activity streams `foremain/sessions/*.events.jsonl` | Capped at 256 KB | Older lines removed |
 | Bus hops spool and otel spool `foremain/otel/*.jsonl` | Kept near 4 MB | Older lines removed |
 | Usage ledger `foremain/usage/ledger-YYYY-MM.jsonl`, peripheral `foremain/peripheral/resources.jsonl` | No limit | Older lines removed; ledger months wholly older deleted |
+| Coordination events `foremain/dag/coupling/events.jsonl` (51.10) | No limit | Older lines removed; `model.json` keeps the counts learned from them |
 | Session registry, maps | Pruned after 7 days | Unchanged |
 | Answered and dismissed asks | Pruned after 1 day | Unchanged |
 | Health files, converge state, devices, keys | Current state only | Unchanged |
@@ -4796,7 +4797,7 @@ The board has four groups, each left out when empty: **focus** (the focus effort
 
 ## 51. Coordination: predicting, learning and reducing it
 
-**Status:** the predictions are written: substrates, `uses` and `substrates` in `work-graph.v1`, the priors, the chance of a block, the expected wait, the exchange rate, the separable test of 51.6, the pull-request file reader and `foremain dag coupling` (`crates/workgraph/src/coupling.rs`, `crates/foremain/src/dag/coupling.rs`). Their tests use fixture input; no estimate has been compared with a real program's waits. Designed, not built: the `coupling:` settings (the defaults in the code are the values in this section), `component` and `schema` substrates found from paths, the observation and update of 51.4 and 51.5, the moves of 51.7, and the uses in 51.8. It reads the work graph (43), its duration model and forecast ([workgraph.md](workgraph.md)), the actual layer ([drift.md](drift.md)), hunger (46) and placement (48).
+**Status:** the predictions are written: substrates, `uses` and `substrates` in `work-graph.v1`, the priors, the chance of a block, the expected wait, the exchange rate, the separable test of 51.6, the pull-request file reader and `foremain dag coupling` (`crates/workgraph/src/coupling.rs`, `crates/foremain/src/dag/coupling.rs`). Also written: the `coupling:` settings, `component` and `schema` substrates found from paths, the readers of 51.4, the update and scoring of 51.3 and 51.5, the keeper's step after each pass, and the surprises and provisional kinds in `foremain dag coupling` (`crates/workgraph/src/observe.rs`, `crates/workgraph/src/signals.rs`, `crates/foremain/src/dag/coupling/`). Their tests use fixture input; no estimate has been compared with a real program's waits. Designed, not built: the moves of 51.7 and the uses in 51.8. It reads the work graph (43), its duration model and forecast ([workgraph.md](workgraph.md)), the actual layer ([drift.md](drift.md)), hunger (46) and placement (48).
 
 Some work can run side by side with nobody talking. Other work shares something, such as a file, a lock or the one person who can sign, and each piece waits for the others however many sessions are added. This section makes the work graph say which is which before the work starts, correct itself from what then happens, run the separate work freely, and propose how to separate the rest without lowering quality or delaying delivery.
 
@@ -4830,7 +4831,7 @@ Substrates come from the graph file and from what the work shows. A node gains o
 | `reviewers` | both wait for the same group's review | the repository of each node's pull request; `uses` | 0.05 |
 | `none` | no shared substrate is known | the remainder | 0.002 |
 
-A path or branch belongs to one repository, so `README.md` in two repositories is two files. One found from a pull request carries its repository, as `path:<owner>/<repo>:<file>`. One written in `uses` may carry it the same way; otherwise it is in the repository of the node's pull request, else of the node's `repo`, else of the graph's `repo`. When none of these names a hosted repository, the path can be in any, and meets the same path everywhere.
+A path, component or branch belongs to one repository, so `README.md` in two repositories is two files, and `crates/api` in two is two components. One found from a pull request carries its repository, as `path:<owner>/<repo>:<file>`. One written in `uses` may carry it the same way; otherwise it is in the repository of the node's pull request, else of the node's `repo`, else of the graph's `repo`. When none of these names a hosted repository, the path can be in any, and meets the same path everywhere.
 
 The priors are assumptions, each worth 20 observed hours, and can be set in `coupling.priors`. `none` is a kind like the others, so blocks between nodes thought to be unrelated are counted and the estimate for unrelated work rises when they happen.
 
@@ -4868,12 +4869,27 @@ Each pass reads the sources below and turns them into block starts, block ends a
 
 | Source | Block starts | Block ends | Reader |
 |---|---|---|---|
-| Open pull requests that share a file | `git merge-tree` of the two heads reports a conflict in a shared file | a later pair of heads merges cleanly, or one is merged or closed | designed |
-| Pull request against its base | the forge reports it conflicting or behind a base that requires it up to date | it is neither | designed |
-| Merge queue and reviews | required checks are green and no verdict names the head for longer than `quiet` (`reviewers`), or the entry waits in the queue behind another (`branch`) | a verdict at the head; the merge | facts written (drift.md), block designed |
-| Lock history | a node's holder is refused, or asks while another holds it | it takes the lock | designed: a git branch whose commits record each take and release, matched by `coupling.locks` |
-| Bus | a message that begins, after its address, with `HOLD` or `WAITS ON` and names a node, pull request or substrate | the waiting node's next artifact, or a message beginning `GO` that names it | bus reader written, block designed |
-| Deployment feeds | a line of `coupling.events` (JSON lines: time, waiting node, substrate, blocking node, `start` or `end`) | the same | designed. Hold lists and effort tables are turned into this form by the deployment |
+| Open pull requests that share a file | `git merge-tree` of the two heads reports a conflict in a shared file. The pull request opened later waits, since it is the one brought up to date | a later pair of heads merges cleanly, or one is merged or closed | written |
+| Pull request against its base | the forge reports it conflicting or behind a base that requires it up to date | it is neither | written |
+| Merge queue and reviews | required checks are green on a pull request that is not a draft and no verdict names the head for longer than `quiet` (`reviewers`), or the entry waits in the queue behind another (`branch`) | a verdict at the head; the merge | written |
+| Lock history | a node's holder is refused, or asks while another holds it | it takes the lock | written: a git branch whose commits record each take and release, matched by `coupling.locks` |
+| Bus | a message that begins, after its address, with `HOLD` or `WAITS ON` and names a node, pull request or substrate | a message beginning `GO` that names the waiting node, or the waiting node's next artifact that is not a bus message | written |
+| Deployment feeds | a line of `coupling.events` (JSON lines: time, waiting node, substrate, blocking node, `start` or `end`) | the same | written. Hold lists and effort tables are turned into this form by the deployment |
+
+The bus grammar, after the address (`TO <kind> <name>:` and `<sender>:`):
+
+| Message | Means |
+|---|---|
+| `HOLD <node> [<thing>]` | the named node waits on the thing named, a substrate, node or pull request; with none, on the sender's own node |
+| `WAITS ON <thing>` | the sender's own node waits on the thing |
+| `<node> WAITS ON <thing>` | the named node waits on the thing |
+| `GO <node>` | every wait of that node begun on the bus ends |
+
+A node is named by its id, with or without its program, or by its pull request (`#12`, `owner/repo#12`); a word that fits two nodes names neither.
+
+Whatever source began a wait, it ends when the waiting node is no longer active.
+
+The heads of a pair are merged beside the pass, in a mirror under the state folder, so a pass never waits for a fetch. A pair whose answer is not there yet is not read in that pass, and its edge is blind until the next one. The folder and the mirror are created mode 0700; each fetch drops the refs of pull requests no pair asks for, and `git gc --auto` removes what only they held. `events.jsonl` is a store of retention (39.10).
 
 A review verdict of `BLOCK` is a finding about the change, not one node waiting for another, and is not counted. Posts from scripts, stall alerts, acknowledgements and broadcasts are not exchanges; their number is shown beside the exchanges, as noise.
 
@@ -4894,7 +4910,9 @@ Every pass scores each edge's last 24 hours against the prediction made before t
 
 With many edges some fall outside by chance, so the status shows the number of surprising edges beside the number chance alone allows, at most one in ten. An edge is put to a person only when its bits pass `log₂(20 × edges scored)`, which holds false raises to about one pass in twenty. Coupling surprise has its own total and does not enter drift (drift.md), whose ledger counts nodes.
 
-The share of edges inside their interval is kept per kind. It should be at least 0.90. A kind is `provisional` until it has 10 scored days, which are days on which at least one of its edges was scored, and again whenever its share falls below 0.80. A provisional kind holds no work back (51.8), so a starting prior never does.
+The share of edges inside their interval is kept per kind. It should be at least 0.90. A day's trials are its hours without a block plus the blocks begun in it, since the hour a block began in was a trial too. A day on which an edge had no trial, because every source was blind or it was blocked throughout, is not scored and does not count as a scored day. The first step of a new model reads only what happens after it: blocks already open are kept open and not counted, since they did not begin then.
+
+A kind is `provisional` until it has 10 scored days, which are days on which at least one of its edges was scored, and again whenever its share falls below 0.80. A provisional kind holds no work back (51.8), so a starting prior never does.
 
 ### 51.6 Separable work
 
@@ -4967,12 +4985,14 @@ The card of a held item says what it waits for, and the item is offered to the s
 | `${XDG_STATE_HOME}/foremain/dag/coupling/model.json` | per kind and per edge: `a`, `b`, the wait fit, the last update; per session pair: shape and rate. One file per machine over all of `dag.graphs`, since programs share locks, branches and reviewers; nodes are named `<program>/<node>` |
 | `.../coupling/events.jsonl` | every block start, block end and exchange counted, with its source, so the model can be rebuilt from it |
 | `status.json` (43.8) | an optional `coupling` block: edges, predictions with intervals, observed counts, surprises, moves, the separable list |
-| `coupling:` in the user config | `components`, `schemas`, `locks`, `events`, `priors`, `separable_below`, `hold_above`, `enabled`. foremAIn ships no deployment's names; with none set, pull requests, the bus and `uses` are still read |
+| `coupling:` in the user config | `components` (folders that are each one component, such as `crates/*`), `schemas` (a path or glob and the schema name nodes write in `uses`), `locks` (per lock history: `repo`, an absolute path or `owner/repo`; `branch`; `wait` and `take`, patterns on the commit subject with the groups `lock` and `holder`), `events` (feed files), `priors`, `separable_below`, `enabled`. Written; `hold_above` is designed, not built. foremAIn ships no deployment's names; with none set, pull requests, the bus and `uses` are still read |
 
 | Command | Does |
 |---|---|
-| `foremain dag coupling <file> [--json] [--top N] [--offline]` | the top blocking edges with predicted and observed, surprises, the move for each, the separable list. Written: the predictions, the owner pairs and the separable list; an edge whose expected wait rounds to zero is listed only in `--json` |
-| `foremain dag coupling <file> --node <id>` | one node: what it shares, each estimate with its counts and interval, the events behind it, and which conditions each move passed or failed. Written: what it shares, its estimates and why it is or is not separable |
+| `foremain dag coupling <file> [--json] [--top N] [--offline]` | the top blocking edges with predicted and observed, surprises, the move for each, the separable list. Written: the predictions, the owner pairs, the separable list, the last day's surprises and the provisional kinds; an edge whose expected wait rounds to zero is listed only in `--json` |
+| `foremain dag coupling <file> --node <id>` | one node: what it shares, each estimate with its counts and interval, the events behind it, and which conditions each move passed or failed. Written: what it shares, its estimates, the last 5 block events and why it is or is not separable |
+
+`--json` names nodes by full id, `<program>/<node>`; `--node` takes the id as written in the graph. A program may not be named `coupling`, the name the merged model keeps its state under.
 
 File names, node ids and session names stay in the state folder; nothing here is sent anywhere.
 
@@ -4985,7 +5005,10 @@ Coupling is advice on top of the reconciler, so every failure falls back to the 
 | A source cannot be read | It is named in the output, and its hours are not trials, so a blind hour never counts as an hour without a block |
 | A node's pull request or changed files cannot be read in full | The node is listed as not read, with the reason, and is never separable |
 | `model.json` is missing or does not parse | It is rebuilt from `events.jsonl`; a line there that does not parse is named and skipped |
-| The coupling step fails or passes its time limit of 20 seconds | The pass finishes without a `coupling` block, and hunger holds nothing back |
+| The coupling step fails | It is a line in the keeper's output, the model is left as it was, and hunger holds nothing back |
+| GitHub is still being asked after 20 seconds of one step | It is not asked again in that step; the nodes not yet read are listed as not read and their edges are blind |
+| A graph in `dag.graphs` is refused | No step is taken, since that program's open blocks would look ended |
+| The keeper did not run for longer than 1 hour or two `dag.every`, whichever is longer | Those hours are not trials, since a block in them may have begun and ended unseen |
 | The estimates hold work that could have run | The status counts held items and for how long; `coupling.enabled: false` removes every effect, and the events are kept |
 
 ### 51.11 The test day
@@ -5012,6 +5035,6 @@ Each step is one pull request with its tests.
 | Step | Builds |
 |---|---|
 | CP1, written | `crates/workgraph/src/coupling.rs`: substrates, edges, the priors and the predictions of 51.3, with no I/O; `uses` and `substrates` in `work-graph.v1`; the pull-request file reader; `foremain dag coupling` showing predictions |
-| CP2 | The readers of 51.4, `events.jsonl`, the update on each pass, the intervals, surprise and coverage; the test day's observed rows |
+| CP2, written | The readers of 51.4, `events.jsonl`, the update on each pass, the intervals, surprise and coverage; the test day's observed rows |
 | CP3 | The moves and the no-harm rule, with the forecast run with and without each move; the test day's recommendations |
 | CP4 | Hunger's hold and offer, in shadow mode, and the `coupling` block in `status.json` for the status surface |

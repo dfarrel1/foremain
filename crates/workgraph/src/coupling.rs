@@ -5,8 +5,9 @@
 //! Every estimate is count-based: a Beta distribution over the hourly
 //! chance that a block starts (51.3), a log-normal over block lengths
 //! ([`Fit`]), and a Gamma distribution over exchanges per hour between two
-//! owners. This module holds the priors and the predictions; the observed
-//! blocks and exchanges that update them come in a later step (51.12, CP2).
+//! owners. This module holds the priors and the predictions; the counts of
+//! observed blocks and exchanges that update them are in
+//! [`super::observe`].
 //!
 //! No I/O: the graph, the active nodes, their forecast windows and the
 //! substrates read from their pull requests come in as arguments.
@@ -14,12 +15,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use foremain_core::track_rules::remote_slug;
 
 use super::WorkGraph;
 use super::dist::{Fit, inc_beta, ln_gamma};
+use super::observe::{Live, Model, Trial, edge_key, pair_key, queue_key};
 
 /// Hours of observation a kind's prior is worth.
 pub const KIND_PRIOR_HOURS: f64 = 20.0;
@@ -44,7 +46,7 @@ pub const TALK_SHAPE: f64 = 1.0;
 const HOUR: f64 = 3600.0;
 
 /// The kind of a substrate (51.1, 51.2).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SubKind {
     /// Files or globs both change.
@@ -122,7 +124,7 @@ impl SubKind {
 
     /// Its name is a thing inside one repository.
     fn is_in_repo(self) -> bool {
-        matches!(self, SubKind::Path | SubKind::Branch)
+        matches!(self, SubKind::Path | SubKind::Component | SubKind::Branch)
     }
 
     /// Whether `substrates` may set a capacity for it: `branch` and
@@ -154,8 +156,8 @@ impl fmt::Display for SubKind {
 pub struct Substrate {
     /// Its kind.
     pub kind: SubKind,
-    /// Its name: a path or glob for `path`, a branch for `branch`, each
-    /// after `<owner/repo>:` when its repository is known; otherwise a free
+    /// Its name: a path or glob for `path`, a folder for `component`, a
+    /// branch for `branch`, each after `<owner/repo>:` when its repository is known; otherwise a free
     /// name.
     pub name: String,
 }
@@ -184,7 +186,7 @@ impl Substrate {
         })
     }
 
-    /// The repository a `path` or `branch` names, and the rest.
+    /// The repository a `path`, `component` or `branch` names, and the rest.
     fn split_repo(&self) -> (Option<&str>, &str) {
         if !self.kind.is_in_repo() {
             return (None, &self.name);
@@ -195,8 +197,8 @@ impl Substrate {
         }
     }
 
-    /// This substrate in `repo`, when it is a `path` or `branch` that names
-    /// no repository itself.
+    /// This substrate in `repo`, when it is a `path`, `component` or
+    /// `branch` that names no repository itself.
     #[must_use]
     pub fn in_repo(self, repo: Option<&str>) -> Substrate {
         match repo {
@@ -479,6 +481,8 @@ pub struct Input<'a> {
     pub now: i64,
     /// Priors and thresholds.
     pub settings: Settings,
+    /// What was observed so far; empty before the first pass.
+    pub model: Model,
 }
 
 /// An expected wait: its chance times the mean block, with the P10 to P90
@@ -493,6 +497,30 @@ pub struct Wait {
     pub p10_h: f64,
     /// P90 of one block's length, hours.
     pub p90_h: f64,
+}
+
+/// One direction of a pair edge: one node waiting on the other.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Way {
+    /// The edge's key in the model.
+    pub key: String,
+    /// Its estimate: prior and counts.
+    pub beta: Beta,
+    /// Its 5th to 95th percentile hourly chance.
+    pub interval: (f64, f64),
+    /// Chance of a block over the overlap.
+    pub p_block: f64,
+}
+
+impl Way {
+    fn of(key: String, beta: Beta, hours: f64) -> Way {
+        Way {
+            key,
+            beta,
+            interval: interval(&beta),
+            p_block: beta.p_within(hours),
+        }
+    }
 }
 
 impl Wait {
@@ -513,16 +541,14 @@ pub struct Part {
     pub kind: SubKind,
     /// The substrates of this kind the two share (empty for `none`).
     pub shared: Vec<Substrate>,
-    /// The edge's prior.
-    pub beta: Beta,
-    /// Its 5th to 95th percentile hourly chance.
-    pub interval: (f64, f64),
-    /// Chance of a block in one direction over the overlap.
-    pub p_block: f64,
+    /// The first node waiting on the second.
+    pub ab: Way,
+    /// The second node waiting on the first.
+    pub ba: Way,
 }
 
-/// Two active nodes whose changes may meet. Both directions have the same
-/// prior, so one chance stands for each.
+/// Two active nodes whose changes may meet, each direction counted
+/// separately.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct PairEdge {
     /// One node.
@@ -533,17 +559,21 @@ pub struct PairEdge {
     pub overlap_h: f64,
     /// Per kind of what they share; `none` when nothing.
     pub parts: Vec<Part>,
-    /// Chance that `a` waits on `b` (and `b` on `a`) at least once.
-    pub p_one_way: f64,
+    /// Chance that `a` waits on `b` at least once.
+    pub p_ab: f64,
+    /// Chance that `b` waits on `a` at least once.
+    pub p_ba: f64,
     /// Chance of a block in either direction.
     pub p_either: f64,
-    /// Expected wait in one direction.
+    /// Expected wait in the direction where it is longer.
     pub wait: Wait,
 }
 
 /// A node's turn on a queue substrate.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct QueueEdge {
+    /// The edge's key in the model.
+    pub key: String,
     /// The node.
     pub node: String,
     /// The substrate.
@@ -557,7 +587,7 @@ pub struct QueueEdge {
     pub share: f64,
     /// Hours the node has left.
     pub remaining_h: f64,
-    /// The edge's prior.
+    /// The edge's estimate: prior and counts.
     pub beta: Beta,
     /// Its 5th to 95th percentile hourly chance.
     pub interval: (f64, f64),
@@ -597,7 +627,7 @@ pub struct Talk {
     /// Whether any of their nodes share a pair substrate or a lock, signer
     /// or record.
     pub coupled: bool,
-    /// The prior rate.
+    /// The rate: prior and counts.
     pub rate: Rate,
     /// Hours both have active nodes at once.
     pub hours: f64,
@@ -645,6 +675,36 @@ pub struct Prediction {
 }
 
 impl Prediction {
+    /// The edges whose hours the next pass counts as trials.
+    pub fn trials(&self) -> Vec<Trial> {
+        let pairs = self.pairs.iter().flat_map(|e| {
+            e.parts.iter().flat_map(|p| {
+                [&p.ab, &p.ba].map(|w| Trial {
+                    key: w.key.clone(),
+                    kind: p.kind,
+                    beta: w.beta,
+                })
+            })
+        });
+        let queues = self.queues.iter().map(|q| Trial {
+            key: q.key.clone(),
+            kind: q.substrate.kind,
+            beta: q.beta,
+        });
+        pairs.chain(queues).collect()
+    }
+
+    /// The owner pairs whose exchanges the next pass counts.
+    pub fn live(&self) -> Vec<Live> {
+        self.talk
+            .iter()
+            .map(|t| Live {
+                key: pair_key(&t.a, &t.b),
+                rate: t.rate,
+            })
+            .collect()
+    }
+
     /// The separable nodes.
     pub fn separable(&self) -> Vec<&str> {
         self.nodes
@@ -720,7 +780,28 @@ fn sort_by_wait<T>(v: &mut [T], wait: impl Fn(&T) -> f64) {
 pub fn predict(input: &Input<'_>) -> Prediction {
     let s = &input.settings;
     let subs = substrates_of(input);
-    let fit = wait_prior();
+    let fits: BTreeMap<SubKind, Fit> = SubKind::ALL
+        .iter()
+        .map(|k| (*k, input.model.wait_fit(*k, input.now)))
+        .collect();
+    let estimate = |key: &str, k: SubKind| {
+        input
+            .model
+            .edge_beta(key, k, s.kind_beta(k), EDGE_PRIOR_HOURS)
+    };
+    let part = |kind: SubKind, shared: Vec<Substrate>, a: &str, b: &str, hours: f64| {
+        let way = |from: &str, to: &str| {
+            let key = edge_key(from, to, kind);
+            let beta = estimate(&key, kind);
+            Way::of(key, beta, hours)
+        };
+        Part {
+            kind,
+            shared,
+            ab: way(a, b),
+            ba: way(b, a),
+        }
+    };
     let active: Vec<&str> = input
         .graph
         .nodes
@@ -776,41 +857,39 @@ pub fn predict(input: &Input<'_>) -> Prediction {
                     .collect::<BTreeSet<_>>()
                     .into_iter()
                     .collect();
-                if shared.is_empty() {
+                // `component` is for different files of one component: a
+                // shared file already counts as `path`.
+                if shared.is_empty() || (kind == SubKind::Component && !parts.is_empty()) {
                     continue;
                 }
-                let beta = s.edge_beta(kind);
-                parts.push(Part {
-                    kind,
-                    shared,
-                    beta,
-                    interval: interval(&beta),
-                    p_block: beta.p_within(overlap),
-                });
+                parts.push(part(kind, shared, a, b, overlap));
             }
             if parts.is_empty() {
                 if shared_any {
                     // Only queue substrates in common: the queue edges hold them.
                     continue;
                 }
-                let beta = s.edge_beta(SubKind::None);
-                parts.push(Part {
-                    kind: SubKind::None,
-                    shared: Vec::new(),
-                    beta,
-                    interval: interval(&beta),
-                    p_block: beta.p_within(overlap),
-                });
+                parts.push(part(SubKind::None, Vec::new(), a, b, overlap));
             }
-            let p_one_way = combine(parts.iter().map(|p| p.p_block));
+            let p_ab = combine(parts.iter().map(|p| p.ab.p_block));
+            let p_ba = combine(parts.iter().map(|p| p.ba.p_block));
+            // The likeliest kind's block lengths stand for the edge.
+            let likeliest = parts
+                .iter()
+                .max_by(|x, y| {
+                    let p = |z: &Part| z.ab.p_block.max(z.ba.p_block);
+                    p(x).total_cmp(&p(y))
+                })
+                .map_or(SubKind::None, |p| p.kind);
             pairs.push(PairEdge {
                 a: (*a).to_string(),
                 b: (*b).to_string(),
                 overlap_h: overlap,
                 parts,
-                p_one_way,
-                p_either: combine([p_one_way, p_one_way]),
-                wait: Wait::of(p_one_way, &fit),
+                p_ab,
+                p_ba,
+                p_either: combine([p_ab, p_ba]),
+                wait: Wait::of(p_ab.max(p_ba), &fits[&likeliest]),
             });
         }
     }
@@ -831,7 +910,8 @@ pub fn predict(input: &Input<'_>) -> Prediction {
                 None
             };
             let remaining = input.windows[*a].remaining_hours(input.now);
-            let beta = s.edge_beta(q.kind);
+            let key = queue_key(a, &q.to_string());
+            let beta = estimate(&key, q.kind);
             let p = beta.p_within(remaining);
             #[allow(clippy::cast_precision_loss)]
             let share = if others.is_empty() {
@@ -840,6 +920,7 @@ pub fn predict(input: &Input<'_>) -> Prediction {
                 1.0 / others.len() as f64
             };
             queues.push(QueueEdge {
+                key,
                 node: (*a).to_string(),
                 substrate: q.clone(),
                 capacity,
@@ -849,7 +930,7 @@ pub fn predict(input: &Input<'_>) -> Prediction {
                 beta,
                 interval: interval(&beta),
                 p_block: p,
-                wait: Wait::of(p, &fit),
+                wait: Wait::of(p, &fits[&q.kind]),
             });
         }
     }
@@ -915,7 +996,8 @@ pub fn predict(input: &Input<'_>) -> Prediction {
     let talk = by_owner
         .into_iter()
         .map(|((a, b), (coupled, hours))| {
-            let rate = Rate::prior(if coupled { TALK_COUPLED } else { TALK_LOOSE });
+            let prior = Rate::prior(if coupled { TALK_COUPLED } else { TALK_LOOSE });
+            let rate = input.model.rate(&pair_key(&a, &b), prior);
             Talk {
                 a,
                 b,
@@ -1003,11 +1085,12 @@ pub fn render(p: &Prediction, top: usize) -> String {
         rows.push((
             e.wait.expected_h,
             format!(
-                "  {} <-> {}  {}  {} one way, {} either, over {:.1} h; wait {:.1} h (one block {:.1} to {:.1} h)",
+                "  {} <-> {}  {}  {} and {} each way, {} either, over {:.1} h; wait {:.1} h (one block {:.1} to {:.1} h)",
                 e.a,
                 e.b,
                 kinds.join("+"),
-                pct(e.p_one_way),
+                pct(e.p_ab),
+                pct(e.p_ba),
                 pct(e.p_either),
                 e.overlap_h,
                 e.wait.expected_h,
@@ -1130,13 +1213,20 @@ pub fn render_node(p: &Prediction, id: &str) -> Option<String> {
         out.push_str(&format!("  because {w}\n"));
     }
     for e in p.pairs.iter().filter(|e| e.a == id || e.b == id) {
-        let other = if e.a == id { &e.b } else { &e.a };
+        let first = e.a == id;
+        let (other, waits, makes_wait) = if first {
+            (&e.b, e.p_ab, e.p_ba)
+        } else {
+            (&e.a, e.p_ba, e.p_ab)
+        };
         out.push_str(&format!(
-            "  with {other}: {} one way over {:.1} h\n",
-            pct(e.p_one_way),
+            "  with {other}: {} it waits, {} {other} waits, over {:.1} h\n",
+            pct(waits),
+            pct(makes_wait),
             e.overlap_h
         ));
         for part in &e.parts {
+            let way = if first { &part.ab } else { &part.ba };
             let shared: Vec<String> = part.shared.iter().map(ToString::to_string).collect();
             out.push_str(&format!(
                 "    {}{}: a {:.2} b {:.2}, hourly {:.3} (90% {:.3} to {:.3}), {}\n",
@@ -1146,12 +1236,12 @@ pub fn render_node(p: &Prediction, id: &str) -> Option<String> {
                 } else {
                     format!(" {}", shared.join(", "))
                 },
-                part.beta.a,
-                part.beta.b,
-                part.beta.mean(),
-                part.interval.0,
-                part.interval.1,
-                pct(part.p_block)
+                way.beta.a,
+                way.beta.b,
+                way.beta.mean(),
+                way.interval.0,
+                way.interval.1,
+                pct(way.p_block)
             ));
         }
     }
@@ -1273,6 +1363,7 @@ mod tests {
             remaining: BTreeMap::new(),
             now: T0,
             settings: Settings::default(),
+            model: Model::default(),
         }
     }
 
@@ -1446,6 +1537,59 @@ nodes:
         assert_eq!(p.pairs, Vec::new());
         assert_eq!(p.depends.len(), 1);
         assert!(close(p.depends[0].wait_h, 3.0, 1e-9));
+    }
+
+    #[test]
+    fn what_was_observed_moves_the_prediction_in_its_own_direction() {
+        use crate::observe::{Blind, Event, Mark};
+        let g = graph(DAY);
+        let ids = ["guide", "tool", "api-1", "api-2"];
+        let mut inp = input(&g, &ids);
+        inp.model = Model::new(T0);
+        let before = predict(&inp);
+        assert!(before.separable().contains(&"guide"));
+        // guide waits on tool three times in a day; tool never on guide.
+        let key = edge_key("guide", "tool", SubKind::None);
+        for h in 1..=24 {
+            let at = T0 + h * H;
+            let seen = match h % 8 {
+                0 => vec![(Mark::Start, at)],
+                1 if h > 1 => vec![(Mark::End, at)],
+                _ => vec![],
+            };
+            let seen: Vec<Event> = seen
+                .into_iter()
+                .map(|(mark, at)| Event::Block {
+                    at,
+                    edge: key.clone(),
+                    kind: SubKind::None,
+                    mark,
+                    source: "bus".into(),
+                    detail: String::new(),
+                })
+                .collect();
+            inp.model.add(
+                at,
+                1.0,
+                &Blind::default(),
+                &before.trials(),
+                &before.live(),
+                &seen,
+            );
+        }
+        let after = predict(&inp);
+        let pair = |p: &Prediction| {
+            p.pairs
+                .iter()
+                .find(|e| e.a == "guide" && e.b == "tool")
+                .unwrap()
+                .clone()
+        };
+        let (was, is) = (pair(&before), pair(&after));
+        assert!(is.p_ab > 0.3, "{}", is.p_ab);
+        assert!(is.p_ba < 0.1, "{}", is.p_ba);
+        assert!(is.wait.expected_h > was.wait.expected_h);
+        assert!(!after.separable().contains(&"guide"));
     }
 
     #[test]

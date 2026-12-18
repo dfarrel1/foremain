@@ -1,22 +1,114 @@
-//! `foremain dag coupling` (design 51.9): the coordination predictions for
-//! a graph's active nodes. The model is `foremain_workgraph::coupling`;
-//! this module turns a status pass and each node's pull request into its
-//! input.
+//! Coordination (design 51): what a pass's active nodes share, for the
+//! predictions. The model is `foremain_workgraph::coupling`; this module
+//! turns the status of every program and each node's pull request into its
+//! input. [`step`] is the keeper's observation and update, and [`view`]
+//! what `foremain dag coupling` shows.
+
+pub mod config;
+pub mod heads;
+pub mod step;
+pub mod view;
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use foremain_workgraph::coupling::{Input, Settings, SubKind, Substrate, Window};
+use foremain_workgraph::observe::Model;
 use foremain_workgraph::reconcile::{Outcome, Status};
 use foremain_workgraph::{PrRef, WorkGraph};
 
 use super::gh::Gh;
+use crate::sessions::ctx::Ctx;
+use config::Config;
+
+/// Read `coupling` from the user config; defaults when absent.
+pub fn load_config(ctx: &Ctx) -> Result<Config, String> {
+    super::section(ctx, "coupling", Config::parse)
+}
+
+/// A node's id over every program, `<program>/<node>`.
+pub fn full_id(program: &str, id: &str) -> String {
+    if id.strip_prefix(program).is_some_and(|r| r.starts_with('/')) {
+        id.to_owned()
+    } else {
+        format!("{program}/{id}")
+    }
+}
+
+/// Every program's graph and status as one, because programs share locks,
+/// branches and reviewers.
+#[derive(Debug, Clone)]
+pub struct Merged {
+    /// The graph, its node ids by [`full_id`].
+    pub graph: WorkGraph,
+    /// The status, likewise.
+    pub status: Status,
+    /// Each node's `quiet`, seconds, under its own program's defaults.
+    pub quiet: BTreeMap<String, i64>,
+}
+
+/// Merge the programs' passes; `None` when there are none. A node missing
+/// from either the graph or the status is left out.
+pub fn merge(passes: &[(WorkGraph, Status)]) -> Option<Merged> {
+    let mut graph = passes.first()?.0.clone();
+    graph.program = "coupling".into();
+    graph.goal = None;
+    graph.repo = None;
+    graph.nodes.clear();
+    graph.lanes.clear();
+    graph.substrates.clear();
+    let mut status = Status::default();
+    let mut quiet = BTreeMap::new();
+    for (g, s) in passes {
+        status.at = status.at.max(s.at);
+        for (lane, members) in &g.lanes {
+            let all = graph.lanes.entry(lane.clone()).or_default();
+            all.extend(members.iter().cloned());
+            all.sort();
+            all.dedup();
+        }
+        for (name, o) in &g.substrates {
+            let e = graph
+                .substrates
+                .entry(name.clone())
+                .or_insert_with(|| o.clone());
+            // Two programs that disagree: the fewer holders.
+            e.capacity = Some(e.capacity.unwrap_or(1).min(o.capacity.unwrap_or(1)));
+        }
+        for n in &g.nodes {
+            let Some(at) = s.nodes.iter().find(|x| x.id == n.id) else {
+                continue;
+            };
+            let id = full_id(&g.program, &n.id);
+            quiet.insert(id.clone(), g.timing(n).quiet);
+            let mut node = n.clone();
+            node.id.clone_from(&id);
+            node.owner.clone_from(&at.owner);
+            node.repo = n.repo.clone().or_else(|| g.repo.clone());
+            node.depends_on = n
+                .depends_on
+                .iter()
+                .map(|d| full_id(&g.program, d))
+                .collect();
+            graph.nodes.push(node);
+            let mut now = at.clone();
+            now.id = id;
+            status.nodes.push(now);
+        }
+    }
+    Some(Merged {
+        graph,
+        status,
+        quiet,
+    })
+}
 
 /// What the active nodes' pull requests show.
 #[derive(Debug, Default)]
 pub struct Found {
     /// Substrates of each open pull request: one `path:<repo>:<file>` per
-    /// changed file, its base as `branch:<repo>:<base>` and its repository
-    /// as `reviewers:<repo>` (51.2).
+    /// changed file, the components and schemas the settings find in them,
+    /// its base as `branch:<repo>:<base>` and its repository as
+    /// `reviewers:<repo>` (51.2).
     pub substrates: BTreeMap<String, Vec<Substrate>>,
     /// The repository of each node's pull request.
     pub repos: BTreeMap<String, String>,
@@ -26,7 +118,7 @@ pub struct Found {
 }
 
 /// Read each active node's pull request for what it shares.
-pub fn found(status: &Status, gh: &mut Gh<'_>) -> Found {
+pub fn found(status: &Status, cfg: &Config, gh: &mut Gh<'_>) -> Found {
     let mut out = Found::default();
     for n in status.nodes.iter().filter(|n| active(n.outcome)) {
         let Some(pr) = n.pr.as_ref() else {
@@ -55,11 +147,18 @@ pub fn found(status: &Status, gh: &mut Gh<'_>) -> Found {
                 name: format!("{}:{}", r.repo, pr.base),
             });
         }
-        match gh.files(&r.repo, r.number) {
-            Ok(files) => subs.extend(files.into_iter().map(|f| Substrate {
-                kind: SubKind::Path,
-                name: format!("{}:{f}", r.repo),
-            })),
+        match gh.files(&r.repo, r.number, &pr.head) {
+            Ok(files) => {
+                let named: BTreeSet<Substrate> = files
+                    .iter()
+                    .flat_map(|f| cfg.found_in(&r.repo, f))
+                    .collect();
+                subs.extend(named);
+                subs.extend(files.into_iter().map(|f| Substrate {
+                    kind: SubKind::Path,
+                    name: format!("{}:{f}", r.repo),
+                }));
+            }
             Err(e) => {
                 out.not_read.insert(n.id.clone(), format!("{}: {e}", pr.pr));
             }
@@ -78,7 +177,13 @@ fn active(o: Outcome) -> bool {
 /// now to its P50 forecast finish, or its planned finish when it has no
 /// kind; a node not yet done that others depend on carries its remaining
 /// time.
-pub fn input<'a>(g: &'a WorkGraph, status: &Status, found: Found, settings: Settings) -> Input<'a> {
+pub fn input<'a>(
+    g: &'a WorkGraph,
+    status: &Status,
+    found: Found,
+    settings: Settings,
+    model: Model,
+) -> Input<'a> {
     let now = status.at;
     let finish =
         |n: &foremain_workgraph::reconcile::NodeStatus| n.forecast.map_or(n.finish, |r| r.p50);
@@ -122,6 +227,7 @@ pub fn input<'a>(g: &'a WorkGraph, status: &Status, found: Found, settings: Sett
         remaining,
         now,
         settings,
+        model,
     }
 }
 
@@ -197,7 +303,7 @@ nodes:
         ]));
         let mut cache = Cache::default();
         let mut gh = Gh::new(&mut api, &mut cache, T0, 300, 10);
-        let f = found(&status, &mut gh);
+        let f = found(&status, &Config::default(), &mut gh);
         assert_eq!(f.not_read.len(), 1, "{:?}", f.not_read);
         assert!(f.not_read["c"].starts_with("acme/app#3: no canned answer"));
         assert!(
@@ -210,7 +316,7 @@ nodes:
                 .iter()
                 .any(|s| s.to_string() == "branch:acme/app:main")
         );
-        let inp = input(&g, &status, f, Settings::default());
+        let inp = input(&g, &status, f, Settings::default(), Model::default());
         assert_eq!(inp.active.len(), 3);
         assert_eq!(inp.remaining.get("a"), Some(&(8 * H)));
         let p = predict(&inp);
@@ -249,7 +355,7 @@ nodes:
         ]));
         let mut cache = Cache::default();
         let mut gh = Gh::new(&mut api, &mut cache, T0, 300, 10);
-        let f = found(&status, &mut gh);
+        let f = found(&status, &Config::default(), &mut gh);
         assert_eq!(f.not_read["a"], "acme/app#1: over the GitHub budget");
         assert!(!f.not_read.contains_key("b"));
         assert!(
@@ -257,5 +363,62 @@ nodes:
                 .iter()
                 .any(|s| s.to_string() == "path:acme/app:src/last.rs")
         );
+    }
+
+    #[test]
+    fn programs_merge_under_full_ids_and_the_smaller_capacity() {
+        let one = WorkGraph::parse(
+            r"
+schema_version: 1
+program: app
+repo: https://github.com/acme/app
+defaults: {quiet: 20m}
+lanes: {fixers: ['session:w1']}
+substrates: {'lock:staging': {capacity: 3}}
+nodes:
+  - {id: a, owner: unassigned}
+  - {id: b, owner: 'session:two', depends_on: [a]}
+  - {id: unseen, owner: 'session:two'}
+",
+        )
+        .unwrap();
+        let two = WorkGraph::parse(
+            r"
+schema_version: 1
+program: web
+lanes: {fixers: ['session:w2']}
+substrates: {'lock:staging': {}}
+nodes:
+  - {id: a, owner: 'session:three', repo: https://github.com/acme/web}
+",
+        )
+        .unwrap();
+        let mut taken = node("a", Outcome::OnTrack, None);
+        taken.owner = "session:one".into();
+        let of = |nodes| Status {
+            at: T0,
+            nodes,
+            ..Status::default()
+        };
+        let m = merge(&[
+            (one, of(vec![taken, node("b", Outcome::Waiting, None)])),
+            (two, of(vec![node("a", Outcome::OnTrack, None)])),
+        ])
+        .unwrap();
+        let ids: Vec<&str> = m.graph.nodes.iter().map(|n| n.id.as_str()).collect();
+        assert_eq!(ids, ["app/a", "app/b", "web/a"]);
+        // The owner is the one the pass found, not the one in the file.
+        assert_eq!(m.graph.nodes[0].owner, "session:one");
+        assert_eq!(m.graph.nodes[1].depends_on, ["app/a"]);
+        assert_eq!(
+            m.graph.nodes[0].repo.as_deref(),
+            Some("https://github.com/acme/app")
+        );
+        assert_eq!(m.graph.substrates["lock:staging"].capacity, Some(1));
+        assert_eq!(m.graph.lanes["fixers"], ["session:w1", "session:w2"]);
+        assert_eq!((m.quiet["app/a"], m.quiet["web/a"]), (1200, 2700));
+        assert!(merge(&[]).is_none());
+        assert_eq!(full_id("app", "app/a"), "app/a");
+        assert_eq!(full_id("app", "apple"), "app/apple");
     }
 }

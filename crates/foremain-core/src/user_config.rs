@@ -20,6 +20,10 @@ use serde_norway::Value;
 pub const SECTIONS: &[(&str, &str)] = &[
     ("capacity", "sessions: which model a new session starts on"),
     ("context", "sessions: context-window ceilings per role"),
+    (
+        "coupling",
+        "dag: what work shares, and how waits are observed",
+    ),
     ("dag", "dag: the work graph's sources and approvals"),
     ("fleet", "fleet: the store, heartbeats and failover"),
     ("fun", "fun: the highest tier shown"),
@@ -70,6 +74,9 @@ pub struct UserConfigFile {
     /// Sessions: context-window ceilings per role.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub context: Option<serde_json::Value>,
+    /// Dag: what work shares, and how waits are observed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub coupling: Option<serde_json::Value>,
     /// Dag: the work graph's sources and approvals.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dag: Option<serde_json::Value>,
