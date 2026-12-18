@@ -730,6 +730,13 @@ fn tied_processes() -> Vec<LiveProc> {
     out
 }
 
+/// The `FOREMAIN_SESSION` each of `pids` was started with, where it has one.
+fn launched_ids(pids: &BTreeSet<i64>) -> BTreeSet<String> {
+    pids.iter()
+        .filter_map(|p| env_var(*p, SESSION_VAR))
+        .collect()
+}
+
 fn orphan_findings(sctx: &SCtx, f: &Facts, t: &Times, unread: &mut Vec<String>) -> Vec<Finding> {
     if !cfg!(target_os = "linux") {
         unread.push("processes: the process record is read on Linux only".into());
@@ -744,6 +751,9 @@ fn orphan_findings(sctx: &SCtx, f: &Facts, t: &Times, unread: &mut Vec<String>) 
         .filter_map(|r| r.pid)
         .filter(|p| crate::tools::procs_pid_alive(*p))
         .collect();
+    // The ids live session processes were launched with: a process that
+    // left its tree (setsid, a double fork) still carries its session's.
+    let launched = launched_ids(&live_pids);
     table
         .procs
         .values()
@@ -753,7 +763,7 @@ fn orphan_findings(sctx: &SCtx, f: &Facts, t: &Times, unread: &mut Vec<String>) 
             let under_live = hunt::live_ancestor(r.pid, &parent_pid, &live_pids).is_some();
             hunt::orphan(
                 r,
-                f.live(&r.session) || under_live,
+                f.live(&r.session) || launched.contains(&r.session) || under_live,
                 start_ticks(r.pid),
                 why.as_deref(),
                 &f.machine,
@@ -1114,7 +1124,7 @@ mod tests {
                     "-c",
                     "user.name=t",
                     "-c",
-                    "user.email=t@example.invalid",
+                    "user.email=t@example.com",
                     "-c",
                     "commit.gpgsign=false",
                 ])
@@ -1168,6 +1178,21 @@ mod tests {
     }
 
     #[cfg(target_os = "linux")]
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_live_sessions_launch_id_covers_processes_that_left_its_tree() {
+        let mut child = std::process::Command::new("sleep")
+            .arg("30")
+            .env(SESSION_VAR, "sid-at-launch")
+            .spawn()
+            .unwrap();
+        let pid = i64::from(child.id());
+        let ids = launched_ids(&BTreeSet::from([pid, i64::from(i32::MAX)]));
+        let _ = child.kill();
+        let _ = child.wait();
+        assert_eq!(ids, BTreeSet::from(["sid-at-launch".to_owned()]));
+    }
+
     #[test]
     fn this_process_has_a_start_time_and_its_environment_reads() {
         let me = i64::from(std::process::id());
