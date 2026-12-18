@@ -137,6 +137,9 @@ pub struct PrView {
     pub verdicts: Vec<Verdict>,
     /// Why the checks at the head could not be read.
     pub checks_error: String,
+    /// Against its base: `clean`, `conflicting`, `behind`, or empty when
+    /// GitHub has not worked it out.
+    pub base_state: String,
     /// The sha of every commit on the pull request, lowercase.
     pub commits: Vec<String>,
 }
@@ -148,7 +151,18 @@ const FILE_PAGES: usize = 10;
 pub const QUEUE_QUERY: &str = "query($owner:String!,$name:String!,$n:Int!){repository(owner:$owner,name:$name){pullRequest(number:$n){mergeQueueEntry{position state enqueuedAt}}}}";
 
 /// The fields `pr` asks `gh pr view` for.
-pub const PR_FIELDS: &str = "state,mergedAt,reviewDecision,statusCheckRollup,commits,comments,reviews,createdAt,headRefOid,baseRefName,headRefName";
+pub const PR_FIELDS: &str = "state,mergedAt,reviewDecision,statusCheckRollup,commits,comments,reviews,createdAt,headRefOid,baseRefName,headRefName,mergeable,mergeStateStatus";
+
+/// A commit of a branch.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Commit {
+    /// Its sha.
+    pub sha: String,
+    /// When it was committed (Unix seconds).
+    pub at: i64,
+    /// The first line of its message.
+    pub subject: String,
+}
 
 /// The fields `pr_list` asks `gh pr list` for.
 pub const PR_LIST_FIELDS: &str = "number,title,headRefName,state,updatedAt,url,statusCheckRollup";
@@ -225,9 +239,19 @@ impl<'a> Gh<'a> {
         args: &[String],
         forever: impl Fn(&str) -> bool,
     ) -> Result<Option<String>, String> {
-        let key = args.join(" ");
+        self.get_as(args.join(" "), self.ttl, args, forever)
+    }
+
+    /// [`Gh::get`] under its own cache key and freshness.
+    fn get_as(
+        &mut self,
+        key: String,
+        ttl: i64,
+        args: &[String],
+        forever: impl Fn(&str) -> bool,
+    ) -> Result<Option<String>, String> {
         if let Some(e) = self.cache.entries.get(&key)
-            && (e.forever || self.now - e.at < self.ttl)
+            && (e.forever || self.now - e.at < ttl)
         {
             return Ok(e.body.clone());
         }
@@ -554,9 +578,34 @@ impl<'a> Gh<'a> {
         }))
     }
 
+    /// The newest 100 commits of a branch, newest first.
+    pub fn log(&mut self, repo: &str, branch: &str) -> Result<Vec<Commit>, String> {
+        let args = vec![
+            "api".to_owned(),
+            format!("repos/{repo}/commits?sha={branch}&per_page=100"),
+            "--jq".to_owned(),
+            "[.[] | {sha, date: .commit.committer.date, message: .commit.message}]".to_owned(),
+        ];
+        let body = self
+            .get(&args, |_| false)?
+            .ok_or_else(|| "not found, or the token cannot read it".to_owned())?;
+        let list: Vec<Value> =
+            serde_json::from_str(&body).map_err(|e| format!("its commits: {e}"))?;
+        Ok(list
+            .iter()
+            .filter_map(|c| {
+                Some(Commit {
+                    sha: s(c, "sha"),
+                    at: ts(c.get("date")?)?,
+                    subject: s(c, "message").lines().next().unwrap_or("").to_owned(),
+                })
+            })
+            .collect())
+    }
+
     /// The files a pull request changes: all of them, or an error. One call
     /// reads 100, and a pull request over [`FILE_PAGES`] pages is refused.
-    pub fn files(&mut self, repo: &str, number: u64) -> Result<Vec<String>, String> {
+    pub fn files(&mut self, repo: &str, number: u64, head: &str) -> Result<Vec<String>, String> {
         let mut out = Vec::new();
         for page in 1..=FILE_PAGES {
             let args = vec![
@@ -565,8 +614,14 @@ impl<'a> Gh<'a> {
                 "--jq".to_owned(),
                 "[.[].filename]".to_owned(),
             ];
+            // The list changes only when the head does.
+            let (key, ttl) = if head.is_empty() {
+                (args.join(" "), self.ttl)
+            } else {
+                (format!("{} at {head}", args.join(" ")), 86_400)
+            };
             let body = self
-                .get(&args, |_| false)?
+                .get_as(key, ttl, &args, |_| false)?
                 .ok_or_else(|| "not found, or the token cannot read it".to_owned())?;
             let files: Vec<String> =
                 serde_json::from_str(&body).map_err(|e| format!("its file list: {e}"))?;
@@ -921,6 +976,16 @@ pub fn parse_pr(v: &Value, repo: &str) -> PrView {
             verdicts
         },
         checks_error: String::new(),
+        base_state: match (
+            s(v, "mergeable").as_str(),
+            s(v, "mergeStateStatus").as_str(),
+        ) {
+            ("CONFLICTING", _) | (_, "DIRTY") => "conflicting",
+            (_, "BEHIND") => "behind",
+            ("MERGEABLE", _) => "clean",
+            _ => "",
+        }
+        .to_owned(),
         commits: list("commits")
             .iter()
             .map(|c| s(c, "oid").to_ascii_lowercase())

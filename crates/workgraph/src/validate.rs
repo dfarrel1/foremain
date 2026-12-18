@@ -29,6 +29,11 @@ pub fn problems(g: &WorkGraph, text: &str) -> Vec<String> {
             g.program
         ));
     }
+    if g.program == "coupling" {
+        out.push(
+            "program \"coupling\": the coordination model keeps its state under that name".into(),
+        );
+    }
     if g.nodes.is_empty() {
         out.push("the graph has no nodes".into());
     }
@@ -497,6 +502,14 @@ mod tests {
             "{HEAD}goal: b\nescalate_to: person:ana\nlanes: {{l: [\"session:w1\"]}}\nnodes:\n  - {{id: a, owner: \"lane:l\", reassign: true, done: {{kind: pr_merged, pr: acme/app#1}}}}\n  - {{id: b, owner: \"person:ana\", depends_on: [a], done: {{kind: manual, approver: \"person:ana\"}}}}\n"
         );
         assert_eq!(check(&y), Vec::<String>::new());
+    }
+
+    #[test]
+    fn the_coordination_models_name_is_not_a_program() {
+        let y = "schema_version: 1\nprogram: coupling\nnodes:\n  - {id: a, owner: unassigned, done: {kind: manual, approver: \"person:x\"}}\n";
+        let p = check(y);
+        assert_eq!(p.len(), 1, "{p:?}");
+        assert!(p[0].starts_with("program \"coupling\""), "{p:?}");
     }
 
     #[test]

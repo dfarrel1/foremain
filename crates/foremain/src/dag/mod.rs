@@ -76,17 +76,30 @@ impl Config {
 
 /// Read `dag` from the user config; defaults when absent.
 pub fn load_config(ctx: &Ctx) -> Result<Config, String> {
+    section(ctx, "dag", |v| {
+        serde_json::from_value(v).map_err(|e| e.to_string())
+    })
+}
+
+/// One section of the user config, defaults when absent; an error names
+/// the file and the section.
+fn section<T: Default>(
+    ctx: &Ctx,
+    name: &str,
+    parse: impl Fn(serde_json::Value) -> Result<T, String>,
+) -> Result<T, String> {
     let user = ctx.user_config();
     let path = user
         .path
         .as_deref()
         .map_or_else(|| "config.yaml".into(), Path::to_string_lossy)
         .into_owned();
-    match user.required()?.section("dag") {
+    match user.required()?.section(name) {
         Some(b) => serde_norway::from_value::<serde_json::Value>(b.clone())
-            .and_then(|v| serde_json::from_value(v).map_err(serde::de::Error::custom))
-            .map_err(|e| format!("{path} dag: {e}")),
-        None => Ok(Config::default()),
+            .map_err(|e| e.to_string())
+            .and_then(&parse)
+            .map_err(|e| format!("{path} {name}: {e}")),
+        None => Ok(T::default()),
     }
 }
 
@@ -864,10 +877,23 @@ fn bus_events(
     let off: Option<u64> = std::fs::read_to_string(dir.join("bus.offset"))
         .ok()
         .and_then(|s| s.trim().parse().ok());
+    match read_bus(b, off, now - 86_400) {
+        Ok((events, next)) => (events, Some(next)),
+        Err(_) => (Vec::new(), None),
+    }
+}
+
+/// One page of bus events on `internal` from an offset, or since a time
+/// when there is none yet, and the offset of the next.
+fn read_bus(
+    b: &foremain_bus::ops::Opened,
+    off: Option<u64>,
+    since: i64,
+) -> Result<(Vec<foremain_core::bus::Event>, u64), String> {
     let cutoff = off
         .is_none()
-        .then(|| foremain_core::bus::time::format_ts(now - 86_400));
-    match foremain_bus::ops::read_page(
+        .then(|| foremain_core::bus::time::format_ts(since));
+    foremain_bus::ops::read_page(
         &b.bus,
         "internal",
         off.unwrap_or(0),
@@ -875,13 +901,9 @@ fn bus_events(
         5000,
         8 << 20,
         |_| true,
-    ) {
-        Ok(p) => (
-            p.records.into_iter().map(|r| r.event).collect(),
-            Some(p.next),
-        ),
-        Err(_) => (Vec::new(), None),
-    }
+    )
+    .map(|p| (p.records.into_iter().map(|r| r.event).collect(), p.next))
+    .map_err(|e| format!("bus: {e}"))
 }
 
 /// What a real pass may do.
@@ -967,6 +989,7 @@ pub fn keeper_pass(ctx: &Ctx, last: &mut Option<Instant>) -> Option<Vec<String>>
     }
     *last = Some(Instant::now());
     let mut out = Vec::new();
+    let mut passes = Vec::new();
     for f in &cfg.graphs {
         match real_pass(
             ctx,
@@ -995,10 +1018,16 @@ pub fn keeper_pass(ctx: &Ctx, last: &mut Option<Instant>) -> Option<Vec<String>>
                         .iter()
                         .map(|d| format!("dag {}: {d}", r.status.program)),
                 );
+                // Read again: the pass keeps no graph. One edited since is
+                // in the next pass.
+                if let Ok(l) = load_graph(Path::new(f)) {
+                    passes.push((l.graph, r.status));
+                }
             }
             Err(p) => out.push(format!("dag {f}: refused: {}", p.join("; "))),
         }
     }
+    out.extend(coupling::step::keeper(ctx, &cfg, &passes));
     Some(out)
 }
 
@@ -1300,7 +1329,6 @@ fn coupling_cmd(
     sys: &crate::repo::Ctx,
     io: &mut crate::repo::Io<'_>,
 ) -> u8 {
-    use foremain_workgraph::coupling as model;
     let (ctx, cfg) = match ctx_or_exit(sys, io.err) {
         Ok(c) => c,
         Err(c) => return c,
@@ -1322,32 +1350,36 @@ fn coupling_cmd(
         Ok(l) => l.graph,
         Err(p) => return refused(io.err, &p),
     };
-    let dir = state_dir(&ctx.state, &r.status.program);
-    let mut cache = Cache::load(&dir.join("cache.json"));
+    let settings = match coupling::load_config(&ctx) {
+        Ok(c) => c,
+        Err(e) => return refused(io.err, &[e]),
+    };
+    let program = r.status.program.clone();
     let mut api = gh::GhCli {
         token: cfg.token(&ctx.env),
     };
     let budget = if offline { 0 } else { cfg.budget() };
-    let mut gh = Gh::new(&mut api, &mut cache, ctx.now, cfg.ttl(), budget);
-    let found = coupling::found(&r.status, &mut gh);
-    let p = model::predict(&coupling::input(
-        &g,
-        &r.status,
-        found,
-        model::Settings::default(),
-    ));
+    let v = match coupling::view::View::read(
+        &state_dir(&ctx.state, "coupling"),
+        &settings,
+        &[(g, r.status)],
+        &mut api,
+        budget,
+        ctx.now,
+    ) {
+        Ok(v) => v,
+        Err(e) => return refused(io.err, &[e]),
+    };
     if let Some(id) = sm.get_one::<String>("node") {
-        return match model::render_node(&p, id) {
+        let full = coupling::full_id(&program, id);
+        return match v.render_node(&full) {
             Some(t) => {
                 let _ = write!(io.out, "{t}");
                 0
             }
             None => refused(
                 io.err,
-                &[format!(
-                    "{id} is not an active node of {}",
-                    r.status.program
-                )],
+                &[format!("{id} is not an active node of {program}")],
             ),
         };
     }
@@ -1355,11 +1387,11 @@ fn coupling_cmd(
         crate::say!(
             io.out,
             "{}",
-            serde_json::to_string_pretty(&p).unwrap_or_default()
+            serde_json::to_string_pretty(&v).unwrap_or_default()
         );
     } else {
         let top = sm.get_one::<usize>("top").copied().unwrap_or(10);
-        let _ = write!(io.out, "{}", model::render(&p, top));
+        let _ = write!(io.out, "{}", v.render(top));
     }
     0
 }

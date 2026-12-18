@@ -887,6 +887,10 @@
           "description": "The base branch.",
           "type": "string"
         },
+        "base_state": {
+          "description": "Against its base branch: `clean`, `conflicting`, or `behind` a base\nthat requires it up to date; empty when not known or not open.",
+          "type": "string"
+        },
         "checks_error": {
           "description": "Why the checks at the head could not be read from the pull request;\n`failed` then comes from the workflow runs at the head, and\n`pending` is empty.",
           "type": "string"

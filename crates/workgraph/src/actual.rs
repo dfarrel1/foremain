@@ -105,6 +105,10 @@ pub struct PrFacts {
     /// requests.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub queue: Option<QueueEntry>,
+    /// Against its base branch: `clean`, `conflicting`, or `behind` a base
+    /// that requires it up to date; empty when not known or not open.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub base_state: String,
     /// Why the merge queue could not be read.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub queue_error: String,

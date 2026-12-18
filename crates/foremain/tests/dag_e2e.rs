@@ -28,7 +28,7 @@ impl GhApi for FakeGh {
     }
 }
 
-const PR_KEY: &str = "pr view 7 -R acme/app --json state,mergedAt,reviewDecision,statusCheckRollup,commits,comments,reviews,createdAt,headRefOid,baseRefName,headRefName";
+const PR_KEY: &str = "pr view 7 -R acme/app --json state,mergedAt,reviewDecision,statusCheckRollup,commits,comments,reviews,createdAt,headRefOid,baseRefName,headRefName,mergeable,mergeStateStatus";
 
 fn pr(state: &str, merged_at: &str) -> String {
     format!(

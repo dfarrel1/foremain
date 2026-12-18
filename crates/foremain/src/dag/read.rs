@@ -848,6 +848,11 @@ pub fn pr_facts(src: &mut Sources<'_>, g: &WorkGraph) -> BTreeMap<String, PrFact
                 heads,
                 heads_error,
                 pins,
+                base_state: if v.state == "OPEN" {
+                    v.base_state.clone()
+                } else {
+                    String::new()
+                },
                 checks_error: v.checks_error.clone(),
                 queue_error: queue.as_ref().err().cloned().unwrap_or_default(),
                 queue: queue.unwrap_or_default(),
