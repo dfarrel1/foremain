@@ -33,4 +33,4 @@ The measure is the zombie rate, per hundred tasks, by cause, week over week. Eve
 
 ## Status
 
-Status words as in [design.md](design.md). Designed: the hunter, its rules, the hunt log and the rate. Written: the work graph and its reconciler (design.md section 43), which the hunter reads. The capacity side of the same loop (how hard foremAIn drives the available machines, accounts and lanes) is `hunger` (design.md section 46): the setting, its commands and the shadow pass are written; acting is designed.
+Status words as in [design.md](design.md). Designed: the hunter, its rules, the hunt log and the rate ([design.md](design.md) section 49). Written: the work graph and its reconciler (design.md section 43), which the hunter reads. The capacity side of the same loop (how hard foremAIn drives the available machines, accounts and lanes) is `hunger` (design.md section 46): the setting, its commands and the shadow pass are written; acting is designed.

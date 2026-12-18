@@ -1,6 +1,6 @@
 # foremAIn: design
 
-**Status:** partly built. Status words in this document: **built** = code, tests, and measured against the real harness or tool; **written** = code and tests on recorded or fixture input, not yet measured against the real harness; **designed** = decided, no code. Built today: phases 0 to 6 of section 17 (workspace, tracks, guards and the hook dispatcher, the Codex CLI adapter and the git fallback, the tools, the bus and `abusd`, sessions, `top`, `lens`, asks and maps), T0 (team data model), P0 (`foremain converge`) and F0 (`foremain forge`). In phase 9 the pi adapter is built: `cargo xtask harness-check pi` passes against the real pi on a local model (17). The Hermes adapter and the Gemini CLI and Antigravity adapters are written: each stays written until the harness check passes against that harness. Phase 11 (launch) is partly built: the release workflow, cargo-dist archives, `SHA256SUMS`, `install.sh`, the marketplace entry pinned to the tag, the install-paths CI job and the project page in `site/` are built; v0.1.0 is the first release, with build attestations, and crates.io publishing and the `foremain.wasm` in the tag's tree are designed. Phase 10 (phone) is partly written: `foremain serve` with pairing, device revoke, request checks, the app shell and its offline cache, and notifications of new asks by ntfy and by Web Push (VAPID, RFC 8291 encryption) are written; the real-device gate has not run. T1 (team mode) is partly written ahead of launch: `abusd` takes the team space, members, trusted keys and team link from the applied team directory and reloads it without a restart (20.8). Designed: phases 7, 8, 12, the rest of 10 and T1, T2, F1, remote workers (23), the token economy (24), observability (26) autonomy by model capability (29), placement (48), and peripheral awareness (30) apart from `foremain peripheral fingerprint`, `diff`, `fleet`, its OpenTelemetry export, the `top` drift badge, the keeper's daily check, machine resources in `top` (30.8) and the converge entries, which are written, specialist routing (40), and capacity awareness (31) apart from limit recovery in the keeper and the re-login fix in the accounts view, which are written. Link health and repair for the bus are written (12.1): two-way canaries, the repair ladder, `foremain bus status` and `foremain bus repair`. Deterministic rewrites and review gates (33), the adoption-ranked adapters (34), and links and files per session (37) are designed. The daily inchworm review (15.10) is written. The inchworm gate for long runs (38) is written apart from its callers. The runtime priors catalog and its canaries (44) are partly built. The account-holding drive (42) is designed, with its decision written. The work graph and its reconciler (43) are written. Fleet failover (45) is written, with a simulated three-machine fleet test. Hunger and goldilocks (46) are written in shadow mode, proposing and acting on nothing; acting on lanes, machines and CI runner bounds is designed. Security and privacy for more than one person (39) is designed, with its first slice written: the redaction corpus, redaction of bus messages, phone output and push, and the fresh-install test, and the evidence page. Each section below marks what it describes when that differs from this line.
+**Status:** partly built. Status words in this document: **built** = code, tests, and measured against the real harness or tool; **written** = code and tests on recorded or fixture input, not yet measured against the real harness; **designed** = decided, no code. Built today: phases 0 to 6 of section 17 (workspace, tracks, guards and the hook dispatcher, the Codex CLI adapter and the git fallback, the tools, the bus and `abusd`, sessions, `top`, `lens`, asks and maps), T0 (team data model), P0 (`foremain converge`) and F0 (`foremain forge`). In phase 9 the pi adapter is built: `cargo xtask harness-check pi` passes against the real pi on a local model (17). The Hermes adapter and the Gemini CLI and Antigravity adapters are written: each stays written until the harness check passes against that harness. Phase 11 (launch) is partly built: the release workflow, cargo-dist archives, `SHA256SUMS`, `install.sh`, the marketplace entry pinned to the tag, the install-paths CI job and the project page in `site/` are built; v0.1.0 is the first release, with build attestations, and crates.io publishing and the `foremain.wasm` in the tag's tree are designed. Phase 10 (phone) is partly written: `foremain serve` with pairing, device revoke, request checks, the app shell and its offline cache, and notifications of new asks by ntfy and by Web Push (VAPID, RFC 8291 encryption) are written; the real-device gate has not run. T1 (team mode) is partly written ahead of launch: `abusd` takes the team space, members, trusted keys and team link from the applied team directory and reloads it without a restart (20.8). Designed: phases 7, 8, 12, the rest of 10 and T1, T2, F1, remote workers (23), the token economy (24), observability (26) autonomy by model capability (29), placement (48), the zombie hunter (49), and peripheral awareness (30) apart from `foremain peripheral fingerprint`, `diff`, `fleet`, its OpenTelemetry export, the `top` drift badge, the keeper's daily check, machine resources in `top` (30.8) and the converge entries, which are written, specialist routing (40), and capacity awareness (31) apart from limit recovery in the keeper and the re-login fix in the accounts view, which are written. Link health and repair for the bus are written (12.1): two-way canaries, the repair ladder, `foremain bus status` and `foremain bus repair`. Deterministic rewrites and review gates (33), the adoption-ranked adapters (34), and links and files per session (37) are designed. The daily inchworm review (15.10) is written. The inchworm gate for long runs (38) is written apart from its callers. The runtime priors catalog and its canaries (44) are partly built. The account-holding drive (42) is designed, with its decision written. The work graph and its reconciler (43) are written. Fleet failover (45) is written, with a simulated three-machine fleet test. Hunger and goldilocks (46) are written in shadow mode, proposing and acting on nothing; acting on lanes, machines and CI runner bounds is designed. Security and privacy for more than one person (39) is designed, with its first slice written: the redaction corpus, redaction of bus messages, phone output and push, and the fresh-install test, and the evidence page. Each section below marks what it describes when that differs from this line.
 
 **Repository:** `github.com/dfarrel1/foremain`.
 
@@ -4450,7 +4450,7 @@ A value that cannot be used (a window that is not `HH:MM-HH:MM`, a negative cap,
 1. **Machines.** A machine over its band's `high`, critical, or under `fleet.min_disk_gib` free gets no new lane (`hold`, with the reason). Its free slots are its slots minus its lanes or busy sessions, whichever is more, since a session started by hand holds no lease and still takes a slot. Only the allowed number of machines take lanes; under fewer than are up, lanes stay where most already run.
 2. **Starts.** Each ready item, most urgent first (the critical path, then least slack), gets a `start` card on the machine and account the placement rule chooses (48.4), each card of the pass counting as pending for the next.
 3. **Ready work left over** gets one card saying why it waits: no account has room, one start per account per pass, no account with room is signed in on a machine with a free slot, every allowed machine is full, or no spend cap allows another machine. When adding a machine is all that stands in its way and the limits permit one, the card is `add machine`.
-4. **Idle sessions.** A session idle past `idle_after` that holds nothing gets `stop`. One that holds open work (uncommitted or unpushed changes, an open branch) gets `hand off`: push or pass the work on first, never close it. One waiting on something still alive, working, or recently active is left alone.
+4. **Idle sessions.** A session idle past `idle_after` that holds nothing gets `stop`. One that holds open work (uncommitted or unpushed changes, an open branch) gets `hand off`: push or pass the work on first, never close it. One waiting on something still alive, working, or recently active is left alone. The zombie hunter (49.2, designed) extends this step to one rule both use: a `wake` card for a wait that has ended, and only sessions foremAIn started.
 
 ### 46.5 Shadow mode and what a person sees
 
@@ -4553,3 +4553,107 @@ Each step is one pull request with its tests, as part of HUNGER step 2.
 | PL1 | The rule in `foremain_core::placement`, with the placements register and `lane place`. `fleet::place` (45.7) and `goldilocks::place` (46.4) call it, so failover, goldilocks and a person's start choose the same way |
 | PL2 | `lane start --place`, `--on` and `lane restart`: the lease written for the target, the target's keeper starting the lane, the earlier machine standing down, the bus line |
 | PL3 | The simulated fleet test of 45.11 (FL7) extended: three machines with different loads, two placements in one minute spread by the pending count, a restart that moves a lane and the earlier machine standing down |
+
+## 49. The zombie hunter
+
+**Status:** designed, not built. Why zombies happen and why the aim is to need the hunter as little as possible: [zombies.md](zombies.md).
+
+The hunter finds work that looks alive and is not, saves anything unsaved, clears it, puts the work back where it can be picked up, and records what caused it. It decides with fixed rules over facts foremAIn already reads (session rows, terminal panes, the work graph, leases, claims, the ledger) and makes no model calls. Its first surface is `foremain hunt`, a dry run that lists each finding with its evidence. Its measure is the zombie rate by cause, week over week, and a cause that keeps recurring becomes a proposal to replace the process behind it with a deterministic one.
+
+### 49.1 Terms
+
+| Term | Meaning |
+|---|---|
+| zombie | a session, terminal window, process or registration that looks alive and does no work, of one of the kinds in 49.2 and 49.3 |
+| finding | one zombie, with its kind, its evidence and its cause |
+| cause | what produced the zombie: its kind and its source, the lane, role or run that started it (49.5) |
+| hunt | one pass of the rules: a dry run, or a clean that acts |
+| foremAIn-started session | a session with a ledger entry (36.2) that names a role or a lane, or that a lane's lease names; every other session is a person's own |
+| open work | uncommitted changes or unpushed commits in the session's folder, a branch or worktree it holds, an open node of a `dag.graphs` program (43) that names it as owner, or a lease (45.4) that names it |
+| declared wait | a wait the session view reads for the session (`session_view::declared`): a ledger run in `running` state, an interval loop, an open ask, a job it started |
+| rate | findings per 100 foremAIn-started sessions, by cause, per week |
+
+### 49.2 Idle sessions: one rule
+
+Goldilocks' idle-session step (46.4, step 4) and the hunter use one function for idle sessions, so a session is never stopped by one and spared by the other. The rule covers only foremAIn-started sessions: a session a person opened is never a finding and never gets a card. A session is considered when it has been idle at its prompt for `hunt.idle_after`, counted from the later of its last activity and its last prompt or reply. The first outcome that matches applies:
+
+| Outcome | When | The hunter | Goldilocks' card |
+|---|---|---|---|
+| left alone | a declared wait is still live | nothing; not a finding | none |
+| `waited-past-arrival` | a declared wait ended (its job finished or failed over 120 s ago, its wake is past due) and the session has stayed idle for `hunt.wake_after` since | one bus message to the session naming the wait that ended and its result; the session is not ended | `wake` |
+| `idle-with-work` | it has open work | checkpoint its uncommitted work and unpushed commits to `refs/foremain/wip/<session>` and push them (36.4), then one bus message to its owner (the ledger's `owner`, or the lane's lead) naming the work to pick up; the session is not ended | `hand off` |
+| `idle-unowned` | none of the above: no live or ended wait, no open work | end the session (`/exit`, as a move ends it, 31.3.1), after reading its open work again just before | `stop` |
+
+This keeps the rule of 46.4 and 46.6 that a session with open work is handed off and never closed. A session that owns an open node is handed off here; the work graph also sees the node go silent and offers its own `wake` or `reassign` (43.6). Goldilocks' `wake` card for an ended wait and its use of this function are built in HZ4.
+
+### 49.3 Other kinds and their rules
+
+| Kind | Rule | Clean | Reset |
+|---|---|---|---|
+| `empty-window` | a tmux window that foremAIn opened (named by a ledger entry's `terminal` or by a lane) whose foreground process is a shell, with no live session of that entry, for `hunt.empty_after` | close the window, unless its folder has open work, which makes it a hand-off as in 49.2 | none |
+| `orphan-process` | a process tied to a session (below) that is alive after that session ended, for `hunt.orphan_after`, and is not exempt | `SIGTERM` by pid, `SIGKILL` 10 s later, each only after checking the pid's start time matches the record | none |
+| `stale-claim` | an issue claim (21) or bus claim whose holder session runs on this machine, or on a machine whose heartbeat is fresh (no older than two `fleet.heartbeat` periods), and that machine shows no such session for `hunt.gone_after`. A holder on a machine the hunter cannot see fresh is never judged | release the claim | the issue or node is unassigned, so the reconciler and goldilocks see it as ready work |
+| `lease-without-session` | an unexpired lease held by a live machine whose heartbeat shows no session for the lane for two heartbeats, taken or transferred more than `hunt.start_window` ago, not pending (48.3), and not a lane the holder's keeper is starting | on the holder machine only: release the lease, or start the lane again by placement (48) when the lane has open work | when released, the lane's open nodes are unassigned |
+| `dead-lock` | a lock file that records its pid, whose pid is dead; loop locks also record the start time, and one whose start time differs is dead too. A lock that records only a pid is judged by the pid alone | remove the file | none |
+| `gone-owner-row` | a stall notice (`sessions/keeper/stalled-notified.json`) or a session registry record whose session is gone | drop the entry; close the record | none |
+
+**Tying a process to a session.** The launchers foremAIn writes set `FOREMAIN_SESSION=<session id>` in the harness's environment, and every process the session starts inherits it, also one that forks twice or calls `setsid` to leave its parent. Each keeper pass reads, for this user's processes, the variable from `/proc/<pid>/environ` (Linux) or `ps -E` (macOS), and records each tied process's pid, start time and command in `${XDG_STATE_HOME}/foremain/hunt/procs.json`, kept for `hunt.orphan_keep` after its session ends. A process whose environment cannot be read is tied by the record of the session's descendants alone. A clean acts only on a recorded pid whose start time still matches.
+
+**Exempt processes**, never `orphan-process`: foremAIn's own programs (`foremain`, `abusd`, `foremain-worker`); a process in a service manager's unit: on Linux, one whose cgroup (`/proc/<pid>/cgroup`) ends in a `.service` unit; a `.scope`, such as a login session or a tmux pane (`tmux-spawn-<id>.scope`), is not exempt; on macOS, a loaded launchd job; and a process a session declares it means to leave running, with `foremain sessions ledger run start --keep <pid>` (36.2).
+
+**Never a zombie:** a busy session; a session a person opened; a session with a live declared wait; a window foremAIn did not open; a process the record does not tie to a session; a registration whose holder's machine the hunter cannot see fresh.
+
+### 49.4 Each finding: find, save, clean, reset, record
+
+1. **Find.** The evidence is the facts the rule matched: the times, the owner, the node or lease looked up and not found, the pids with their start times.
+2. **Save.** Just before a clean, the hunter reads the target's open work again. Work found then is checkpointed and pushed (36.4), and the finding becomes a hand-off as in 49.2: nothing with open work is closed. When the checkpoint or push fails, the finding stops there and is logged with the failure.
+3. **Clean** as the kind's row says. Each clean acts on one pid, window, file or record, named in the finding; nothing is matched by pattern.
+4. **Reset** as the kind's row says.
+5. **Record** the finding, its cause and what was done in the hunt log (49.6).
+
+### 49.5 Causes and the loop that shrinks them
+
+Every finding names its cause: its kind and its source. The source is the lane, role or brief that started the session (the ledger's `role`, `owner` and `brief`, 36.2), the ledger run or command name for a process, or the claim's track. Sources are normalised to their name without the per-run suffix, so `review-3772` and `review-3801` count as one source.
+
+A cause seen `hunt.recur_count` times in `hunt.recur_days` (defaults 3 and 7) becomes a proposal: one ask in the needs-you queue (11), raised once per cause per week, proposing that the process named by the source be replaced with a deterministic one (a script, a scheduled job, a check) and listing its findings. `foremain hunt` shows the open proposals. A cause whose findings stop after a proposal was acted on shows as resolved in the trend.
+
+### 49.6 The hunt log, the rate and the trend
+
+Each finding is one line in `${XDG_STATE_HOME}/foremain/hunt/log.jsonl` (`hunt-finding.v1`): the time, machine, kind, cause, evidence, and what was saved, cleaned and reset, or that it was a dry run. A dry run logs a finding only the first time it sees it. With `fleet.repo` the same lines go to `registers/hunts/<machine>.jsonl` (45.2), so the rate and the trend cover the whole fleet.
+
+| Command | Does |
+|---|---|
+| `foremain hunt [--kind <kind>] [--json]` | Dry run: every finding with its evidence, cause and what a clean would do |
+| `foremain hunt --clean [--kind <kind>]` | Acts on every finding, by the steps of 49.4 |
+| `foremain hunt log [--since <time>] [--json]` | The findings, newest first |
+| `foremain hunt trend [--weeks <n>] [--json]` | Per week, the rate overall and by cause, as a table and a line per cause, with the done nodes of `dag.graphs` programs beside it where there are any; open and resolved proposals |
+
+The keeper runs a dry run every 10 minutes when `hunt.keeper: true` and logs new findings. It cleans only the kinds listed in `hunt.auto` (default none). A kind belongs in `hunt.auto` once a week of its logged findings matches what the people running the work cleaned by hand.
+
+### 49.7 Configuration
+
+Section `hunt` of the user config (12):
+
+| Key | Default | Meaning |
+|---|---|---|
+| `keeper` | `false` | the keeper runs a dry run every 10 minutes |
+| `auto` | none | kinds the keeper cleans without asking |
+| `idle_after` | `hunger.idle_after`, else `2h` | idle time before a session is considered (49.2) |
+| `wake_after` | `15m` | idle time after a wait ended before `waited-past-arrival` |
+| `empty_after` | `30m` | time an emptied window stays before `empty-window` |
+| `orphan_after` | `10m` | time after its session ended before a process is `orphan-process` |
+| `orphan_keep` | `7d` | how long a process record outlives its session |
+| `gone_after` | `30m` | time a claim's holder is gone before `stale-claim` |
+| `start_window` | `15m` | time after a lease is taken or transferred in which a lane is still starting, never `lease-without-session` |
+| `recur_count`, `recur_days` | `3`, `7` | how often a cause recurs before it becomes a proposal |
+
+### 49.8 Build order
+
+Each step is one pull request with its tests. The fixtures are hand hunts on a real fleet: 97 orphan listeners, 17 idle sessions on closed work, 5 owners idle again 11 hours after a wake, 40 runner processes alive after their units stopped, empty shell windows, and stall rows for windows that were gone.
+
+| Step | Builds |
+|---|---|
+| HZ1 | `foremain hunt` as a dry run: the rule of 49.2, every kind's rule, the evidence, the cause, `--json`; `FOREMAIN_SESSION` in the launchers and the process record in the keeper |
+| HZ2 | The hunt log, the fleet register, `hunt log`, `hunt trend` and the cause proposals |
+| HZ3 | `hunt --clean`: save, clean and reset per kind |
+| HZ4 | The keeper's dry run and `hunt.auto`; goldilocks' idle-session step calls the rule of 49.2 and gains the `wake` card |
