@@ -1,0 +1,66 @@
+---
+- name: Tool directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "{{ work_host_user }}"
+    mode: "0755"
+  loop:
+    - "{{ work_host_user_entry.home }}/.local"
+    - "{{ work_host_user_entry.home }}/.local/bin"
+    - "{{ work_host_user_entry.home }}/.cache"
+    - "{{ work_host_user_entry.home }}/.cache/work-host"
+
+- name: Tools that are a single file
+  ansible.builtin.get_url:
+    url: "{{ item.url }}"
+    dest: "{{ work_host_user_entry.home }}/.local/bin/{{ item.name }}"
+    checksum: "sha256:{{ item.sha256 }}"
+    owner: "{{ work_host_user }}"
+    mode: "0755"
+  loop: "{{ work_host_tools | rejectattr('archive_member', 'defined') | list }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Tool archives
+  ansible.builtin.get_url:
+    url: "{{ item.url }}"
+    dest: "{{ work_host_user_entry.home }}/.cache/work-host/{{ item.sha256 }}-{{ item.url | basename }}"
+    checksum: "sha256:{{ item.sha256 }}"
+    owner: "{{ work_host_user }}"
+    mode: "0644"
+  loop: "{{ work_host_tools | selectattr('archive_member', 'defined') | list }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: One directory per archive
+  ansible.builtin.file:
+    path: "{{ work_host_user_entry.home }}/.cache/work-host/{{ item.sha256 }}"
+    state: directory
+    owner: "{{ work_host_user }}"
+    mode: "0755"
+  loop: "{{ work_host_tools | selectattr('archive_member', 'defined') | list }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Tool archives unpacked
+  ansible.builtin.unarchive:
+    src: "{{ work_host_user_entry.home }}/.cache/work-host/{{ item.sha256 }}-{{ item.url | basename }}"
+    dest: "{{ work_host_user_entry.home }}/.cache/work-host/{{ item.sha256 }}"
+    remote_src: true
+    owner: "{{ work_host_user }}"
+    creates: "{{ work_host_user_entry.home }}/.cache/work-host/{{ item.sha256 }}/{{ item.archive_member }}"
+  loop: "{{ work_host_tools | selectattr('archive_member', 'defined') | list }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Tools from archives
+  ansible.builtin.copy:
+    src: "{{ work_host_user_entry.home }}/.cache/work-host/{{ item.sha256 }}/{{ item.archive_member }}"
+    dest: "{{ work_host_user_entry.home }}/.local/bin/{{ item.name }}"
+    remote_src: true
+    owner: "{{ work_host_user }}"
+    mode: "0755"
+  loop: "{{ work_host_tools | selectattr('archive_member', 'defined') | list }}"
+  loop_control:
+    label: "{{ item.name }}"

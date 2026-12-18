@@ -1,0 +1,13 @@
+---
+- name: System layer
+  ansible.builtin.import_tasks: system.yml
+
+- name: Tools
+  ansible.builtin.import_tasks: tools.yml
+
+- name: User services
+  ansible.builtin.import_tasks: user_units.yml
+
+- name: Desired-state repository
+  ansible.builtin.import_tasks: converge.yml
+  when: work_host_converge.repo | default('') | length > 0

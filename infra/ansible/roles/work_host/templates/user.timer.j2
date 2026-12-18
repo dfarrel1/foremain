@@ -1,0 +1,15 @@
+# Written by the work_host role (foremAIn design, section 47). Change the role's variables, not this file.
+[Unit]
+Description={{ item.description }} (timer)
+
+[Timer]
+{% if item.schedule.on_calendar is defined %}
+OnCalendar={{ item.schedule.on_calendar }}
+Persistent=true
+{% else %}
+OnBootSec=2min
+OnUnitActiveSec={{ item.schedule.every }}
+{% endif %}
+
+[Install]
+WantedBy=timers.target

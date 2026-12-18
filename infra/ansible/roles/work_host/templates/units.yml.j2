@@ -1,0 +1,55 @@
+{# The user units of design 47.4, one entry each. A unit with `schedule` also gets a timer. #}
+{% set home = '%h' %}
+{% if work_host_bus %}
+- name: abusd
+  description: agent bus daemon
+  type: simple
+  exec: ["{{ home }}/.local/bin/abusd run"]
+{% endif %}
+{% for s in work_host_bus_sync_ssh %}
+- name: "abus-sync-ssh-{{ s.bus }}-{{ s.host | regex_replace('[^A-Za-z0-9_-]', '_') }}"
+  description: "abus sync-ssh, bus {{ s.bus }}, peer {{ s.host }}"
+  type: oneshot
+  exec: ["{{ home }}/.local/bin/abus sync-ssh --bus {{ s.bus }} --host {{ s.host }}"]
+  schedule: {every: "{{ s.interval | default('5min') }}"}
+{% endfor %}
+{% if work_host_lane_session | length > 0 %}
+- name: "tmux-{{ work_host_lane_session }}"
+  description: "persistent tmux session {{ work_host_lane_session }} for lanes"
+  type: forking
+  remain: true
+  exec: ["/usr/bin/tmux new-session -d -s {{ work_host_lane_session }} -c {{ home }}"]
+  exec_stop: "/usr/bin/tmux kill-session -t {{ work_host_lane_session }}"
+{% endif %}
+{% if work_host_otel %}
+- name: foremain-otel-flush
+  description: foremain otel flush
+  type: oneshot
+  exec: ["{{ home }}/.local/bin/foremain otel flush"]
+  schedule: {every: 2min}
+{% endif %}
+{% if work_host_sweep.enabled | default(false) %}
+- name: foremain-sweep
+  description: finished scratch directories and worktrees
+  type: oneshot
+  exec:
+    - "{{ home }}/.local/bin/foremain scratch sweep --apply"
+{% for repo in work_host_sweep.repos | default([]) %}
+    - "/bin/sh -c 'cd {{ repo }} && exec {{ home }}/.local/bin/foremain worktree reap --apply --yes --skip-open-prs'"
+{% endfor %}
+  schedule: {every: "{{ work_host_sweep.interval | default('15min') }}"}
+{% endif %}
+{% for r in work_host_reviews %}
+- name: "{{ r.name }}"
+  description: "scheduled review {{ r.name }}"
+  type: oneshot
+  exec: ["{{ r.command }}"]
+  schedule: {on_calendar: "{{ r.on_calendar }}"}
+{% endfor %}
+{% if work_host_shared_dir.source | default('') | length > 0 %}
+- name: "{{ work_host_shared_dir.name }}-shared-dir"
+  description: "sshfs mount of {{ work_host_shared_dir.source }} at {{ work_host_shared_dir.mount }}"
+  type: simple
+  exec: ["/usr/bin/sshfs -f -o reconnect,ServerAliveInterval=15,ServerAliveCountMax=3,idmap=user,IdentityFile={{ work_host_shared_dir.identity_file }} {{ work_host_shared_dir.source }} {{ work_host_shared_dir.mount }}"]
+  exec_stop: "/bin/fusermount -u {{ work_host_shared_dir.mount }}"
+{% endif %}

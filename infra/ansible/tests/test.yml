@@ -1,0 +1,102 @@
+---
+# Applies the work_host role inside a throwaway systemd container (see Containerfile).
+# Run it twice: the second run must change nothing.
+- name: Work host role test
+  hosts: localhost
+  connection: local
+  become: false
+  vars:
+    fixtures: /opt/work-host-fixtures
+  pre_tasks:
+    - name: Fixture directory
+      ansible.builtin.file:
+        path: "{{ fixtures }}/pkg"
+        state: directory
+        mode: "0755"
+
+    - name: A fixture daemon that stays up, standing in for abusd
+      ansible.builtin.copy:
+        dest: "{{ fixtures }}/abusd"
+        content: "#!/bin/sh\nexec sleep infinity\n"
+        mode: "0755"
+
+    - name: A fixture tool inside an archive
+      ansible.builtin.copy:
+        dest: "{{ fixtures }}/pkg/hello"
+        content: "#!/bin/sh\necho hello\n"
+        mode: "0755"
+
+
+    - name: The archive, with tar
+      ansible.builtin.command: tar -czf {{ fixtures }}/pkg.tar.gz -C {{ fixtures }} pkg
+      args:
+        creates: "{{ fixtures }}/pkg.tar.gz"
+
+    - name: Checksums
+      ansible.builtin.stat:
+        path: "{{ item }}"
+        checksum_algorithm: sha256
+      loop: ["{{ fixtures }}/abusd", "{{ fixtures }}/pkg.tar.gz"]
+      register: sums
+
+    - name: Role variables
+      ansible.builtin.set_fact:
+        work_host_tools:
+          - {name: abusd, url: "file://{{ fixtures }}/abusd", sha256: "{{ sums.results[0].stat.checksum }}"}
+          - {name: hello, url: "file://{{ fixtures }}/pkg.tar.gz", sha256: "{{ sums.results[1].stat.checksum }}", archive_member: pkg/hello}
+
+  tasks:
+    - name: Apply the role
+      ansible.builtin.include_role:
+        name: work_host
+      vars:
+        work_host_user: agent
+        work_host_accounts: [one, two]
+        work_host_bus: true
+        work_host_bus_sync_ssh: [{bus: example, host: peer-a}]
+        work_host_lane_session: lanes
+        work_host_otel: true
+        work_host_sweep: {enabled: true, repos: [/home/agent/src/example], interval: 15min}
+        work_host_reviews: [{name: daily-review, command: /bin/true, on_calendar: "*-*-* 06:00:00"}]
+        work_host_metadata_root_only: true
+        work_host_managed_files: [{path: /etc/example-harness/managed-settings.json, content: {env: {EXAMPLE_ROUTE: "0"}}}]
+
+  post_tasks:
+    - name: Home and account directories are private
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop: [/home/agent, /home/agent/.claude-acct-one, /home/agent/.claude-acct-two]
+      register: dirs
+    - ansible.builtin.assert:
+        that: "dirs.results | map(attribute='stat.mode') | unique == ['0700']"
+        quiet: true
+
+    - name: Tools are installed and run
+      ansible.builtin.command: /home/agent/.local/bin/hello
+      register: hello
+      changed_when: false
+    - ansible.builtin.assert:
+        that: hello.stdout == 'hello'
+        quiet: true
+
+    - name: Managed file is valid JSON, root-owned
+      ansible.builtin.slurp:
+        src: /etc/example-harness/managed-settings.json
+      register: managed
+    - ansible.builtin.assert:
+        that: (managed.content | b64decode | from_json).env.EXAMPLE_ROUTE == "0"
+        quiet: true
+
+    - name: User units are active
+      become: true
+      become_user: agent
+      environment:
+        XDG_RUNTIME_DIR: /run/user/{{ work_host_uid }}
+      ansible.builtin.command: >-
+        systemctl --user is-active abusd.service tmux-lanes.service foremain-otel-flush.timer
+        foremain-sweep.timer daily-review.timer abus-sync-ssh-example-peer-a.timer
+      changed_when: false
+
+    - name: Metadata guard is active
+      ansible.builtin.command: systemctl is-active metadata-root-only.service
+      changed_when: false

@@ -1,0 +1,21 @@
+---
+# Every default belongs to no deployment: empty lists, off switches, intervals.
+# design.md section 47.4 and 47.7.
+work_host_packages: []
+work_host_accounts: []
+work_host_account_dir_prefix: ".claude-acct-"
+work_host_tools: []
+work_host_bus: false
+work_host_bus_sync_ssh: []
+work_host_keeper: false
+work_host_lane_session: ""
+work_host_otel: false
+work_host_sweep:
+  enabled: false
+  repos: []
+  interval: 15min
+work_host_shared_dir: {}
+work_host_reviews: []
+work_host_metadata_root_only: false
+work_host_managed_files: []
+work_host_converge: {}

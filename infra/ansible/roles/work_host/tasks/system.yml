@@ -1,0 +1,82 @@
+---
+- name: Packages
+  ansible.builtin.apt:
+    name: "{{ work_host_packages }}"
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+  when: work_host_packages | length > 0
+
+- name: Packages the role itself needs
+  ansible.builtin.apt:
+    name: >-
+      {{ ['acl']
+         + (['tmux'] if work_host_lane_session | length > 0 else [])
+         + (['sshfs'] if work_host_shared_dir.source | default('') | length > 0 else [])
+         + (['iptables'] if work_host_metadata_root_only else []) }}
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Session user
+  ansible.builtin.user:
+    name: "{{ work_host_user }}"
+    create_home: true
+    shell: /bin/bash
+  register: work_host_user_entry
+
+- name: Session user's home is private
+  ansible.builtin.file:
+    path: "{{ work_host_user_entry.home }}"
+    state: directory
+    mode: "0700"
+    owner: "{{ work_host_user }}"
+
+- name: The user's services run without a login (linger)
+  ansible.builtin.command: loginctl enable-linger {{ work_host_user }}
+  args:
+    creates: /var/lib/systemd/linger/{{ work_host_user }}
+
+- name: One empty config directory per account, for a person to sign in to
+  ansible.builtin.file:
+    path: "{{ work_host_user_entry.home }}/{{ work_host_account_dir_prefix }}{{ item }}"
+    state: directory
+    mode: "0700"
+    owner: "{{ work_host_user }}"
+  loop: "{{ work_host_accounts }}"
+
+- name: Managed file directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop: "{{ work_host_managed_files | map(attribute='path') | map('dirname') | unique | list }}"
+
+- name: Managed files
+  ansible.builtin.copy:
+    dest: "{{ item.path }}"
+    content: "{{ item.content | to_nice_json }}\n"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ work_host_managed_files }}"
+  loop_control:
+    label: "{{ item.path }}"
+
+- name: Metadata service for root only
+  ansible.builtin.template:
+    src: metadata-root-only.service.j2
+    dest: /etc/systemd/system/metadata-root-only.service
+    mode: "0644"
+  when: work_host_metadata_root_only
+  register: work_host_metadata_unit
+
+- name: Metadata service guard is on
+  ansible.builtin.systemd_service:
+    name: metadata-root-only.service
+    enabled: true
+    state: started
+    daemon_reload: "{{ work_host_metadata_unit is changed }}"
+  when: work_host_metadata_root_only

@@ -1,0 +1,9 @@
+---
+# The role must stop, naming the variable, when work_host_user is missing.
+- name: Missing required variable
+  hosts: localhost
+  connection: local
+  tasks:
+    - name: Apply the role without work_host_user
+      ansible.builtin.include_role:
+        name: work_host

@@ -1,0 +1,27 @@
+# Written by the work_host role (foremAIn design, section 47). Change the role's variables, not this file.
+[Unit]
+Description={{ item.description }}
+{% if item.type != 'oneshot' %}
+After=network-online.target
+{% endif %}
+
+[Service]
+Type={{ item.type }}
+{% for e in item.exec %}
+ExecStart={{ e }}
+{% endfor %}
+{% if item.exec_stop is defined %}
+ExecStop={{ item.exec_stop }}
+{% endif %}
+{% if item.remain | default(false) %}
+RemainAfterExit=yes
+{% endif %}
+{% if item.type in ['simple', 'forking'] %}
+Restart=on-failure
+RestartSec=5
+{% endif %}
+{% if item.schedule is not defined %}
+
+[Install]
+WantedBy=default.target
+{% endif %}

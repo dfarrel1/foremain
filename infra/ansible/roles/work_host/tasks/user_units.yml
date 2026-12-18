@@ -1,0 +1,84 @@
+---
+# User services: each is a unit in ~/.config/systemd/user, enabled for the session user,
+# whose manager runs from boot (linger). One service template and one timer template.
+- name: The user's uid
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ work_host_user }}"
+
+- name: Units this host runs
+  ansible.builtin.set_fact:
+    work_host_uid: "{{ ansible_facts.getent_passwd[work_host_user][1] }}"
+    work_host_units: "{{ lookup('ansible.builtin.template', 'units.yml.j2') | from_yaml }}"
+
+- name: User unit directory
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "{{ work_host_user }}"
+    mode: "0755"
+  loop:
+    - "{{ work_host_user_entry.home }}/.config"
+    - "{{ work_host_user_entry.home }}/.config/systemd"
+    - "{{ work_host_user_entry.home }}/.config/systemd/user"
+
+- name: Mount points
+  ansible.builtin.file:
+    path: "{{ work_host_shared_dir.mount }}"
+    state: directory
+    owner: "{{ work_host_user }}"
+    mode: "0700"
+  when: work_host_shared_dir.source | default('') | length > 0
+
+- name: Service units
+  ansible.builtin.template:
+    src: user.service.j2
+    dest: "{{ work_host_user_entry.home }}/.config/systemd/user/{{ item.name }}.service"
+    owner: "{{ work_host_user }}"
+    mode: "0644"
+  loop: "{{ work_host_units }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: work_host_service_files
+
+- name: Timer units
+  ansible.builtin.template:
+    src: user.timer.j2
+    dest: "{{ work_host_user_entry.home }}/.config/systemd/user/{{ item.name }}.timer"
+    owner: "{{ work_host_user }}"
+    mode: "0644"
+  loop: "{{ work_host_units | selectattr('schedule', 'defined') | list }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: work_host_timer_files
+
+- name: The user's manager is running
+  ansible.builtin.systemd_service:
+    name: user@{{ work_host_uid }}.service
+    state: started
+
+- name: Units enabled and started
+  become: true
+  become_user: "{{ work_host_user }}"
+  environment:
+    XDG_RUNTIME_DIR: /run/user/{{ work_host_uid }}
+  ansible.builtin.systemd_service:
+    scope: user
+    name: "{{ item.name }}.{{ 'timer' if item.schedule is defined else 'service' }}"
+    enabled: true
+    state: started
+    daemon_reload: "{{ work_host_service_files is changed or work_host_timer_files is changed }}"
+  loop: "{{ work_host_units }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Session keeper, installed by foremain itself
+  become: true
+  become_user: "{{ work_host_user }}"
+  environment:
+    XDG_RUNTIME_DIR: /run/user/{{ work_host_uid }}
+    PATH: "{{ work_host_user_entry.home }}/.local/bin:/usr/local/bin:/usr/bin:/bin"
+  ansible.builtin.command: foremain sessions keeper install --apply
+  args:
+    creates: "{{ work_host_user_entry.home }}/.config/systemd/user/foremain-sessions-keeper.service"
+  when: work_host_keeper

@@ -1,0 +1,8 @@
+# A throwaway Ubuntu with systemd as PID 1, for the work_host role's test. Never a real host.
+FROM ubuntu:24.04
+RUN apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+      systemd systemd-sysv dbus dbus-user-session sudo python3 ansible-core tmux iptables unzip acl \
+ && rm -rf /var/lib/apt/lists/*
+STOPSIGNAL SIGRTMIN+3
+CMD ["/sbin/init"]

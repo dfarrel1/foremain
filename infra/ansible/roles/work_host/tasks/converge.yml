@@ -1,0 +1,10 @@
+---
+- name: Point foremain converge at the desired-state repository, once
+  become: true
+  become_user: "{{ work_host_user }}"
+  environment:
+    PATH: "{{ work_host_user_entry.home }}/.local/bin:/usr/local/bin:/usr/bin:/bin"
+  ansible.builtin.command: >-
+    foremain converge init --signers {{ work_host_converge.signers_file | quote }} {{ work_host_converge.repo | quote }}
+  args:
+    creates: "{{ work_host_user_entry.home }}/.config/foremain/converge/config.json"

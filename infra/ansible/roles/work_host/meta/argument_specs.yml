@@ -1,0 +1,90 @@
+---
+argument_specs:
+  main:
+    short_description: Build the machine layer of a work host (foremAIn design, section 47)
+    options:
+      work_host_user:
+        type: str
+        required: true
+        description: The user agent sessions run as. Created when absent; its home is mode 0700.
+      work_host_packages:
+        type: list
+        elements: str
+        description: Packages to install.
+      work_host_accounts:
+        type: list
+        elements: str
+        description: Account names. Each gets an empty config directory, mode 0700, for a person to sign in to. Names only.
+      work_host_account_dir_prefix:
+        type: str
+        description: Prefix of each account's config directory under the user's home.
+      work_host_tools:
+        type: list
+        elements: dict
+        description: Tools and harnesses, each installed to ~/.local/bin/<name>.
+        options:
+          name: {type: str, required: true}
+          url: {type: str, required: true}
+          sha256: {type: str, required: true}
+          archive_member:
+            type: str
+            description: Path inside a .tar.gz or .zip at url; when unset, url is the binary itself.
+      work_host_bus:
+        type: bool
+        description: Install and start the abusd user unit. Its trust and peers come through converge.
+      work_host_bus_sync_ssh:
+        type: list
+        elements: dict
+        description: abus sync-ssh timers, one per bus and peer.
+        options:
+          bus: {type: str, required: true}
+          host: {type: str, required: true}
+          interval: {type: str, default: 5min}
+      work_host_keeper:
+        type: bool
+        description: Install the session keeper through foremain sessions keeper install --apply.
+      work_host_lane_session:
+        type: str
+        description: Name of a persistent tmux session lanes start in; empty for none.
+      work_host_otel:
+        type: bool
+        description: foremain otel flush every 2 minutes.
+      work_host_sweep:
+        type: dict
+        description: Scratch sweep and worktree reap on a timer.
+        options:
+          enabled: {type: bool, default: false}
+          repos: {type: list, elements: str, default: []}
+          interval: {type: str, default: 15min}
+      work_host_shared_dir:
+        type: dict
+        description: An sshfs mount of a directory another host shares; empty for none.
+        options:
+          name: {type: str}
+          source: {type: str}
+          mount: {type: str}
+          identity_file: {type: str}
+      work_host_reviews:
+        type: list
+        elements: dict
+        description: Scheduled review commands, each a user service and timer.
+        options:
+          name: {type: str, required: true}
+          command: {type: str, required: true}
+          on_calendar: {type: str, required: true}
+      work_host_metadata_root_only:
+        type: bool
+        description: Only root reaches the cloud metadata service (169.254.169.254).
+      work_host_managed_files:
+        type: list
+        elements: dict
+        description: System-wide JSON files written as root, read-only to others, such as a harness's managed settings.
+        options:
+          path: {type: str, required: true}
+          content: {type: dict, required: true}
+      work_host_converge:
+        type: dict
+        description: The desired-state repository foremain converge follows; empty for none.
+        options:
+          repo: {type: str}
+          signers_file: {type: str}

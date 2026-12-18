@@ -1,0 +1,14 @@
+# Written by the work_host role (foremAIn design, section 47).
+# Only root reaches the cloud metadata service, so no user process gets the instance role's credentials.
+[Unit]
+Description=Only root reaches the instance metadata service
+Before=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStartPre=-/bin/sh -c 'iptables -D OUTPUT -d 169.254.169.254 -j METADATA-ROOT-ONLY 2>/dev/null; iptables -F METADATA-ROOT-ONLY 2>/dev/null; iptables -X METADATA-ROOT-ONLY 2>/dev/null; true'
+ExecStart=/bin/sh -c 'iptables -N METADATA-ROOT-ONLY && iptables -A METADATA-ROOT-ONLY -m owner --uid-owner 0 -j RETURN && iptables -A METADATA-ROOT-ONLY -j REJECT && iptables -I OUTPUT 1 -d 169.254.169.254 -j METADATA-ROOT-ONLY'
+
+[Install]
+WantedBy=multi-user.target
