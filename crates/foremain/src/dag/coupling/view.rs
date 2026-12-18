@@ -7,6 +7,7 @@ use std::path::Path;
 use foremain_core::time::utc_seconds;
 use foremain_workgraph::WorkGraph;
 use foremain_workgraph::coupling::{self, Prediction, SubKind, predict};
+use foremain_workgraph::moves::{self, Proposals};
 use foremain_workgraph::observe::{Event, Mark, Model, PROVISIONAL_UNTIL, SCORE_WINDOW};
 use foremain_workgraph::reconcile::Status;
 use foremain_workgraph::signals::{Surprises, waiting_in};
@@ -30,6 +31,8 @@ pub struct View {
     pub surprises: Surprises,
     /// Kinds in use whose estimates are not proven yet (51.5).
     pub provisional: Vec<Unproven>,
+    /// The move proposed for each coupled edge (51.7).
+    pub moves: Proposals,
     /// What was wrong with the stored model.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,
@@ -81,6 +84,7 @@ impl View {
                 .collect()
         };
         let model = l.model.clone();
+        let changes = found.substrates.clone();
         let prediction = predict(&input(
             &merged.graph,
             &merged.status,
@@ -88,7 +92,17 @@ impl View {
             cfg.settings(),
             l.model,
         ));
+        let moves = moves::propose(&moves::Input {
+            graph: &merged.graph,
+            status: &merged.status,
+            prediction: &prediction,
+            lengths: &merged.lengths,
+            programs: &merged.programs,
+            goals: &merged.goals,
+            changes: &changes,
+        });
         Ok(View {
+            moves,
             provisional: provisional(&prediction, &model),
             prediction,
             surprises: Surprises::since(&events, now - SCORE_WINDOW),
@@ -100,6 +114,7 @@ impl View {
     /// In lines, the `top` edges and owner pairs.
     pub fn render(&self, top: usize) -> String {
         let mut out = coupling::render(&self.prediction, top);
+        out.push_str(&moves::render(&self.moves, top));
         out.push_str(&self.surprises.render());
         if !self.provisional.is_empty() {
             let kinds: Vec<String> = self
@@ -124,6 +139,7 @@ impl View {
     /// edges. `None` when it is not active.
     pub fn render_node(&self, id: &str) -> Option<String> {
         let mut out = coupling::render_node(&self.prediction, id)?;
+        out.push_str(&moves::render_node(&self.moves, id));
         let on_it = self.events.iter().rev().filter_map(|e| match e {
             Event::Block {
                 at,
@@ -153,5 +169,76 @@ impl View {
             out.extend(last);
         }
         Some(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use foremain_workgraph::reconcile::{NodeStatus, Outcome};
+
+    use super::*;
+
+    const T0: i64 = 1_800_000_000;
+
+    struct NoForge;
+
+    impl GhApi for NoForge {
+        fn call(&mut self, args: &[String]) -> Result<Option<String>, String> {
+            Err(format!("not asked in this test: {}", args.join(" ")))
+        }
+    }
+
+    #[test]
+    fn the_view_shows_the_move_for_two_deploys_under_one_lock() {
+        let g = WorkGraph::parse(
+            r"
+schema_version: 1
+program: day
+substrates: {'lock:staging': {capacity: 1}}
+nodes:
+  - {id: deploy-a, owner: 'session:one', uses: ['lock:staging']}
+  - {id: deploy-b, owner: 'session:two', uses: ['lock:staging']}
+",
+        )
+        .unwrap();
+        let node = |id: &str, owner: &str| NodeStatus {
+            id: id.into(),
+            owner: owner.into(),
+            outcome: Outcome::OnTrack,
+            finish: T0 + 8 * 3600,
+            ..NodeStatus::default()
+        };
+        let s = Status {
+            at: T0,
+            nodes: vec![
+                node("deploy-a", "session:one"),
+                node("deploy-b", "session:two"),
+            ],
+            ..Status::default()
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let v = View::read(
+            dir.path(),
+            &Config::default(),
+            &[(g, s)],
+            &mut NoForge,
+            10,
+            T0,
+        )
+        .unwrap();
+        let m = &v.moves.moves[0];
+        assert_eq!(m.on, "lock:staging");
+        assert_eq!(m.nodes, ["day/deploy-a", "day/deploy-b"]);
+        let text = v.render(5);
+        assert!(text.contains("moves, the critical path first"), "{text}");
+        assert!(
+            text.contains(&format!("lock:staging ({:.1} h", m.wait_h)),
+            "{text}"
+        );
+        let one = v.render_node("day/deploy-b").unwrap();
+        assert!(one.contains("move for lock:staging: "), "{one}");
+        assert!(one.contains("delivery no later"), "{one}");
+        let json = serde_json::to_value(&v).unwrap();
+        assert_eq!(json["moves"]["moves"][0]["on"], "lock:staging");
     }
 }
