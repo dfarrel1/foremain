@@ -4401,7 +4401,7 @@ This section makes both reproducible from code a deployment instantiates: a new 
 
 | Part | Path | What it does | Who runs it |
 |---|---|---|---|
-| Terraform module `work-host` | `infra/terraform/modules/work-host/` | One or more cloud instances for agent sessions: no inbound port, IMDSv2 only, an encrypted root volume and an optional data volume, an instance role with no permission beyond its transport, a deny policy that admits only the principals the deployment names to sessions, commands and volume operations on the instance, a `retire_after` date that refuses a plan once passed, and minimal first-boot user data that prepares the host for the role. No idle stop: agent sessions run for days. Derived from `templates/remote-workers/modules/dev-host`, which stays for workers | The deployment's Terraform |
+| Terraform module `work-host` | `infra/terraform/modules/work-host/` | One or more cloud instances for agent sessions: no inbound port, IMDSv2 only, an encrypted root volume and an optional data volume, an instance role with no permission beyond its transport that is always denied parameter and secret reads, a deny policy attached to the groups and roles the deployment names that refuses sessions, commands and volume operations on the instance and its volumes to every principal but one, a `retire_after` date that refuses a plan once passed, and minimal first-boot user data that prepares the host for the role. No idle stop: agent sessions run for days. Derived from `templates/remote-workers/modules/dev-host`, which stays for workers | The deployment's Terraform |
 | Terraform module `runner-pool` | `infra/terraform/modules/runner-pool/` | Ephemeral runners, one job per virtual machine, bounded by `min_runners` and `max_runners`, registered by a minter that holds the narrowest permission the forge offers for runner registration, admitted to a runner group restricted to the repositories the deployment lists. Refuses a plan whose repository list admits a public repository | The deployment's Terraform |
 | Ansible role `work_host` | `infra/ansible/roles/work_host/` | Builds the machine layer of a work host, physical or cloud: packages, the session user and its linger, pinned tools verified by checksum, harness installs, the units in 47.4, the isolation guards, and the empty, correctly owned places where sign-ins go | The deployment's Ansible, over SSH or `ansible-pull` |
 | `foremain converge` (built, P0) | section 22 | The user layer: adapters, skills, harness settings and hooks, bus trust, kept in step from a desired-state repository. The role installs `foremain` and runs `converge init` once; it does not template what converge owns | The host itself |
@@ -4471,18 +4471,21 @@ A hand-built piece retires in this order, one pull request in the deployment rep
 
 | Variable | Meaning | Default |
 |---|---|---|
-| `name`, `owner`, `description` | Instance name and tags | none |
+| `name`, `role`, `owner`, `description` | Instance name and tags (`role` is the role tag) | none |
 | `retire_after` | Date after which plan refuses | none |
 | `instance_type`, `architecture`, `os_image` | Size and image | none |
 | `root_volume_gb`, `data_volume_gb` | Disks | `data_volume_gb = 0` |
 | `subnet_id` or `az` | Placement | none |
-| `admin_principals` | Principals the deny policy admits to sessions, commands, volume detach and images | none; an empty list is refused |
-| `role_deny_actions` | Actions the instance role is denied outright | `[]` |
+| `operator_principal_arn` | The one principal the deny policy admits | none |
+| `deny_attach_groups`, `deny_attach_roles` | Groups and roles the deny policy is attached to | none; both empty is refused |
+| `role_deny_actions` | Actions the instance role is denied beyond parameter and secret reads (for example a cloud provider's model service) | `[]` |
 | `ingress` | Inbound rules | `[]` |
 | `user_data` | First-boot file | the module's minimal one |
 | `extra_tags` | Tags | `{}` |
 
-`runner-pool` module: `forge_owner`, `runner_group`, `repositories` (private only), `labels`, `instance_types`, `min_runners`, `max_runners`, `minter_permission`, `image`, `retire_after`. The goldilocks bounds interface (46) writes `min_runners` and `max_runners` into the deployment's variables file; nothing else.
+Fixed, not inputs: IMDSv2 required; the instance role denied parameter and secret reads; the deny policy's resources (instance, root volume, data volume when there is one) built from the provider's own region and account, never typed in. Outputs: `instance_id`, `instance_arn`, `role_name` (a deployment may attach its own role policy), `root_volume_id`, and the session, start and stop command strings.
+
+`runner-pool` module: `forge_owner`, `runner_group`, `repositories` (private only), `labels`, `instance_types`, `min_runners`, `max_runners`, `minter_permission`, `image`, `retire_after`. These are the pool's floor and ceiling in 46.6; goldilocks changes them, and nothing else, through a change in the deployment's repository.
 
 `work_host` role: `work_host_user`, `work_host_accounts` (names only), `work_host_harnesses` (name, version, SHA-256), `work_host_tools` (name, URL, version, SHA-256), `work_host_repos` (forge, owner, name), `work_host_bus` (buses, listen address, peers), `work_host_lane_session`, `work_host_build_slots`, `work_host_sweep`, `work_host_shared_dir`, `work_host_metadata_root_only`, `work_host_harness_guards`, `work_host_forge_owners`, `work_host_reviews`, `work_host_converge_repo`. No variable has a default that names a deployment; a missing required one stops the play with the variable's name.
 
