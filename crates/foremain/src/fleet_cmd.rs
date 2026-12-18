@@ -693,7 +693,7 @@ fn failover_cmd(m: &ArgMatches, ctx: &Ctx, store: &Store, io: &mut Io<'_>) -> u8
         let out = match m.subcommand() {
             Some(("plan", pm)) => {
                 let machine = pm.get_one::<String>("machine").map_or("", String::as_str);
-                let mut mv = crate::fleet_failover::propose(store, &config, machine, ctx.now.unix)?;
+                let mut mv = crate::fleet_failover::propose(&sctx, store, &config, machine)?;
                 let mut lines = Vec::new();
                 if config.auto_approve {
                     store.write_move(&mv)?;

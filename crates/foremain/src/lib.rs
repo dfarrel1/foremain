@@ -44,6 +44,7 @@ pub mod no_personal;
 pub mod otel;
 pub mod output;
 pub mod peripheral;
+pub mod place;
 pub mod repo;
 pub mod retention_cmd;
 pub mod review;

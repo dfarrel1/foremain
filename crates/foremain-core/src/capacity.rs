@@ -191,7 +191,9 @@ pub enum Action {
 /// What a resumed or continued session is told.
 pub const CONTINUE: &str = "You stopped at a usage limit and now run on an account with room. No usage credits, ever. Continue where you left off; redo the last step if it did not finish, and re-check what your helpers were doing.";
 
-fn has_room(r: &Room, p: &Policy) -> bool {
+/// Whether `r` has room under `p`: read, under the ceiling, under the lane
+/// cap and not used up.
+pub fn has_room(r: &Room, p: &Policy) -> bool {
     !r.maxed && r.used_percent.is_some_and(|u| u < p.ceiling) && r.sessions < p.lane_cap
 }
 

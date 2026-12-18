@@ -40,6 +40,7 @@ foremain converge status  exit:1  empty  schema_version:no
 foremain fleet status  exit:1  empty  schema_version:no
 foremain hunger  exit:0  json  schema_version:yes
 foremain hunger history  exit:0  json  schema_version:no
+foremain lane place  needs <lane>
 foremain lane list  exit:1  empty  schema_version:no
 foremain team check-members  exit:1  empty  schema_version:no
 foremain team status  exit:1  empty  schema_version:no

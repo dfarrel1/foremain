@@ -47,6 +47,7 @@ pub mod peripheral;
 pub mod peripheral_drift;
 pub mod peripheral_resources;
 pub mod personal;
+pub mod placement;
 pub mod prose;
 pub mod reap;
 pub mod records;

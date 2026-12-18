@@ -8,6 +8,7 @@
 use std::collections::BTreeMap;
 
 use foremain_core::fleet::{Capacity, MachineFile};
+use foremain_core::placement::{self, account_key};
 use foremain_core::session_view::{Rest, Row, View, ago, rest};
 use serde::{Deserialize, Serialize};
 
@@ -220,15 +221,6 @@ impl Report {
     }
 }
 
-/// An account's name across machines.
-fn account_key(machine: &str, name: &str) -> String {
-    if name == "default" {
-        format!("default@{machine}")
-    } else {
-        name.to_owned()
-    }
-}
-
 fn account_lines(machines: &[MachineFile], a: &Allowed) -> Vec<AccountLine> {
     struct Sum {
         name: String,
@@ -415,7 +407,7 @@ fn waiting_card(
     } else if seat_and_account {
         (
             Kind::Hold,
-            "one start per account in a pass, to hold a steady pace".to_owned(),
+            "one start per account a minute, to hold a steady pace".to_owned(),
         )
     } else if seat_free {
         (
@@ -448,14 +440,20 @@ fn waiting_card(
 }
 
 /// One pass over the live machines. `ready` is in the order it should
-/// start; `None` when no source of ready work is configured. `min_disk_gib`
-/// is the free disk a machine needs to take a lane.
+/// start; `None` when no source of ready work is configured. Each start is
+/// placed by the rule of design 48 ([`placement::place`]), counting the
+/// placements in `register` and the starts before it in this pass as
+/// pending. `min_disk_gib` is the free disk a machine needs to take a lane;
+/// `heartbeat_secs` is how often machines write their heartbeat.
+#[allow(clippy::too_many_arguments)]
 pub fn pass(
     machines: &[MachineFile],
     ready: Option<&[Ready]>,
+    register: &[placement::Placement],
     allowed: &Allowed,
     limits: &Limits,
     min_disk_gib: u64,
+    heartbeat_secs: i64,
     now: i64,
 ) -> Report {
     let idle_after = limits.idle_secs().unwrap_or(7200);
@@ -488,20 +486,48 @@ pub fn pass(
     });
     seats.truncate(allowed.machines as usize);
 
+    let rules = allowed.rules(limits, min_disk_gib, heartbeat_secs);
+    let mut reg = register.to_vec();
     let mut cards = Vec::new();
     let mut waiting: Vec<&str> = Vec::new();
-    let mut started: BTreeMap<String, usize> = BTreeMap::new();
     for r in ready.unwrap_or_default() {
-        match place(&mut seats, &mut accounts, &mut started, allowed) {
-            Some((machine, account)) => cards.push(Card {
-                kind: Kind::Start,
-                subject: r.id.clone(),
-                machine: Some(machine),
-                account: Some(account),
-                why: "ready, and no session holds it".into(),
-            }),
-            None => waiting.push(&r.id),
+        let a = placement::place(&r.id, placement::Kind::New, machines, &reg, &rules, now);
+        let (Some(machine), Some(account)) = (a.to, a.account) else {
+            waiting.push(&r.id);
+            continue;
+        };
+        // What is left after this start, for the reason the rest wait.
+        if let Some(s) = seats.iter_mut().find(|s| s.machine == machine) {
+            s.free = s.free.saturating_sub(1);
         }
+        let key = account_key(&machine, &account);
+        if let Some(l) = accounts.iter_mut().find(|l| l.account == key) {
+            l.sessions += 1;
+            if l.sessions >= allowed.lanes_per_account as usize {
+                l.no_room = Some("full after this pass".into());
+            }
+        }
+        reg.push(placement::Placement {
+            schema_version: placement::PLACEMENT_SCHEMA_VERSION,
+            at: now,
+            lane: r.id.clone(),
+            target: machine.clone(),
+            account: Some(account.clone()),
+            restart: false,
+            generation: 0,
+            by: String::new(),
+            headroom: a.headroom,
+            void: false,
+            harness: None,
+            no_launch: false,
+        });
+        cards.push(Card {
+            kind: Kind::Start,
+            subject: r.id.clone(),
+            machine: Some(machine),
+            account: Some(key),
+            why: "ready, and no session holds it".into(),
+        });
     }
     if !waiting.is_empty() && allowed.level != Level::Off {
         cards.push(waiting_card(waiting.len(), &accounts, &seats, up, allowed));
@@ -518,58 +544,6 @@ pub fn pass(
         ready: ready.map(<[Ready]>::len),
         cards,
     }
-}
-
-/// A machine and an account for one more lane: the machine with the most
-/// free slots, then the lowest load, whose accounts include one with room;
-/// the account least used. Without bursts an account gets one start in a
-/// pass.
-fn place(
-    seats: &mut [Seat<'_>],
-    accounts: &mut [AccountLine],
-    started: &mut BTreeMap<String, usize>,
-    allowed: &Allowed,
-) -> Option<(String, String)> {
-    let mut order: Vec<usize> = (0..seats.len()).filter(|i| seats[*i].free > 0).collect();
-    order.sort_by(|a, b| {
-        let (a, b) = (&seats[*a], &seats[*b]);
-        b.free
-            .cmp(&a.free)
-            .then_with(|| {
-                a.capacity
-                    .load_per_core
-                    .total_cmp(&b.capacity.load_per_core)
-            })
-            .then_with(|| a.machine.cmp(b.machine))
-    });
-    for i in order {
-        let here: Vec<String> = seats[i]
-            .capacity
-            .accounts
-            .iter()
-            .map(|r| account_key(seats[i].machine, &r.name))
-            .collect();
-        let best = accounts
-            .iter_mut()
-            .filter(|a| a.no_room.is_none() && here.contains(&a.account))
-            .filter(|a| allowed.burst || !started.contains_key(&a.account))
-            .min_by(|a, b| {
-                a.used_percent
-                    .unwrap_or(100.0)
-                    .total_cmp(&b.used_percent.unwrap_or(100.0))
-                    .then_with(|| a.sessions.cmp(&b.sessions))
-            });
-        if let Some(a) = best {
-            a.sessions += 1;
-            if a.sessions >= allowed.lanes_per_account as usize {
-                a.no_room = Some("full after this pass".into());
-            }
-            *started.entry(a.account.clone()).or_default() += 1;
-            seats[i].free -= 1;
-            return Some((seats[i].machine.to_owned(), a.account.clone()));
-        }
-    }
-    None
 }
 
 #[cfg(test)]
@@ -638,7 +612,16 @@ mod tests {
 
     fn run(m: &[MachineFile], n: usize, level: Level, limits: &Limits) -> Report {
         let up = u32::try_from(m.len()).unwrap();
-        pass(m, Some(&work(n)), &at(level, limits, up), limits, 20, NOW)
+        pass(
+            m,
+            Some(&work(n)),
+            &[],
+            &at(level, limits, up),
+            limits,
+            20,
+            300,
+            NOW,
+        )
     }
 
     fn starts(r: &Report) -> Vec<(&str, &str)> {

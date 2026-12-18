@@ -94,6 +94,8 @@ pub enum Output {
     Hunger,
     /// `foremain lane list --json`.
     LaneList,
+    /// `foremain lane place --json`.
+    LanePlace,
     /// `foremain peripheral fleet --json`.
     PeripheralFleet,
     /// `foremain scratch report --json`.
@@ -114,7 +116,7 @@ pub enum Output {
 
 impl Output {
     /// Every listed output.
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 17] = [
         Self::BusStatus,
         Self::CodeClaims,
         Self::Lens,
@@ -123,6 +125,7 @@ impl Output {
         Self::FleetStatus,
         Self::Hunger,
         Self::LaneList,
+        Self::LanePlace,
         Self::PeripheralFleet,
         Self::ScratchReport,
         Self::ScratchSweep,
@@ -144,6 +147,7 @@ impl Output {
             Self::FleetStatus => "fleet-status",
             Self::Hunger => "hunger",
             Self::LaneList => "lane-list",
+            Self::LanePlace => "lane-place",
             Self::PeripheralFleet => "peripheral-fleet",
             Self::ScratchReport => "scratch-report",
             Self::ScratchSweep => "scratch-sweep",
@@ -166,6 +170,7 @@ impl Output {
             | Self::FleetStatus
             | Self::Hunger
             | Self::LaneList
+            | Self::LanePlace
             | Self::PeripheralFleet
             | Self::ScratchReport
             | Self::ScratchSweep
