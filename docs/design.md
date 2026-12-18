@@ -55,6 +55,7 @@ The requirements this design has to satisfy, and the sections that meet them:
 | Less autonomy, more checkpoints with named experts, and evidence-based validation for sessions on smaller or local models | Section 29 |
 | Work a specialist model makes better (illustration, animation, video, voice, music, research) is handed to it from a session | Section 40 |
 | Zombies (work that looks alive and is not) come with running many agents; processes that recur become deterministic engineering, the work graph holds the rest together, and a hunter clears what remains | [zombies.md](zombies.md), section 43 |
+| The work graph predicts how much coordination work needs, learns from what happens, runs separable work freely and separates the rest with no harm to quality or delivery | Section 51 |
 
 ## 3. Components
 
@@ -4153,6 +4154,8 @@ The timers above apply to a node with no `kind`. A node that names a kind of wor
 
 The critical path orders what the reconciler suggests, never what it does unasked. Each pass lists, most critical first: green, approved pull requests of ready `pr_merged` nodes, to be queued for merge; queued relay jobs of ready `relay_job_exit0` nodes, to take the next slot; silent nodes whose rung needs a grant the graph does not give. Suggestions appear in `dag status`, in lens and in the bus line; nothing merges, cancels or starts a run. The grants that exist are `wake`, `reassign` and `raise`; a grant to merge or to start a relay job is designed, not built.
 
+Suggestions for separating work that blocks other work, and the estimates behind them, are section 51 (designed).
+
 ### 43.8 State, audit and attribution
 
 | File (under `${XDG_STATE_HOME}/foremain/dag/<program>/`) | Holds |
@@ -4687,3 +4690,221 @@ Each step is one pull request with its tests. The fixtures are hand hunts on a r
 | HZ2 | The hunt log, the fleet register, `hunt log`, `hunt trend` and the cause proposals |
 | HZ3 | `hunt --clean`: save, clean and reset per kind |
 | HZ4 | The keeper's dry run and `hunt.auto`; goldilocks' idle-session step calls the rule of 49.2 and gains the `wake` card |
+
+## 51. Coordination: predicting, learning and reducing it
+
+**Status:** designed. No part of this section has code. It reads the work graph (43), its duration model and forecast ([workgraph.md](workgraph.md)), the actual layer ([drift.md](drift.md)), hunger (46) and placement (48). The duration model (`crates/workgraph/src/dist.rs`), the forecast and the readers for the bus, pull requests and the merge queue are written.
+
+Some work can run side by side with nobody talking. Other work shares something, such as a file, a lock or the one person who can sign, and each piece waits for the others however many sessions are added. This section makes the work graph say which is which before the work starts, correct itself from what then happens, run the separate work freely, and propose how to separate the rest without lowering quality or delaying delivery.
+
+For every planned node it answers three questions: what it shares with other work, how likely it is to wait and for how long, and how much its owners will need to talk. Every answer is a count-based estimate with an interval, computed without a model call, that a person can recompute from the counts shown beside it.
+
+### 51.1 Terms
+
+| Term | Meaning |
+|---|---|
+| substrate | a thing two nodes both need, written `<kind>:<name>`, such as `lock:staging` or `path:crates/api/**` |
+| pair substrate | one where the two nodes' own changes meet: `path`, `component`, `schema` |
+| queue substrate | one that nodes take turns on, whoever else is there: `lock`, `signer`, `record`, `branch`, `reviewers` |
+| active | a node that is ready or later and not done |
+| block | an interval in which a node cannot go on because of another node or a queue substrate. It has a start, an end, a waiting node and, when known, a blocking node |
+| exchange | messages between two sessions with no gap over 10 minutes, counted once |
+| overlap | the hours two nodes are forecast to be active together, from the P50 start and finish of each ([workgraph.md](workgraph.md)) |
+
+### 51.2 What nodes share
+
+Substrates come from the graph file and from what the work shows. A node gains one optional field, `uses`, a list of substrates; the graph gains `substrates`, which sets a queue substrate's `capacity` (default 1; `branch` and `reviewers` have none).
+
+| Kind | Two nodes share it when | Found from | Prior chance of a new block, per hour |
+|---|---|---|---|
+| `path` | their changed files or declared globs meet | `uses`; the files of each node's pull request | 0.05 |
+| `component` | they change different files of one crate, package or role | the path rules in `coupling.components` | 0.02 |
+| `schema` | one changes a schema or contract the other reads | `uses`; a changed file under `coupling.schemas` | 0.10 |
+| `lock` | both must hold it | `uses` | 0.15 |
+| `signer` | both need the same key or person to sign | `uses` | 0.10 |
+| `record` | both need an approval or release record from the same authority | `uses` | 0.10 |
+| `branch` | both merge into it or build from its tip | the base of each node's pull request; `uses` | 0.02 |
+| `reviewers` | both wait for the same group's review | the repository of each node's pull request; `uses` | 0.05 |
+| `none` | no shared substrate is known | the remainder | 0.002 |
+
+The priors are assumptions, each worth 20 observed hours, and can be set in `coupling.priors`. `none` is a kind like the others, so blocks between nodes thought to be unrelated are counted and the estimate for unrelated work rises when they happen.
+
+A `depends_on` edge is not estimated: the later node waits with certainty, and the expected wait is the earlier node's forecast remaining time.
+
+### 51.3 The model
+
+**Chance of a block.** Time is cut into hours. Each hour a node is active and not already blocked on an edge is one trial of that edge, and the trial is a block when one starts in that hour. An hour that begins blocked is not a trial, so a long block counts once. For a pair substrate the edge runs from one node to the other, with each direction counted separately. For a queue substrate the edge runs from the node to the substrate, because the node waits for its turn and not for a particular neighbor; this also keeps the number of edges equal to nodes times queues instead of growing with every pair.
+
+Each kind of edge has a Beta distribution over the hourly chance, updated by adding blocks to `a` and hours without one to `b`. Each single edge has its own, whose prior is its kind's mean (leaving out that edge's own hours) worth 10 hours. A new edge therefore starts at what is typical for its kind, and a day of its own record outweighs that. Counts above the prior lose half their weight every 30 days, as runtime priors do (44.1).
+
+The chance of at least one block in one direction over `w` hours, with the uncertainty in the hourly chance included, is
+
+```
+P(block within w) = 1 − B(a, b + w) / B(a, b)        B is the beta function
+```
+
+`w` is the overlap for a pair edge and the node's forecast remaining hours for a queue edge. A node pair with several pair substrates combines them as `1 − Π(1 − P)`. A queue edge's share for one named blocking node is its chance times that node's share of the blocks observed there, or an equal share among the other active users before any are.
+
+**Expected wait.** The lengths of finished blocks are fitted per kind by the log-normal model of workgraph.md, prior median 1 hour and P90 6 hours. A block still open is scored by its survival, as an open node is. The expected wait shown for an edge is `P(block within w)` times the mean length, with the P10 to P90 length beside it. The mean is that of the log-normal with the fitted median and P90:
+
+```
+mean = median × exp(σ² / 2)        σ = ln(P90 / median) / 1.2816
+```
+
+It is 2.7 hours at the prior. The mean is used because a few long blocks carry most of the waiting, which a median leaves out. The figure covers the first block in `w`; later ones are not added.
+
+**Communication.** Each pair of sessions that own active nodes has a Gamma distribution over exchanges per hour, updated by adding exchanges to its shape and hours both were live to its rate. The prior shape is 1, with a mean of 1 per hour when their nodes share a pair substrate or a `lock`, `signer` or `record`, and 0.1 per hour otherwise. The predicted count over `w` hours is negative binomial. Exchanges are counted because messages come in bursts: over three days of one deployment's bus, hourly message counts of the busier pairs varied up to 3.8 times as much as a Poisson rate allows at the 90th percentile, and hourly exchange counts 1.0 to 1.2 times. One session owning both nodes needs no exchange.
+
+Three assumptions are built in: the hourly chance does not depend on how long the nodes have overlapped, edges are independent given their kind, and blocks are noticed within the hour they start. The coverage of the 90% intervals (51.5) shows when they fail.
+
+### 51.4 What is observed
+
+Each pass reads the sources below and turns them into block starts, block ends and exchanges. One wait seen by two sources is one block: starts for the same waiting node and substrate in the same hour are merged.
+
+| Source | Block starts | Block ends | Reader |
+|---|---|---|---|
+| Open pull requests that share a file | `git merge-tree` of the two heads reports a conflict in a shared file | a later pair of heads merges cleanly, or one is merged or closed | designed |
+| Pull request against its base | the forge reports it conflicting or behind a base that requires it up to date | it is neither | designed |
+| Merge queue and reviews | required checks are green and no verdict names the head for longer than `quiet` (`reviewers`), or the entry waits in the queue behind another (`branch`) | a verdict at the head; the merge | facts written (drift.md), block designed |
+| Lock history | a node's holder is refused, or asks while another holds it | it takes the lock | designed: a git branch whose commits record each take and release, matched by `coupling.locks` |
+| Bus | a message that begins, after its address, with `HOLD` or `WAITS ON` and names a node, pull request or substrate | the waiting node's next artifact, or a message beginning `GO` that names it | bus reader written, block designed |
+| Deployment feeds | a line of `coupling.events` (JSON lines: time, waiting node, substrate, blocking node, `start` or `end`) | the same | designed. Hold lists and effort tables are turned into this form by the deployment |
+
+A review verdict of `BLOCK` is a finding about the change, not one node waiting for another, and is not counted. Posts from scripts, stall alerts, acknowledgements and broadcasts are not exchanges; their number is shown beside the exchanges, as noise.
+
+Conflicts are read from open heads on every pass. They cannot be recovered from merged history, because a branch that conflicted was rebased before it merged: in this repository, 308 of 470 merged pairs that were open together and shared a file end with one branch already containing the other, and only 2 of the other 162 still conflict at their last heads. Checking those 470 pairs took 1.2 seconds on 8 threads, so a pass can check every open pair.
+
+The waiting node is never inferred from silence. Silence is the ladder's business (43.6).
+
+### 51.5 Surprise
+
+Every pass scores each edge's last 24 hours against the prediction made before them, so data never scores itself. The predicted interval for the number of blocks is the 5th to 95th percentile of the beta-binomial; for exchanges, of the negative binomial. An edge outside its interval is **surprising**, and its surprise in bits is `−log₂` of the chance of a count at least that extreme.
+
+| Surprise | What it usually means | What is shown |
+|---|---|---|
+| blocks above the interval, substrate known | the substrate is tighter than its kind | the edge, predicted and observed, the blocks with their evidence, the recommendation |
+| blocks or exchanges above the interval, kind `none` | the nodes share something the graph does not know | the same, and the line to add to `uses` |
+| blocks below the interval | the work is more separable than predicted | the edge moves to the separable list once its estimate allows |
+| exchanges above the interval, no blocks | talk that no shared thing explains | the pair and its exchange count |
+
+With many edges some fall outside by chance, so the status shows the number of surprising edges beside the number chance alone allows, at most one in ten. An edge is put to a person only when its bits pass `log₂(20 × edges scored)`, which holds false raises to about one pass in twenty. Coupling surprise has its own total and does not enter drift (drift.md), whose ledger counts nodes.
+
+The share of edges inside their interval is kept per kind. It should be at least 0.90. A kind is `provisional` until it has 10 scored days, which are days on which at least one of its edges was scored, and again whenever its share falls below 0.80. A provisional kind holds no work back (51.8), so a starting prior never does.
+
+### 51.6 Separable work
+
+A node is **separable** when both hold:
+
+1. its chance of a block with each active node over their overlap, in either direction, is under 0.10 (`coupling.separable_below`);
+2. it shares no `lock`, `signer` or `record` with an active node.
+
+Its expected waits on its `branch` and `reviewers` are shown beside it and do not change the answer: almost every node has them, and the owners of two nodes cannot shorten them by talking to each other.
+
+Separable nodes start in parallel as fast as hunger allows. Their brief says that no coordination is needed and names the paths they own; they post their result and nothing else. The estimate used is the mean, because starting separable work wrongly costs one wait, and withholding it costs the whole time it could have run.
+
+At the starting priors, two nodes with nothing in common and 8 hours of overlap have a 2% chance of a block and are separable. Two that change the same file have a 46% chance and are not.
+
+### 51.7 Decoupling without harm
+
+For each coupled edge, worst expected wait first and the critical path ahead of the rest, the pass proposes one move: the first in the table that fits the substrate and passes the no-harm rule. Within a substrate the moves are ordered by how little they change: the order of work, then who owns it, then the shape of the changes, then a process.
+
+| Substrate | Move | Harmless when |
+|---|---|---|
+| `lock` | one owner holds it and runs the waiting nodes' changes, together where they can be | the combined run includes every node's checks, and each change can still be reverted alone |
+| `branch` | changes merge through a queue that tests each result; work that builds from the tip pins a commit and moves it once per run | the queue runs every required check on the merged result |
+| `path` | split by path, when the shared files divide between the nodes | each part builds and passes every check alone |
+| `path`, `component` | stack: the second change builds on the first | the second is reviewed on its own difference and checked again after the first merges |
+| `schema` | the schema change merges first, then both sides proceed | it merges with its own tests and readers of the old form still work |
+| `signer` | finished items are signed in batches at set points | each item is still checked as before; a new signer or key is only ever a person's decision |
+| `record` | one record covers a batch, naming each exact head | the authority judges every head it names |
+| `record`, `branch` | move the check to the point it protects, such as a disclosure check at publication instead of at merge | nothing it guards against can happen before it runs, it reads the same inputs, and it refuses the same cases |
+| `reviewers` | review the critical path first; authors take their next node while waiting | the number and independence of reviews is unchanged |
+| any | **serialize**: one owner, critical path first, then shortest | the fallback when no move above passes. It keeps every check and review, and can finish later than nodes that sometimes wait, so its forecast is printed with it |
+
+**The no-harm rule.** A move is proposed only when all of these hold, and the proposal prints each with its evidence:
+
+| Condition | Checked by |
+|---|---|
+| Every required check still runs on what merges or deploys | the required checks of the target (drift.md), before and after |
+| No change gets fewer or less independent reviews | the repository's review rule; the move table |
+| No test is removed, skipped or weakened | the proposal changes no test |
+| Delivery is no later | the program's forecast is run with the move and without it, from the same seed; its P50 and P90 finish may not be later |
+| It can be undone | the move names its undo |
+
+When a condition fails, the next move is tried. When one cannot be checked by code, the proposal says which, and goes to a person as a question. When no move passes, the pass proposes to serialize under one owner, names the condition that ruled out each of the others, and prints the program's P50 and P90 finish serialized and as it stands. When serialized is later, the proposal says by how much, and a person chooses between the two. Moving a check, changing what a record covers and changing who signs always need a person, whatever the conditions say.
+
+Moves are suggestions (43.7). The reconciler carries out none of them.
+
+### 51.8 What uses the result
+
+**Hunger (46.4).** A ready item is held, which means it gets no `start` card, when one edge meets all of these:
+
+| Condition | Why |
+|---|---|
+| The edge is a `lock`, `signer` or `record` that active nodes are using, or a `path` pair edge with an active node | a second lane cannot make progress there. `branch` and `reviewers` never hold an item, since its author works on while they wait |
+| Its expected wait is at least `coupling.hold_above` (default 0.5) of the item's forecast remaining hours | an hour's wait in a 28-hour item leaves 27 hours of work |
+| Its kind is not `provisional` (51.5) | an assumption holds nothing until it has been scored |
+| No other node waits for the item | holding it would hold them too |
+
+The card of a held item says what it waits for, and the item is offered to the session that owns the node it would wait on as its next one. Separable items take the freed capacity. The hold ends when the substrate is free, or once the expected wait has passed, and an item is held once. It then starts, so its hours become trials and a hold that was wrong is learned from. Hunger follows the estimates in shadow mode first, as it does its other decisions (46.5).
+
+**Placement (48).** Its rule is unchanged: it chooses the machine for what hunger starts. Coupling decides whether another lane helps, and has no bearing on where it runs.
+
+**Suggestions (43.7).** The decoupling moves are listed by the expected wait each removes.
+
+**The status surface.** For each program it shows blocks and exchanges, predicted and observed, the top blocking edges with the recommendation for each, and the separable list. It reads them from `status.json`, so every view shows the same numbers.
+
+### 51.9 Files, settings and commands
+
+| Item | Holds |
+|---|---|
+| `${XDG_STATE_HOME}/foremain/dag/coupling/model.json` | per kind and per edge: `a`, `b`, the wait fit, the last update; per session pair: shape and rate. One file per machine over all of `dag.graphs`, since programs share locks, branches and reviewers; nodes are named `<program>/<node>` |
+| `.../coupling/events.jsonl` | every block start, block end and exchange counted, with its source, so the model can be rebuilt from it |
+| `status.json` (43.8) | an optional `coupling` block: edges, predictions with intervals, observed counts, surprises, moves, the separable list |
+| `coupling:` in the user config | `components`, `schemas`, `locks`, `events`, `priors`, `separable_below`, `hold_above`, `enabled`. foremAIn ships no deployment's names; with none set, pull requests, the bus and `uses` are still read |
+
+| Command | Does |
+|---|---|
+| `foremain dag coupling <file> [--json]` | the top blocking edges with predicted and observed, surprises, the move for each, the separable list |
+| `foremain dag coupling <file> --node <id>` | one node: what it shares, each estimate with its counts and interval, the events behind it, and which conditions each move passed or failed |
+
+File names, node ids and session names stay in the state folder; nothing here is sent anywhere.
+
+### 51.10 When a part fails
+
+Coupling is advice on top of the reconciler, so every failure falls back to the behavior without it:
+
+| Failure | What happens |
+|---|---|
+| A source cannot be read | It is named in the output, and its hours are not trials, so a blind hour never counts as an hour without a block |
+| `model.json` is missing or does not parse | It is rebuilt from `events.jsonl`; a line there that does not parse is named and skipped |
+| The coupling step fails or passes its time limit of 20 seconds | The pass finishes without a `coupling` block, and hunger holds nothing back |
+| The estimates hold work that could have run | The status counts held items and for how long; `coupling.enabled: false` removes every effect, and the events are kept |
+
+### 51.11 The test day
+
+One invented day of records is the acceptance test of the whole section, with the couplings a busy program shows in practice. Ten scored days come before it, so no kind is provisional unless the row says so. Each row must come out as written, and the five unrelated efforts must never be held.
+
+| In the records | Expected result |
+|---|---|
+| Two sessions deploy under one lock | the expected wait on the `lock` edge is above `hold_above` of the second deploy's hours, so it is held; one owner runs both |
+| A branch moves under trees built by hand from its tip | `branch` blocks above the interval; pin a commit per run |
+| Every change waits for one signer | `signer` is the top edge by expected wait; sign in batches, and a question to a person about a second signer |
+| A release record is needed for each of 100 pull requests | `record` edge; one record per batch, and a question to a person about checking at publication |
+| A rule sends every change through one account's review | `reviewers` blocks above the interval; critical path first, with no proposal to review less |
+| Every node, the five unrelated efforts included, needs the same reviewers, who are busy all day | `reviewers` blocks above the interval; no node is held, and the five stay separable |
+| Two nodes change one file, and nothing has been scored yet | not separable; neither is held, because `path` is provisional |
+| Stall alerts make up most of a busy hour's posts | counted as noise; no exchange, no edge |
+| Five efforts in separate repositories or paths | all separable; no exchange predicted above 0.1 per hour |
+| Two nodes with no shared substrate block each other three times | surprising under `none`; asks for the `uses` line |
+
+### 51.12 Build order
+
+Each step is one pull request with its tests.
+
+| Step | Builds |
+|---|---|
+| CP1 | `crates/workgraph/src/coupling.rs`: substrates, edges, the priors and the predictions of 51.3, with no I/O; `uses` and `substrates` in `work-graph.v1`; the pull-request file reader; `foremain dag coupling` showing predictions |
+| CP2 | The readers of 51.4, `events.jsonl`, the update on each pass, the intervals, surprise and coverage; the test day's observed rows |
+| CP3 | The moves and the no-harm rule, with the forecast run with and without each move; the test day's recommendations |
+| CP4 | Hunger's hold and offer, in shadow mode, and the `coupling` block in `status.json` for the status surface |
