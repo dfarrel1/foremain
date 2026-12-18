@@ -3693,7 +3693,7 @@ Every control has a test that runs without a person, and the same result every r
 | C13 phone device revoke | `revoked_devices_stop_at_once_and_conflicts_are_reported` in `crates/foremain-serve/tests/server.rs`; `pair_status_revoke` in `serve_cli.rs` | A revoked device's next request gets 401 with no restart | every PR | written |
 | C14 machine revocation, send side | The same test | Events signed by the removed key are refused from the reload on, before and after the restart | every PR | written; passing |
 | C15 forge credential revocation | `a_revoked_forge_token_fails_closed` in `crates/foremain/tests/forge_live.rs`, in the Forgejo CI job: a user and a token are made through the API, the token works, it is deleted on the server, and the forge client is called twice more with it | Both calls are refused as an authentication failure whose fix names `FOREMAIN_FORGE_TOKEN`; no retry, no cached value lets a call through. Measured 5 December 2026 against Forgejo 17.0.1: passing. The same through the `secrets` provider is designed | every PR | written; passing |
-| C16 retention | `nothing_older_than_the_period_remains_in_any_store` in `crates/foremain/tests/retention.rs`: fixtures in every store of 39.10, each with a line from before the period and one inside it, in that store's own time format, plus a bus archive and a ledger month wholly before it | With no period nothing is removed; a dry run lists the 12 files with older lines and changes nothing; `--apply` with `retention.days` from the user config leaves no older line in any store and every newer one; a second run finds nothing | every PR | written; passing |
+| C16 retention | `nothing_older_than_the_period_remains_in_any_store` in `crates/foremain/tests/retention.rs`: fixtures in every store of 39.10, each with a line from before the period and one inside it, in that store's own time format, plus a bus archive and a ledger month wholly before it | With no period nothing is removed; a dry run lists the 13 files with older lines and changes nothing; `--apply` with `retention.days` from the user config leaves no older line in any store and every newer one; a second run finds nothing | every PR | written; passing |
 | C16 team period, daily | `the_team_s_period_is_enforced_daily_by_the_keeper_with_one_audit_line_per_run` in `crates/foremain/tests/retention.rs`; `catch_up_never_asks_for_events_older_than_the_retention_period` in `crates/abusd/src/core.rs` | The team directory's 30 days win over the person's 90; one keeper pass removes every older line and keeps every newer one; it writes one `retention.run` audit line with the lines removed per store and no line text; a second pass the same day does not run; a run by hand writes one more line. A catch-up or repair query never reaches before the period, read from the user config and the applied directory | every PR | written |
 
 ### 39.6 Redaction (written)
@@ -3800,6 +3800,7 @@ A person or team sets one retention period, and `foremain retention --apply` lea
 | `foremain/serve/actions.log`, `foremain/foremain.log`, `foremain/deliver.log`, session activity streams `foremain/sessions/*.events.jsonl` | Capped at 256 KB | Older lines removed |
 | Bus hops spool and otel spool `foremain/otel/*.jsonl` | Kept near 4 MB | Older lines removed |
 | Usage ledger `foremain/usage/ledger-YYYY-MM.jsonl`, peripheral `foremain/peripheral/resources.jsonl` | No limit | Older lines removed; ledger months wholly older deleted |
+| Coordination events `foremain/dag/coupling/events.jsonl` (51.10) | No limit | Older lines removed; `model.json` keeps the counts learned from them |
 | Session registry, maps | Pruned after 7 days | Unchanged |
 | Answered and dismissed asks | Pruned after 1 day | Unchanged |
 | Health files, converge state, devices, keys | Current state only | Unchanged |
@@ -4870,9 +4871,9 @@ Each pass reads the sources below and turns them into block starts, block ends a
 |---|---|---|---|
 | Open pull requests that share a file | `git merge-tree` of the two heads reports a conflict in a shared file. The pull request opened later waits, since it is the one brought up to date | a later pair of heads merges cleanly, or one is merged or closed | written |
 | Pull request against its base | the forge reports it conflicting or behind a base that requires it up to date | it is neither | written |
-| Merge queue and reviews | required checks are green and no verdict names the head for longer than `quiet` (`reviewers`), or the entry waits in the queue behind another (`branch`) | a verdict at the head; the merge | written |
+| Merge queue and reviews | required checks are green on a pull request that is not a draft and no verdict names the head for longer than `quiet` (`reviewers`), or the entry waits in the queue behind another (`branch`) | a verdict at the head; the merge | written |
 | Lock history | a node's holder is refused, or asks while another holds it | it takes the lock | written: a git branch whose commits record each take and release, matched by `coupling.locks` |
-| Bus | a message that begins, after its address, with `HOLD` or `WAITS ON` and names a node, pull request or substrate | a message beginning `GO` that names the waiting node | written |
+| Bus | a message that begins, after its address, with `HOLD` or `WAITS ON` and names a node, pull request or substrate | a message beginning `GO` that names the waiting node, or the waiting node's next artifact that is not a bus message | written |
 | Deployment feeds | a line of `coupling.events` (JSON lines: time, waiting node, substrate, blocking node, `start` or `end`) | the same | written. Hold lists and effort tables are turned into this form by the deployment |
 
 The bus grammar, after the address (`TO <kind> <name>:` and `<sender>:`):
@@ -4886,7 +4887,9 @@ The bus grammar, after the address (`TO <kind> <name>:` and `<sender>:`):
 
 A node is named by its id, with or without its program, or by its pull request (`#12`, `owner/repo#12`); a word that fits two nodes names neither.
 
-The heads of a pair are merged beside the pass, in a mirror under the state folder, so a pass never waits for a fetch. A pair whose answer is not there yet is not read in that pass, and its edge is blind until the next one.
+Whatever source began a wait, it ends when the waiting node is no longer active.
+
+The heads of a pair are merged beside the pass, in a mirror under the state folder, so a pass never waits for a fetch. A pair whose answer is not there yet is not read in that pass, and its edge is blind until the next one. The folder and the mirror are created mode 0700; each fetch drops the refs of pull requests no pair asks for, and `git gc --auto` removes what only they held. `events.jsonl` is a store of retention (39.10).
 
 A review verdict of `BLOCK` is a finding about the change, not one node waiting for another, and is not counted. Posts from scripts, stall alerts, acknowledgements and broadcasts are not exchanges; their number is shown beside the exchanges, as noise.
 

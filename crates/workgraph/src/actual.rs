@@ -112,6 +112,9 @@ pub struct PrFacts {
     /// Why the merge queue could not be read.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub queue_error: String,
+    /// An open draft: it does not ask for review yet.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub draft: bool,
     /// Why the pull request itself could not be read: every other field
     /// is then unknown, no finding is made from it and no claim on it is
     /// checked.

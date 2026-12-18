@@ -260,3 +260,116 @@ fn a_lock_history_starts_a_wait_on_refusal_and_ends_it_on_taking() {
     );
     assert!(LockRule::new(r"(?P<lock>\S+)", r"(?P<lock>\S+) (?P<holder>\S+)").is_err());
 }
+
+#[test]
+fn a_green_head_waits_for_review_unless_it_is_a_draft() {
+    let pr = PrFacts {
+        state: "OPEN".into(),
+        head: "abc".into(),
+        required: Some(Vec::new()),
+        ..PrFacts::default()
+    };
+    let seen = ("abc".to_owned(), T0);
+    assert_eq!(
+        on_review(&pr, Some(&seen), H, T0 + 2 * H),
+        (Ok(Some(T0 + H)), Some(T0))
+    );
+    let draft = PrFacts { draft: true, ..pr };
+    assert_eq!(
+        on_review(&draft, Some(&seen), H, T0 + 2 * H),
+        (Ok(None), None)
+    );
+}
+
+fn open_at(kind: SubKind, at: i64, source: &str) -> crate::observe::EdgeState {
+    crate::observe::EdgeState {
+        kind,
+        counts: crate::observe::Counts::default(),
+        open: Some(crate::observe::Open {
+            at,
+            source: source.into(),
+        }),
+        day: None,
+    }
+}
+
+#[test]
+fn a_wait_of_a_node_no_longer_active_ends_whatever_began_it() {
+    let (g, s) = fixture();
+    let p = prediction(&g);
+    let view = View::new(&g, &s, &p, &|_| Vec::new());
+    let mut model = Model {
+        updated: T0,
+        ..Model::default()
+    };
+    for (key, source) in [
+        ("gone-a > lock:staging", SOURCE_LOCK),
+        ("gone-b > deploy-a lock", SOURCE_EVENTS),
+        ("gone-c > lock:staging", SOURCE_BUS),
+        ("deploy-b > lock:staging", SOURCE_LOCK),
+    ] {
+        model
+            .edges
+            .insert(key.into(), open_at(SubKind::Lock, T0 - H, source));
+    }
+    // gone-c's wait was already ended in this pass.
+    let batch = [block(
+        "gone-c > lock:staging".into(),
+        SubKind::Lock,
+        Mark::End,
+        T0,
+        SOURCE_BUS,
+        String::new(),
+    )];
+    let got: Vec<(String, String)> = view
+        .left(&model, &batch)
+        .into_iter()
+        .filter_map(|e| match e {
+            Event::Block {
+                edge,
+                mark: Mark::End,
+                source,
+                ..
+            } => Some((edge, source)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("gone-a > lock:staging".to_owned(), SOURCE_LOCK.to_owned()),
+            (
+                "gone-b > deploy-a lock".to_owned(),
+                SOURCE_EVENTS.to_owned()
+            ),
+        ]
+    );
+}
+
+#[test]
+fn a_bus_wait_ends_when_its_node_leaves_another_artifact() {
+    let (g, mut s) = fixture();
+    for n in &mut s.nodes {
+        if n.id == "deploy-b" {
+            n.last = Some("commit: fix the check".into());
+            n.age = H;
+        }
+    }
+    let p = prediction(&g);
+    let view = View::new(&g, &s, &p, &|_| Vec::new());
+    let mut model = Model::default();
+    let key = "deploy-b > lock:staging";
+    model
+        .edges
+        .insert(key.into(), open_at(SubKind::Lock, T0 - 2 * H, SOURCE_BUS));
+    assert_eq!(
+        blocks(&view.bus_events(&[], &mut model)),
+        [(key.to_owned(), Mark::End, T0 - H)]
+    );
+    // A bus message is not work.
+    for n in &mut s.nodes {
+        n.last = Some("bus: still waiting".into());
+    }
+    let view = View::new(&g, &s, &p, &|_| Vec::new());
+    assert_eq!(view.bus_events(&[], &mut model), []);
+}

@@ -119,7 +119,8 @@ pub fn start(job: Job) {
 /// Fetch the heads, merge each pair and write the answers. Pairs no longer
 /// asked for are dropped.
 pub fn run(job: &Job) -> Result<(), String> {
-    std::fs::create_dir_all(&job.dir).map_err(|e| format!("{}: {e}", job.dir.display()))?;
+    foremain_sys::fsx::ensure_private_dir(&job.dir)
+        .map_err(|e| format!("{}: {e}", job.dir.display()))?;
     let file = job.dir.join(format!("{}.json", stem(&job.repo)));
     let before: Answers = read_json(&file).unwrap_or_default();
     let mut now = Answers::default();
@@ -142,6 +143,8 @@ pub fn run(job: &Job) -> Result<(), String> {
 fn merge_all(job: &Job, pairs: &[&PathPair], out: &mut Answers) -> Result<(), String> {
     let mirror = job.dir.join(format!("{}.git", stem(&job.repo)));
     if !mirror.join("HEAD").exists() {
+        foremain_sys::fsx::ensure_private_dir(&mirror)
+            .map_err(|e| format!("{}: {e}", mirror.display()))?;
         git(job, &["init", "-q", "--bare", &mirror.to_string_lossy()])?;
     }
     let dir = format!("--git-dir={}", mirror.display());
@@ -169,7 +172,10 @@ fn merge_all(job: &Job, pairs: &[&PathPair], out: &mut Answers) -> Result<(), St
         "origin",
     ];
     args.extend(specs.iter().map(String::as_str));
-    git(job, &args)?;
+    if !specs.is_empty() {
+        git(job, &args)?;
+    }
+    prune(job, &dir)?;
     let mut failed = String::new();
     for p in pairs {
         // A head pushed since the pass is another pair, for the next pass.
@@ -195,6 +201,25 @@ fn merge_all(job: &Job, pairs: &[&PathPair], out: &mut Answers) -> Result<(), St
     } else {
         Err(failed)
     }
+}
+
+/// Drop the refs of pull requests no pair asks for, so their objects can
+/// go at the next `gc --auto`.
+fn prune(job: &Job, dir: &str) -> Result<(), String> {
+    let wanted: BTreeSet<String> = job
+        .pairs
+        .iter()
+        .flat_map(|p| [p.later.0, p.earlier.0])
+        .map(|n| format!("refs/pull/{n}/head"))
+        .collect();
+    let (_, refs) = git(
+        job,
+        &[dir, "for-each-ref", "--format=%(refname)", "refs/pull/"],
+    )?;
+    for r in refs.lines().filter(|r| !wanted.contains(*r)) {
+        git(job, &[dir, "update-ref", "-d", r])?;
+    }
+    git(job, &[dir, "gc", "--auto", "-q"]).map(drop)
 }
 
 /// Run git with the read token, asking nobody for a password. The answer is
@@ -239,6 +264,8 @@ fn git(job: &Job, args: &[&str]) -> Result<(bool, String), String> {
 
 #[cfg(test)]
 mod tests {
+    use std::os::unix::fs::PermissionsExt;
+
     use super::*;
 
     /// A repository with pull-request refs: 1 and 2 change one line each
@@ -304,6 +331,26 @@ mod tests {
         // A head that is not the one at the forge is not answered for.
         assert!(!found.contains_key(&moved.key));
         assert_eq!(jobs.len(), 1);
+
+        // The folder and the mirror are private.
+        let mirror = dir.join("acme__app.git");
+        for d in [&dir, &mirror] {
+            let mode = std::fs::metadata(d).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o700, "{}", d.display());
+        }
+
+        // A pull request no pair asks for any more loses its ref.
+        let mut job = jobs[0].clone();
+        job.url = t.path().join("forge").display().to_string();
+        job.pairs = vec![pair(3, 1)];
+        run(&job).unwrap();
+        let o = Command::new("git")
+            .arg(format!("--git-dir={}", mirror.display()))
+            .args(["for-each-ref", "--format=%(refname)", "refs/pull/"])
+            .output()
+            .unwrap();
+        let refs = String::from_utf8(o.stdout).unwrap();
+        assert_eq!(refs, "refs/pull/1/head\nrefs/pull/3/head\n");
     }
 
     #[test]

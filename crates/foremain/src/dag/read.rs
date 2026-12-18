@@ -854,6 +854,7 @@ pub fn pr_facts(src: &mut Sources<'_>, g: &WorkGraph) -> BTreeMap<String, PrFact
                     String::new()
                 },
                 checks_error: v.checks_error.clone(),
+                draft: v.state == "OPEN" && v.draft,
                 queue_error: queue.as_ref().err().cloned().unwrap_or_default(),
                 queue: queue.unwrap_or_default(),
                 error: String::new(),

@@ -190,7 +190,7 @@ pub fn step(
     let Some(merged) = merge(passes) else {
         return Ok(Vec::new());
     };
-    std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    foremain_sys::fsx::ensure_private_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let Learned {
         mut model,
         floor,
@@ -242,6 +242,8 @@ pub fn step(
     for f in &cfg.events {
         feed(f, &view, &mut model, floor, &mut seen);
     }
+    let left = view.left(&model, &seen.events);
+    seen.events.extend(left);
 
     let gap = w.now - model.updated;
     if gap > NOTICED_WITHIN.max(2 * w.every) {

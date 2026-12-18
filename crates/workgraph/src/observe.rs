@@ -285,7 +285,8 @@ pub struct Score {
     pub kind: Option<SubKind>,
     /// When the window began and ended.
     pub from: i64,
-    /// End.
+    /// End; written as `at`, so retention (39.10) reads its time.
+    #[serde(rename = "at")]
     pub to: i64,
     /// Blocks or exchanges observed.
     pub observed: u64,

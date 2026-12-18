@@ -465,8 +465,53 @@ impl<'a> View<'a> {
         out
     }
 
+    /// Ends of every wait still open, whatever source began it, whose
+    /// waiting node is no longer active. `batch` is this pass's events so
+    /// far: a wait they began is open, one they ended is not.
+    pub fn left(&self, m: &Model, batch: &[Event]) -> Vec<Event> {
+        let mut open: BTreeMap<&str, (SubKind, i64, &str)> = m
+            .edges
+            .iter()
+            .filter_map(|(k, e)| {
+                let o = e.open.as_ref()?;
+                Some((k.as_str(), (e.kind, o.at, o.source.as_str())))
+            })
+            .collect();
+        for e in batch {
+            if let Event::Block {
+                edge,
+                kind,
+                mark,
+                at,
+                source,
+                ..
+            } = e
+            {
+                match mark {
+                    Mark::Start => open.insert(edge, (*kind, *at, source)),
+                    Mark::End => open.remove(edge.as_str()),
+                };
+            }
+        }
+        open.into_iter()
+            .filter(|(k, _)| !self.nodes.contains_key(waiting_in(k)))
+            .map(|(k, (kind, at, source))| {
+                let why = "the waiting node is no longer active".to_owned();
+                block(
+                    k.to_owned(),
+                    kind,
+                    Mark::End,
+                    m.updated.max(at),
+                    source,
+                    why,
+                )
+            })
+            .collect()
+    }
+
     /// Blocks the bus began whose node has since left an artifact other
-    /// than a bus message, or is no longer active.
+    /// than a bus message. One whose node is no longer active is ended by
+    /// [`View::left`].
     fn worked_again(&self, m: &Model) -> Vec<Event> {
         let mut out = Vec::new();
         for (key, e) in &m.edges {
@@ -474,14 +519,6 @@ impl<'a> View<'a> {
                 continue;
             };
             let Some(n) = self.nodes.get(waiting_in(key)) else {
-                out.push(block(
-                    key.clone(),
-                    e.kind,
-                    Mark::End,
-                    m.updated.max(open.at),
-                    SOURCE_BUS,
-                    "the waiting node is no longer active".into(),
-                ));
                 continue;
             };
             let Some(last) = n.last.as_deref().filter(|l| !l.starts_with("bus: ")) else {
@@ -612,7 +649,7 @@ fn on_review(
     now: i64,
 ) -> (Result<Option<i64>, ()>, Option<i64>) {
     let judged = pr.verdicts.iter().any(|v| same_head(&pr.head, &v.sha));
-    if judged || !pr.failed.is_empty() || !pr.pending.is_empty() {
+    if judged || pr.draft || !pr.failed.is_empty() || !pr.pending.is_empty() {
         return (Ok(None), None);
     }
     if pr.required.is_none() || !pr.checks_error.is_empty() {

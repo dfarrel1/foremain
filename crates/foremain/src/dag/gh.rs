@@ -142,6 +142,8 @@ pub struct PrView {
     pub base_state: String,
     /// The sha of every commit on the pull request, lowercase.
     pub commits: Vec<String>,
+    /// A draft, not yet asking for review.
+    pub draft: bool,
 }
 
 /// Pages of 100 changed files read of one pull request at most.
@@ -151,7 +153,7 @@ const FILE_PAGES: usize = 10;
 pub const QUEUE_QUERY: &str = "query($owner:String!,$name:String!,$n:Int!){repository(owner:$owner,name:$name){pullRequest(number:$n){mergeQueueEntry{position state enqueuedAt}}}}";
 
 /// The fields `pr` asks `gh pr view` for.
-pub const PR_FIELDS: &str = "state,mergedAt,reviewDecision,statusCheckRollup,commits,comments,reviews,createdAt,headRefOid,baseRefName,headRefName,mergeable,mergeStateStatus";
+pub const PR_FIELDS: &str = "state,mergedAt,reviewDecision,statusCheckRollup,commits,comments,reviews,createdAt,headRefOid,baseRefName,headRefName,mergeable,mergeStateStatus,isDraft";
 
 /// A commit of a branch.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -991,6 +993,7 @@ pub fn parse_pr(v: &Value, repo: &str) -> PrView {
             .map(|c| s(c, "oid").to_ascii_lowercase())
             .filter(|c| !c.is_empty())
             .collect(),
+        draft: v.get("isDraft").and_then(Value::as_bool) == Some(true),
     }
 }
 

@@ -96,6 +96,12 @@ fn fixture(home: &Path) -> Vec<&'static str> {
                 "{{\"ts\":{OLD_UNIX},\"tool\":\"OLDLENS\"}}\n{{\"ts\":{NEW_UNIX},\"tool\":\"NEWLENS\"}}\n"
             ),
         ),
+        (
+            "foremain/dag/coupling/events.jsonl",
+            format!(
+                "{{\"type\":\"block\",\"at\":{OLD_UNIX},\"edge\":\"OLDBLOCK\"}}\n{{\"type\":\"scored\",\"key\":\"OLDSCORE\",\"from\":0,\"at\":{OLD_UNIX}}}\n{{\"type\":\"block\",\"at\":{NEW_UNIX},\"edge\":\"NEWBLOCK\"}}\n{{\"type\":\"scored\",\"key\":\"NEWSCORE\",\"from\":0,\"at\":{NEW_UNIX}}}\n"
+            ),
+        ),
     ];
     for (rel, text) in &files {
         put(home, rel, text);
@@ -142,6 +148,8 @@ const OLD_MARKS: &[&str] = &[
     "OLDSPOOL",
     "OLDRES",
     "OLDLENS",
+    "OLDBLOCK",
+    "OLDSCORE",
     "OLDARCHIVE",
     "OLDLEDGER",
 ];
@@ -156,6 +164,8 @@ const NEW_MARKS: &[&str] = &[
     "NEWSPOOL",
     "NEWRES",
     "NEWLENS",
+    "NEWBLOCK",
+    "NEWSCORE",
     "NEWUSAGE",
 ];
 
@@ -185,7 +195,7 @@ fn nothing_older_than_the_period_remains_in_any_store() {
         .filter(|f| f["action"] != "keep")
         .map(|f| f["path"].as_str().unwrap())
         .collect();
-    assert_eq!(changed.len(), 12, "{changed:?}");
+    assert_eq!(changed.len(), 13, "{changed:?}");
     assert_eq!(all_text(home), before, "a dry run changed a store");
 
     // From the user config, applied.
