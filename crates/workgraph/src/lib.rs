@@ -21,6 +21,8 @@
 pub mod actual;
 pub mod dist;
 pub mod forecast;
+pub mod goldilocks;
+pub mod hunger;
 pub mod plan;
 pub mod predict;
 pub mod reconcile;
