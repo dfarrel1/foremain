@@ -30,6 +30,7 @@ use crate::fleet_cmd::Store;
 use crate::repo::{Ctx, Io};
 use crate::say;
 use crate::sessions::ctx::Ctx as SCtx;
+use crate::tools::procs::{env_var, parent_pid, start_ticks};
 
 /// The variable foremAIn's launchers set to the session's id; every
 /// process the session starts inherits it.
@@ -655,37 +656,6 @@ fn read_table(path: &Path) -> ProcTable {
         .ok()
         .and_then(|t| serde_json::from_str(&t).ok())
         .unwrap_or_default()
-}
-
-/// A variable in a process's environment (Linux), when it is readable and
-/// set.
-fn env_var(pid: i64, name: &str) -> Option<String> {
-    let raw = std::fs::read(format!("/proc/{pid}/environ")).ok()?;
-    let key = format!("{name}=");
-    raw.split(|b| *b == 0)
-        .find_map(|kv| kv.strip_prefix(key.as_bytes()))
-        .map(|v| String::from_utf8_lossy(v).into_owned())
-        .filter(|v| !v.is_empty())
-}
-
-/// A process's start, in clock ticks since boot (`/proc/<pid>/stat` field
-/// 22), when it lives and is not a zombie.
-fn start_ticks(pid: i64) -> Option<u64> {
-    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
-    let (_, rest) = stat.rsplit_once(") ")?;
-    let mut fields = rest.split_whitespace();
-    if fields.next()? == "Z" {
-        return None;
-    }
-    // `rest` starts at field 3 (state); field 22 is the 20th from here.
-    fields.nth(18)?.parse().ok()
-}
-
-/// A process's parent pid (`/proc/<pid>/stat` field 4), when it lives.
-fn parent_pid(pid: i64) -> Option<i64> {
-    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
-    let (_, rest) = stat.rsplit_once(") ")?;
-    rest.split_whitespace().nth(1)?.parse().ok()
 }
 
 /// A process's start in Unix seconds, when known.
