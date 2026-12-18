@@ -502,8 +502,8 @@ fn seat(m: &MachineFile, here: &[&Placement], x: &SeatCtx<'_>) -> (Seat, f64) {
     (s, room)
 }
 
-/// The account a lane would take on `m`: allowed and with room, least used,
-/// then fewest sessions. Returns it, its room, and why there is none.
+/// The account a lane would take on `m`: allowed and with room, first by
+/// [`crate::capacity::by_room`]. Returns it, its room, and why there is none.
 fn best_account(
     m: &MachineFile,
     accounts: &[AccountRoom],
@@ -523,11 +523,8 @@ fn best_account(
             continue;
         }
         let better = best.is_none_or(|(b, bon)| {
-            a.used_percent
-                .unwrap_or(100.0)
-                .total_cmp(&b.used_percent.unwrap_or(100.0))
-                .then(on.cmp(&bon))
-                .is_lt()
+            let used = |a: &AccountRoom| a.used_percent.unwrap_or(100.0);
+            crate::capacity::by_room((used(a), on), (used(b), bon)).is_lt()
         });
         if better {
             best = Some((a, on));
@@ -752,6 +749,19 @@ mod tests {
         // One lane's load is the machine's own measure: 0.2 per core over
         // two busy sessions.
         assert!((s.headroom.unwrap() - (0.9 - 0.2 - 0.1)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn under_sixty_percent_the_account_with_fewest_sessions_takes_the_lane() {
+        let ms = [machine(
+            "host-a",
+            16,
+            1.6,
+            1,
+            &[("a", 4.0, 3), ("b", 11.0, 0), ("c", 62.0, 0)],
+        )];
+        let a = place("l1", Kind::New, &ms, &[], &rules(), NOW);
+        assert_eq!(a.account.as_deref(), Some("b"));
     }
 
     #[test]

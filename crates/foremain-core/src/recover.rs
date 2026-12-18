@@ -232,6 +232,18 @@ pub fn with_op_token(script: &str, token_file: &str) -> String {
     }
 }
 
+/// `script` recording its terminal device and its process id, as
+/// `<tty> <pid>`, in `file` before anything else runs (design 48.5). The
+/// launcher ends by becoming a login shell in the same process, so while the
+/// process lives its window is open.
+pub fn with_window_record(script: &str, file: &str) -> String {
+    let line = format!("echo \"$(tty) $$\" > {}\n", sh_quote(file));
+    match script.split_once('\n') {
+        Some((shebang, rest)) => format!("{shebang}\n{line}{rest}"),
+        None => format!("{script}\n{line}"),
+    }
+}
+
 /// One line of `sessions open` input: `<session-id>|<tab name>|<kick|->`,
 /// optionally prefixed with `<harness>:` on the id.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -586,6 +598,19 @@ mod tests {
             "{s}"
         );
         assert!(s.ends_with("exec bash -l\n"));
+    }
+
+    #[test]
+    fn the_window_is_recorded_right_after_the_shebang() {
+        let base = launcher_script("/w", &["claude".into()], None, None);
+        let s = with_window_record(&base, "/s/lane l1.tty");
+        assert_eq!(
+            s.lines().nth(1),
+            Some("echo \"$(tty) $$\" > '/s/lane l1.tty'"),
+            "{s}"
+        );
+        assert_eq!(s.lines().count(), base.lines().count() + 1);
+        assert!(s.starts_with("#!/bin/bash -l\n") && s.ends_with("exec bash -l\n"));
     }
 
     #[test]

@@ -10,6 +10,7 @@ use foremain_core::fleet::{self, FleetConfig, Lease, Liveness, MachineFile, Move
 use foremain_core::session_view::Row;
 
 use crate::fleet_cmd::Store;
+use crate::sessions::limits::{self, Panes};
 
 /// How many status lines a plan carries per lane.
 const PLAN_TAIL: usize = 5;
@@ -499,20 +500,8 @@ pub fn start_lane(
         .and_then(|s| s.config_dir)
         .is_some_and(|c| c.var == "CLAUDE_CONFIG_DIR");
     let account = reads_account_dir
-        .then(|| crate::sessions::accounts::read(ctx))
-        .flatten()
-        .and_then(|cache| {
-            let rooms = crate::sessions::limits::rooms(&cache, &[]);
-            let policy = foremain_core::capacity::Policy::default();
-            prefer
-                .and_then(|p| {
-                    rooms
-                        .iter()
-                        .find(|r| r.name == p && foremain_core::capacity::has_room(r, &policy))
-                })
-                .or_else(|| foremain_core::capacity::most_room(&rooms, &policy))
-                .map(|r| r.dir.clone())
-        });
+        .then(|| account_for(ctx, prefer))
+        .flatten();
     // A harness that takes an id starts with one chosen here, so the
     // launcher can tie every process of the session to it.
     let session = spec
@@ -531,10 +520,17 @@ pub fn start_lane(
     if let Some((_, id)) = &session {
         script = foremain_core::recover::with_session(&script, id);
     }
+    let window = window_record(ctx, &lease.lane);
+    let script = foremain_core::recover::with_window_record(&script, &window.to_string_lossy());
     let script_path = launch_dir.join(format!("lane-{}.sh", lease.lane));
     crate::hook::state::write_private(&script_path, script.as_bytes())
         .map_err(|e| format!("{}: {e}", script_path.display()))?;
+    // Empty until the launcher runs; absent when no window was asked for, so
+    // the start check leaves the lane alone.
+    let _ = std::fs::remove_file(&window);
     if launch {
+        crate::hook::state::write_private(&window, b"")
+            .map_err(|e| format!("{}: {e}", window.display()))?;
         let in_tmux = ctx.env.get("TMUX").is_some();
         let term = crate::sessions::terminal::pick(
             None,
@@ -556,12 +552,30 @@ pub fn start_lane(
     })
 }
 
+/// The account directory a lane starts under: the one `prefer` names while
+/// it has room, otherwise the one with the most room; `None` when no
+/// account has room or none is known.
+fn account_for(ctx: &crate::sessions::ctx::Ctx, prefer: Option<&str>) -> Option<String> {
+    let cache = crate::sessions::accounts::read(ctx)?;
+    let rooms = limits::rooms(&cache, &[]);
+    let policy = foremain_core::capacity::Policy::default();
+    prefer
+        .and_then(|p| {
+            rooms
+                .iter()
+                .find(|r| r.name == p && foremain_core::capacity::has_room(r, &policy))
+        })
+        .or_else(|| foremain_core::capacity::most_room(&rooms, &policy))
+        .map(|r| r.dir.clone())
+}
+
 /// The keeper's failover pass (design 45.5), on each heartbeat after the
 /// sync: as the proposer, propose a move for each machine severed past
 /// `fleet.failover_after` that has none for its last heartbeat, raising
 /// the ask or, with `fleet.auto_approve`, applying it; apply proposed moves
-/// whose ask a person approved; and start each lane moved here that has no
-/// session yet. Returns lines for the keeper's log.
+/// whose ask a person approved; start each lane moved here that has no
+/// session yet; and check that each lane started here reached its prompt.
+/// Returns lines for the keeper's log.
 pub fn keeper_pass(
     ctx: &crate::sessions::ctx::Ctx,
     config: &FleetConfig,
@@ -625,7 +639,187 @@ pub fn keeper_pass(
         }
     }
     log.extend(start_moved_lanes(ctx, store, rows, config.launch));
+    log.extend(check_started_lanes(ctx, store, rows, &terminals()));
     log
+}
+
+/// The terminals whose panes the keeper can read and type into here.
+fn terminals() -> Vec<Box<dyn Panes>> {
+    if cfg!(target_os = "macos") {
+        vec![Box::new(limits::Iterm), Box::new(limits::Tmux)]
+    } else {
+        vec![Box::new(limits::Tmux)]
+    }
+}
+
+/// Where a lane's launcher records its window: `<tty> <pid>`.
+fn window_record(ctx: &crate::sessions::ctx::Ctx, lane: &str) -> PathBuf {
+    ctx.launch_dir().join(format!("lane-{lane}.tty"))
+}
+
+/// How long a started lane has to reach its prompt before a person is asked.
+const PROMPT_WITHIN_SECS: i64 = 600;
+
+/// What one look at a started lane's window found.
+#[derive(Debug, PartialEq, Eq)]
+enum Look {
+    /// Its harness is at its prompt.
+    AtPrompt,
+    /// The folder-trust check for the lane's own checkout: these keys
+    /// answer it.
+    Trust(Vec<foremain_core::capacity::Key>),
+    /// A dialog a person has to answer.
+    Dialog(String),
+    /// None of these yet.
+    NotYet,
+}
+
+/// Read a started lane's window. Only the folder-trust check is answered,
+/// and only when it names the lane's own checkout: every other dialog is a
+/// person's.
+fn look(text: &str, checkout: &Path) -> Look {
+    use foremain_core::capacity::{self, Dialog};
+    let real = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+    match capacity::detect_dialog(text) {
+        Some(d @ Dialog::FolderTrust { .. }) => {
+            let Dialog::FolderTrust { path, home } = &d else {
+                return Look::NotYet;
+            };
+            if *home || path.is_empty() || real(Path::new(path)) != real(checkout) {
+                return Look::Dialog(format!(
+                    "the folder-trust check names {path:?}, not the lane's checkout {}",
+                    checkout.display()
+                ));
+            }
+            capacity::answer(&d, text).map_or_else(
+                || Look::Dialog("the folder-trust check shows no option that trusts it".into()),
+                Look::Trust,
+            )
+        }
+        Some(d) => Look::Dialog(format!("a dialog is open: {d:?}")),
+        None if capacity::at_prompt(text) => Look::AtPrompt,
+        None => Look::NotYet,
+    }
+}
+
+/// Check each lane started here, once per start, until its session shows or
+/// its window is at the harness's prompt (design 48.5). A folder-trust check
+/// for the lane's own checkout is answered; any other dialog, a window that
+/// closed, and a lane with no prompt after [`PROMPT_WITHIN_SECS`] each raise
+/// one ask. Lanes started without a window are not checked.
+fn check_started_lanes(
+    ctx: &crate::sessions::ctx::Ctx,
+    store: &Store,
+    rows: &[Row],
+    terminals: &[Box<dyn Panes>],
+) -> Vec<String> {
+    let mut log = Vec::new();
+    let marks = start_marks(ctx);
+    for l in store.leases() {
+        if l.owner != store.machine {
+            continue;
+        }
+        let name = format!("{}-{}", l.lane, l.generation);
+        let marked = |suffix: &str| {
+            std::fs::read_to_string(marks.join(format!("{name}{suffix}")))
+                .is_ok_and(|at| at == l.taken_at)
+        };
+        let Ok(window) = std::fs::read_to_string(window_record(ctx, &l.lane)) else {
+            continue;
+        };
+        if !marked("") || marked(".seen") {
+            continue;
+        }
+        let mark = |suffix: &str| {
+            let _ = std::fs::write(marks.join(format!("{name}{suffix}")), l.taken_at.as_bytes());
+        };
+        if crate::fleet_cmd::lane_has_session(&l, rows) {
+            mark(".seen");
+            continue;
+        }
+        let late = std::fs::metadata(marks.join(&name))
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .is_some_and(|t| ctx.now - t.as_secs().cast_signed() > PROMPT_WITHIN_SECS);
+        let (tty, pid) = window.trim().split_once(' ').unwrap_or_default();
+        let open = pid.parse().is_ok_and(crate::tools::procs_pid_alive);
+        // The terminal device of a closed window can be another's by now, so
+        // a pane is read only while the launcher's process lives.
+        let pane = open
+            .then(|| {
+                terminals.iter().find_map(|t| {
+                    let pane = t.list().into_iter().find(|p| p.tty == tty)?;
+                    Some((t, pane.id))
+                })
+            })
+            .flatten();
+        let text = pane.as_ref().map_or_default(|(t, id)| t.text(id));
+        let trouble = match look(&text, &checkout_dir(store, &l.lane)) {
+            Look::AtPrompt => {
+                mark(".seen");
+                continue;
+            }
+            Look::Trust(keys) if !late => {
+                if let Some((t, id)) = &pane {
+                    log.push(match keys.iter().try_for_each(|k| t.send(id, k)) {
+                        Ok(()) => format!(
+                            "fleet: lane {}: answered the folder-trust check for its checkout",
+                            l.lane
+                        ),
+                        Err(e) => format!("fleet: lane {}: {e}", l.lane),
+                    });
+                }
+                continue;
+            }
+            Look::Trust(_) => "the folder-trust check stays open after it was answered".into(),
+            Look::Dialog(d) => d,
+            Look::NotYet if !window.is_empty() && !open => "its window closed".into(),
+            Look::NotYet if late => format!(
+                "it reached no prompt within {} minutes",
+                PROMPT_WITHIN_SECS / 60
+            ),
+            Look::NotYet => continue,
+        };
+        if marked(".stuck") {
+            continue;
+        }
+        log.push(format!(
+            "fleet: lane {} started but has no prompt: {trouble}",
+            l.lane
+        ));
+        if raise_no_prompt(ctx, &l, &trouble, &text).is_ok() {
+            mark(".stuck");
+        }
+    }
+    log
+}
+
+/// Raise an ask for a lane whose window opened and whose harness is not at
+/// its prompt, with the last lines the window shows.
+fn raise_no_prompt(
+    ctx: &crate::sessions::ctx::Ctx,
+    l: &Lease,
+    trouble: &str,
+    text: &str,
+) -> Result<String, String> {
+    let shown: Vec<&str> = text.lines().filter(|x| !x.trim().is_empty()).collect();
+    let last = shown[shown.len().saturating_sub(8)..].join("\n");
+    let why = if last.is_empty() {
+        trouble.to_owned()
+    } else {
+        format!("{trouble}\nIts window shows:\n{last}")
+    };
+    raise_start_ask(
+        ctx,
+        l,
+        format!("Lane {} started but is not at its prompt", l.lane),
+        why,
+        format!(
+            "the lane waits in its window; foremain lane restart {} starts it again, foremain lane release {} gives it up",
+            l.lane, l.lane
+        ),
+    )
 }
 
 /// Raise an ask for a moved lane that did not start here.
@@ -634,19 +828,36 @@ fn raise_start_failed(
     l: &Lease,
     e: &str,
 ) -> Result<String, String> {
+    raise_start_ask(
+        ctx,
+        l,
+        format!("Lane {} moved here but did not start", l.lane),
+        e.to_owned(),
+        format!(
+            "the keeper keeps trying; foremain lane start {} starts it by hand, foremain lane release {} gives it up",
+            l.lane, l.lane
+        ),
+    )
+}
+
+/// Raise an ask about a lane's start on this machine.
+fn raise_start_ask(
+    ctx: &crate::sessions::ctx::Ctx,
+    l: &Lease,
+    title: String,
+    why: String,
+    if_silent: String,
+) -> Result<String, String> {
     let r = foremain_core::ask::Raise {
         harness: "foremain".into(),
         session_id: format!("fleet-start-{}", l.lane),
         session: "fleet failover".into(),
         machine: ctx.machine.clone(),
         repo: None,
-        title: format!("Lane {} moved here but did not start", l.lane),
-        why: e.to_owned(),
+        title,
+        why,
         options: vec!["fixed".into(), "release it".into()],
-        if_silent: format!(
-            "the keeper keeps trying; foremain lane start {} starts it by hand, foremain lane release {} gives it up",
-            l.lane, l.lane
-        ),
+        if_silent,
         attribution: foremain_core::team::Attribution::default(),
         route: "self".into(),
     };
@@ -850,6 +1061,7 @@ fn start_moved_lanes(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use foremain_core::capacity::Key;
 
     fn sh_git(dir: &Path, args: &[&str]) {
         let ok = std::process::Command::new("git")
@@ -933,6 +1145,164 @@ mod tests {
         assert!(matches!(claim_start(&ctx, &again), Ok(Claim::Ours(_))));
         std::fs::write(start_marks(&ctx).join("l1-1"), b"").unwrap();
         assert!(matches!(claim_start(&ctx, &again), Ok(Claim::Started)));
+    }
+
+    /// One pane, with the keys sent to it.
+    struct OnePane {
+        tty: &'static str,
+        text: std::rc::Rc<std::cell::RefCell<String>>,
+        sent: std::rc::Rc<std::cell::RefCell<Vec<Key>>>,
+    }
+    impl Panes for OnePane {
+        fn list(&self) -> Vec<limits::Pane> {
+            vec![limits::Pane {
+                id: "%1".into(),
+                tty: self.tty.into(),
+            }]
+        }
+        fn text(&self, _: &str) -> String {
+            self.text.borrow().clone()
+        }
+        fn foreground(&self, _: &str) -> Option<String> {
+            None
+        }
+        fn send(&self, _: &str, key: &Key) -> Result<(), String> {
+            self.sent.borrow_mut().push(key.clone());
+            Ok(())
+        }
+    }
+
+    const RULE: &str = "────────────────────────────────────────";
+
+    fn trust_check(path: &str) -> String {
+        format!(
+            "{RULE}\n Accessing workspace:\n\n {path}\n\n ❯ No, exit\n   Yes, I trust this folder\n\n enter to confirm · esc to cancel\n"
+        )
+    }
+
+    /// A context for `host-a` at `now`, with its files under `dir`.
+    fn host_a(dir: &Path, now: i64) -> crate::sessions::ctx::Ctx {
+        crate::sessions::ctx::Ctx {
+            home: dir.to_path_buf(),
+            state: dir.join("state"),
+            env: foremain_bus::Env::from_pairs(std::iter::empty::<(&str, &str)>()),
+            now,
+            machine: "host-a".into(),
+            config: crate::sessions::ctx::SessionsConfig::default(),
+            probe: Box::new(crate::sessions::ctx::System),
+            user_config: std::sync::OnceLock::new(),
+        }
+    }
+
+    #[test]
+    fn a_started_lane_is_checked_until_its_prompt_shows() {
+        let t = tempfile::tempdir().unwrap();
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs()
+            .cast_signed();
+        let mut ctx = host_a(t.path(), now);
+        let store = Store {
+            dir: t.path().join("clone"),
+            repo: String::new(),
+            branch: "foremain/fleet".into(),
+            machine: "host-a".into(),
+        };
+        let (text, sent) = (
+            std::rc::Rc::new(std::cell::RefCell::new(String::new())),
+            std::rc::Rc::new(std::cell::RefCell::new(Vec::new())),
+        );
+        let panes: Vec<Box<dyn Panes>> = vec![Box::new(OnePane {
+            tty: "/dev/pts/7",
+            text: text.clone(),
+            sent: sent.clone(),
+        })];
+        foremain_sys::fsx::ensure_private_dir(&ctx.launch_dir()).unwrap();
+        // Start a lane whose launcher recorded `window`.
+        let start = |ctx: &crate::sessions::ctx::Ctx, lane: &str, window: &str| {
+            let (l, _) = fleet::take(
+                None,
+                "host-a",
+                lane,
+                &fleet::TakeRequest::default(),
+                now,
+                600,
+            )
+            .unwrap();
+            store.write_lease(&l).unwrap();
+            let Claim::Ours(c) = claim_start(ctx, &l).unwrap() else {
+                panic!("a new lane is free to start")
+            };
+            c.started();
+            std::fs::write(window_record(ctx, lane), window).unwrap();
+        };
+        let asks = |ctx: &crate::sessions::ctx::Ctx, lane: &str| {
+            start_marks(ctx).join(format!("{lane}-1.stuck")).exists()
+        };
+        let seen = |ctx: &crate::sessions::ctx::Ctx, lane: &str| {
+            start_marks(ctx).join(format!("{lane}-1.seen")).exists()
+        };
+        let here = format!("/dev/pts/7 {}\n", std::process::id());
+
+        // The trust check for its own checkout is answered, with no ask.
+        start(&ctx, "l1", &here);
+        *text.borrow_mut() = trust_check(&checkout_dir(&store, "l1").to_string_lossy());
+        let log = check_started_lanes(&ctx, &store, &[], &panes);
+        assert!(
+            log[0].contains("answered the folder-trust check"),
+            "{log:?}"
+        );
+        assert_eq!(*sent.borrow(), [Key::Down, Key::Enter]);
+        assert!(!asks(&ctx, "l1") && !seen(&ctx, "l1"));
+        // At its prompt it is done, and never read again.
+        *text.borrow_mut() = format!("{RULE}\n❯ \n{RULE}\n");
+        assert_eq!(
+            check_started_lanes(&ctx, &store, &[], &panes),
+            Vec::<String>::new()
+        );
+        assert!(seen(&ctx, "l1"));
+
+        // The trust check for another folder is a person's, asked once.
+        sent.borrow_mut().clear();
+        start(&ctx, "l2", &here);
+        *text.borrow_mut() = trust_check("/srv/other");
+        assert_eq!(check_started_lanes(&ctx, &store, &[], &panes).len(), 1);
+        assert!(asks(&ctx, "l2") && sent.borrow().is_empty());
+        assert_eq!(
+            check_started_lanes(&ctx, &store, &[], &panes),
+            Vec::<String>::new()
+        );
+        store.remove_lease("l2").unwrap();
+
+        // A window whose launcher ended is closed; its pane is not read,
+        // since another window can have its terminal device by now.
+        start(&ctx, "l3", &format!("/dev/pts/7 {}\n", i32::MAX));
+        *text.borrow_mut() = format!("{RULE}\n❯ \n{RULE}\n");
+        let log = check_started_lanes(&ctx, &store, &[], &panes);
+        assert!(log[0].contains("its window closed"), "{log:?}");
+        assert!(asks(&ctx, "l3") && !seen(&ctx, "l3"));
+        store.remove_lease("l3").unwrap();
+
+        // A window that shows neither is given ten minutes.
+        start(&ctx, "l4", &here);
+        *text.borrow_mut() = "Select login method:".into();
+        assert_eq!(
+            check_started_lanes(&ctx, &store, &[], &panes),
+            Vec::<String>::new()
+        );
+        ctx.now += PROMPT_WITHIN_SECS + 60;
+        let log = check_started_lanes(&ctx, &store, &[], &panes);
+        assert!(log[0].contains("no prompt within 10 minutes"), "{log:?}");
+        assert!(asks(&ctx, "l4"));
+        // It reached its prompt after all: done.
+        *text.borrow_mut() = format!("{RULE}\n❯ \n{RULE}\n");
+        assert_eq!(
+            check_started_lanes(&ctx, &store, &[], &panes),
+            Vec::<String>::new()
+        );
+        assert!(seen(&ctx, "l4"));
+        assert!(sent.borrow().is_empty());
     }
 
     #[test]
