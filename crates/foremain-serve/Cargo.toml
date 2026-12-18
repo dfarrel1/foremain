@@ -14,6 +14,7 @@ base64.workspace = true
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
 foremain-core.workspace = true
 foremain-sys.workspace = true
+form_urlencoded = "1"
 futures-util = { version = "0.3", default-features = false }
 getrandom.workspace = true
 hex.workspace = true

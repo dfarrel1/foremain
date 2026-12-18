@@ -46,9 +46,20 @@ async function stream(key) {
     }
   }
 }
+async function ask(key, q) {
+  const r = await fetch("/api/status/ask?q=" + encodeURIComponent(q), { headers: { "X-Foremain-Device": key } });
+  const v = await r.json().catch(() => ({ error: "HTTP " + r.status }));
+  if (v.error) $("answer").textContent = v.error; else $("answer").innerHTML = v.html;
+}
 async function run() {
   const key = load(KEY);
   if (!key) { $("note").hidden = false; live(false, "not paired"); return; }
+  $("ask").hidden = false;
+  $("ask").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const q = $("q").value.trim();
+    if (q) ask(key, q).catch((err) => { $("answer").textContent = err.message; });
+  });
   for (;;) {
     try { if (!(await stream(key))) return; } catch (e) { live(false, "reconnecting (" + e.message + ")"); }
     await new Promise((r) => setTimeout(r, 5000));

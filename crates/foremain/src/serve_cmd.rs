@@ -674,6 +674,17 @@ impl Backend for Local {
         }
     }
 
+    fn ask(&self, question: &str) -> Value {
+        let ctx = match Self::ctx() {
+            Ok(c) => c,
+            Err(e) => return json!({ "error": e }),
+        };
+        match crate::ask_cmd::ask(&ctx, question) {
+            Ok(a) => json!({ "html": foremain_core::effort_ask::html(&a) }),
+            Err(e) => json!({ "error": e }),
+        }
+    }
+
     fn state(&self) -> Value {
         let ctx = match Self::ctx() {
             Ok(c) => c,

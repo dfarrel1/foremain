@@ -131,7 +131,7 @@ fn priority_of(title: &str) -> Option<u8> {
 }
 
 /// The matcher of one row: its pattern, or its id alone.
-fn matcher(row: &EffortRow) -> Regex {
+pub(crate) fn matcher(row: &EffortRow) -> Regex {
     let id = regex::escape(&row.id);
     let own = format!(r"(?i)(^|[^A-Za-z0-9-]){id}([^A-Za-z0-9-]|$)");
     if row.pattern.is_empty() {

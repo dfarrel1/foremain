@@ -12,6 +12,7 @@
 //! | `GET /status`, `/status.js`, `/status.css` | anyone | the status page shell (design 50.5); it shows nothing until a paired device's key reads the board |
 //! | `GET /api/status` | a paired device | the effort board as `{digest, html, at}` (design 50) |
 //! | `GET /api/status/stream` | a paired device | the same, pushed as server-sent events each time the board changes |
+//! | `GET /api/status/ask?q=` | a paired device | the answer to a question about the board as `{html}` (design 50.5) |
 //! | `GET /api/push` | a paired device | whether Web Push is on, and the VAPID public key |
 //! | `POST /api/push/subscribe`, `/unsubscribe` | a paired device | store or drop this browser's push subscription |
 //!
@@ -76,6 +77,12 @@ pub trait Backend: Send + Sync + 'static {
     /// [`STATUS_EVERY_SECS`] however many pages are open.
     fn efforts(&self) -> Value {
         json!({ "error": "the effort board is not available on this server" })
+    }
+    /// The answer to a question about the effort board (design 50.5) as
+    /// `{html}`, or `{error}` naming what is missing.
+    fn ask(&self, question: &str) -> Value {
+        let _ = question;
+        json!({ "error": "asking is not available on this server" })
     }
     /// Start a session from a brief saved on this computer, under the
     /// device's drive grant (design 42.5); returns a one-line result.
@@ -382,6 +389,31 @@ async fn status(State(app): State<Shared>, h: HeaderMap) -> Response {
     }
     let a = app.clone();
     match blocking(move || a.efforts_now()).await {
+        Ok(v) => axum::Json(v).into_response(),
+        Err(f) => f.into_response(),
+    }
+}
+
+/// The longest question the status page's ask box takes (characters).
+pub const ASK_MAX_CHARS: usize = 200;
+
+/// A question about the board, in `q`.
+async fn status_ask(State(app): State<Shared>, h: HeaderMap, uri: axum::http::Uri) -> Response {
+    if let Err(f) = app.device(&h) {
+        return f.into_response();
+    }
+    let q = form_urlencoded::parse(uri.query().unwrap_or("").as_bytes())
+        .find(|(k, _)| k == "q")
+        .map_or_else(String::new, |(_, v)| v.trim().to_owned());
+    if q.is_empty() || q.chars().count() > ASK_MAX_CHARS {
+        return Fail(
+            StatusCode::BAD_REQUEST,
+            format!("q: a question of 1 to {ASK_MAX_CHARS} characters"),
+        )
+        .into_response();
+    }
+    let a = app.clone();
+    match blocking(move || a.backend.ask(&q)).await {
         Ok(v) => axum::Json(v).into_response(),
         Err(f) => f.into_response(),
     }
@@ -792,6 +824,7 @@ pub fn router(settings: Settings, backend: Arc<dyn Backend>, now: fn() -> i64) -
         .route("/api/drive/stop", post(drive_stop))
         .route("/api/status", get(status))
         .route("/api/status/stream", get(status_stream))
+        .route("/api/status/ask", get(status_ask))
         .route("/api/push", get(push_info))
         .route("/api/push/subscribe", post(push_subscribe))
         .route("/api/push/unsubscribe", post(push_unsubscribe))
