@@ -280,6 +280,10 @@ pub struct Effort {
     pub prs: Vec<Pr>,
     /// Its bus posts, newest first.
     pub posts: Vec<Post>,
+    /// Its items in the work graph, the zombie hunter, hunger and placement
+    /// (`effort_links::attach`); empty when those were not read.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub links: Vec<crate::effort_links::Link>,
 }
 
 /// A focus effort or a group's entry: one or more rows under one name.
@@ -321,6 +325,9 @@ pub struct Board {
     /// Lines of the efforts file that could not be read.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub problems: Vec<String>,
+    /// Linked services that could not be read.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub unread: Vec<String>,
 }
 
 fn lane_matches(lane: &Lane, owner: &str) -> bool {
@@ -429,6 +436,7 @@ pub fn effort(row: &EffortRow, ev: &Evidence, now: i64) -> Effort {
         lanes,
         prs,
         posts,
+        links: Vec::new(),
     }
 }
 
@@ -533,6 +541,7 @@ pub fn board(
         at: now,
         groups,
         problems,
+        unread: Vec::new(),
     }
 }
 

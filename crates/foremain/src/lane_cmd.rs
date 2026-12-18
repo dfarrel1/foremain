@@ -440,16 +440,22 @@ fn show_place(
         Kind::New
     };
     let a = crate::place::answer(&inputs, lane, kind, sctx.now);
+    let back = crate::status_links::back(&sctx, |i| vec![(lane.to_owned(), i.of_name(lane))]);
     if m.get_flag("json") {
+        let doc = serde_json::to_value(&a).map_err(|e| e.to_string())?;
         crate::output::write_json(
             io.out,
-            &crate::output::stamped(foremain_core::schema::Output::LanePlace, &a),
+            &crate::output::stamped(
+                foremain_core::schema::Output::LanePlace,
+                &crate::status_links::with_back(doc, back.as_ref()),
+            ),
         );
         return Ok(());
     }
     for l in place_lines(&a) {
         say!(io.out, "{l}");
     }
+    crate::status_links::say_back(back.as_ref(), io);
     Ok(())
 }
 

@@ -446,6 +446,31 @@ fn seat_of<'a>(
     Some((line, hold, seat))
 }
 
+/// What the card for `n` waiting items is about.
+fn waiting_subject(n: usize) -> String {
+    format!("{n} ready {}", if n == 1 { "item" } else { "items" })
+}
+
+/// The ready items of a pass that got no card of their own, each with why it
+/// waits: the waiting card's reason, or that hunger is off, when no such
+/// card is made.
+pub fn waits(report: &Report, ready: &[Ready]) -> Vec<(String, String)> {
+    let waiting: Vec<&Ready> = ready
+        .iter()
+        .filter(|r| !report.cards.iter().any(|c| c.subject == r.id))
+        .collect();
+    let subject = waiting_subject(waiting.len());
+    let why = report
+        .cards
+        .iter()
+        .find(|c| c.subject == subject)
+        .map_or("hunger is off", |c| &c.why);
+    waiting
+        .into_iter()
+        .map(|r| (r.id.clone(), why.to_owned()))
+        .collect()
+}
+
 /// The card for `n` ready items that found no seat: why they wait, or a
 /// machine to add when that is all that stands in their way.
 fn waiting_card(
@@ -495,7 +520,7 @@ fn waiting_card(
     };
     Card {
         kind,
-        subject: format!("{n} ready {}", if n == 1 { "item" } else { "items" }),
+        subject: waiting_subject(n),
         machine: None,
         account: None,
         why,
@@ -833,6 +858,43 @@ mod tests {
         let r = run(&m, 3, Level::Medium, &limits);
         assert_eq!(starts(&r), []);
         assert_eq!(r.cards[0].why, "no account has room");
+    }
+
+    /// Every ready item without a card of its own says why it waits; at
+    /// level off, where no card is made for them, that hunger is off.
+    #[test]
+    fn each_waiting_item_carries_the_reason_of_the_waiting_card() {
+        let m = [machine("host-a", 48, 1.0, &[("work", 95.0, 0)])];
+        let ready = [Ready::named("p/none"), {
+            let mut r = Ready::named("p/a");
+            r.repo = Some("https://github.com/acme/app".into());
+            r
+        }];
+        let pass_at = |level| {
+            pass(
+                &m,
+                Some(&ready),
+                &[],
+                &at(level, &Limits::default(), 1),
+                &Limits::default(),
+                0,
+                60,
+                NOW,
+            )
+        };
+        let r = pass_at(Level::Medium);
+        assert_eq!(
+            waits(&r, &ready),
+            [("p/a".to_owned(), "no account has room".to_owned())],
+            "{:?}",
+            r.cards
+        );
+        let r = pass_at(Level::Off);
+        assert_eq!(
+            waits(&r, &ready),
+            [("p/a".to_owned(), "hunger is off".to_owned())]
+        );
+        assert_eq!(waits(&r, &[]), []);
     }
 
     /// The account with room is signed in only on the full machine: the

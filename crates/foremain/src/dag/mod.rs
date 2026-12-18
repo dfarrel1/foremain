@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
+use foremain_core::effort_links;
 use foremain_workgraph::actual::{Fix, STAGES, StageClaim, Take};
 use foremain_workgraph::reconcile::{self, AuditLine, Inputs, State, Status, Worker};
 use foremain_workgraph::{Owner, Predicate, WorkGraph, surprise, validate};
@@ -23,6 +24,7 @@ use serde::{Deserialize, Serialize};
 use sha2::Digest as _;
 
 use crate::sessions::ctx::Ctx;
+use crate::status_links::Back;
 use act::{Effects, Reach};
 use gh::{Cache, Gh, GhApi};
 use read::{Sandbox, Sources};
@@ -1100,19 +1102,22 @@ fn ctx_or_exit(sys: &crate::repo::Ctx, err: &mut dyn std::io::Write) -> Result<(
     Ok((ctx, cfg))
 }
 
-fn print(r: &Report, json: bool, io: &mut crate::repo::Io<'_>) {
+fn print(r: &Report, json: bool, back: Option<&Back>, io: &mut crate::repo::Io<'_>) {
     if json {
-        crate::say!(
-            io.out,
-            "{}",
-            serde_json::to_string_pretty(&r.status).unwrap_or_default()
-        );
+        let text = match back {
+            None => serde_json::to_string_pretty(&r.status),
+            Some(_) => serde_json::to_value(&r.status).and_then(|v| {
+                serde_json::to_string_pretty(&crate::status_links::with_back(v, back))
+            }),
+        };
+        crate::say!(io.out, "{}", text.unwrap_or_default());
         return;
     }
     let _ = write!(io.out, "{}", reconcile::render(&r.status));
     for d in &r.done {
         crate::say!(io.out, "did: {d}");
     }
+    crate::status_links::say_back(back, io);
 }
 
 /// Run `foremain dag <verb>`.
@@ -1153,7 +1158,15 @@ pub fn run(m: &ArgMatches, sys: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>)
                 },
             ) {
                 Ok(r) => {
-                    print(&r, sm.get_flag("json"), io);
+                    let back = crate::status_links::back(&ctx, |i| {
+                        r.status
+                            .nodes
+                            .iter()
+                            .map(|n| crate::ask_cmd::node_of(&r.status.program, "", n))
+                            .map(|n| (effort_links::node_key(&n), i.of_node(&n)))
+                            .collect()
+                    });
+                    print(&r, sm.get_flag("json"), back.as_ref(), io);
                     0
                 }
                 Err(p) => refused(io.err, &p),
@@ -1179,7 +1192,7 @@ pub fn run(m: &ArgMatches, sys: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>)
                     },
                 ) {
                     Ok(r) => {
-                        print(&r, sm.get_flag("json"), io);
+                        print(&r, sm.get_flag("json"), None, io);
                         if dry {
                             for a in &r.planned {
                                 crate::say!(io.out, "would: {a}");

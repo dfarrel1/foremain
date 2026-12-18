@@ -299,6 +299,28 @@ pub fn placed_here<'a>(register: &'a [Placement], me: &str, l: &Lease) -> Option
         .find(|p| p.lane == l.lane && p.target == me && p.generation == l.generation)
 }
 
+/// The standing placements in the plain facts the effort board links
+/// (design 50.5), each with why it went there or that it never started.
+pub fn placed(inputs: &Inputs, now: i64) -> Vec<foremain_core::effort_links::Placed> {
+    placement::standing(&inputs.register)
+        .into_iter()
+        .map(|p| foremain_core::effort_links::Placed {
+            lane: p.lane.clone(),
+            target: p.target.clone(),
+            account: p.account.clone(),
+            at: p.at,
+            why: match (
+                placement::pending(p, &inputs.machines, &inputs.rules, now),
+                p.headroom,
+            ) {
+                (Err(_), _) => "it has not started there".into(),
+                (Ok(_), Some(h)) => format!("headroom {h:.2}"),
+                (Ok(_), None) => "named by hand".into(),
+            },
+        })
+        .collect()
+}
+
 /// The lines `foremain hunger` shows for pending placements and those that
 /// never started.
 pub fn pending_lines(inputs: &Inputs, now: i64) -> Vec<String> {
@@ -334,6 +356,47 @@ mod tests {
         l.expires_at = foremain_core::time::utc_seconds(expires);
         l.session = Some("s1".into());
         l
+    }
+
+    #[test]
+    fn a_placement_says_why_it_went_there_or_that_it_never_started() {
+        let p = |lane: &str, ago: i64, headroom: Option<f64>| Placement {
+            schema_version: 1,
+            at: NOW - ago,
+            lane: lane.into(),
+            target: "host-b".into(),
+            account: None,
+            restart: false,
+            generation: 1,
+            by: "host-a".into(),
+            headroom,
+            void: false,
+            harness: None,
+            no_launch: false,
+        };
+        let i = Inputs {
+            machines: Vec::new(),
+            register: vec![
+                p("a", 10, Some(0.4)),
+                p("b", 10, None),
+                p("c", 20_000, Some(0.4)),
+            ],
+            rules: hunger::allowed(None, &hunger::Limits::default(), 1, NOW).rules(
+                &hunger::Limits::default(),
+                20,
+                60,
+            ),
+        };
+        let got: Vec<(String, String)> = placed(&i, NOW)
+            .into_iter()
+            .map(|p| (p.lane, p.why))
+            .collect();
+        let want = [
+            ("a", "headroom 0.40"),
+            ("b", "named by hand"),
+            ("c", "it has not started there"),
+        ];
+        assert_eq!(got, want.map(|(l, w)| (l.to_owned(), w.to_owned())));
     }
 
     #[test]

@@ -26,6 +26,7 @@ use serde_json::{Value, json};
 
 use crate::sessions::{asks, asks_remote, collect, ctx::Ctx, keeper};
 use foremain_core::ask_bus::Kind;
+use foremain_core::effort_links::Services;
 
 /// Recent bus lines shown on the page.
 const BUS_LINES: usize = 20;
@@ -246,6 +247,7 @@ fn serve(
         cwd: cwd.to_path_buf(),
         push: push_text(c),
         asks_skipped: std::sync::Mutex::default(),
+        services: std::sync::Mutex::new(None),
     };
     crate::say!(
         io.err,
@@ -492,11 +494,33 @@ struct Local {
     /// What the asks screen last said it could not read, so the log says
     /// each change once and not on every page refresh.
     asks_skipped: std::sync::Mutex<Vec<String>>,
+    /// The services the effort board links to, and when they were read.
+    services: std::sync::Mutex<Option<(std::time::Instant, Arc<Services>)>>,
 }
+
+/// How long the status page uses one read of the linked services: a hunt and
+/// a hunger pass take seconds, and the board is read every 10.
+const SERVICES_FOR: std::time::Duration = std::time::Duration::from_secs(60);
 
 impl Local {
     fn ctx() -> Result<Ctx, String> {
         Ctx::for_service(|l| eprintln!("foremain serve: {l}"))
+    }
+
+    /// The linked services, read at most once every [`SERVICES_FOR`].
+    fn services(&self, ctx: &Ctx) -> Arc<Services> {
+        let mut held = self
+            .services
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some((at, s)) = held.as_ref()
+            && at.elapsed() < SERVICES_FOR
+        {
+            return s.clone();
+        }
+        let s = Arc::new(crate::status_links::services(ctx));
+        *held = Some((std::time::Instant::now(), s.clone()));
+        s
     }
 
     fn bus_lines(ctx: &Ctx, dir: &Path, bus: Option<&str>) -> Value {
@@ -662,8 +686,9 @@ impl Backend for Local {
             Ok(c) => c,
             Err(e) => return json!({ "error": e }),
         };
-        let board = crate::status_efforts::load_config(&ctx)
-            .and_then(|cfg| crate::status_efforts::read(&ctx, &cfg));
+        let board = crate::status_efforts::load_config(&ctx).and_then(|cfg| {
+            crate::status_efforts::read_linked(&ctx, &cfg, Some(&self.services(&ctx)))
+        });
         match board {
             Ok(b) => json!({
                 "digest": foremain_core::effort_html::digest(&b),
@@ -679,7 +704,7 @@ impl Backend for Local {
             Ok(c) => c,
             Err(e) => return json!({ "error": e }),
         };
-        match crate::ask_cmd::ask(&ctx, question) {
+        match crate::ask_cmd::ask(&ctx, question, &self.services(&ctx)) {
             Ok(a) => json!({ "html": foremain_core::effort_ask::html(&a) }),
             Err(e) => json!({ "error": e }),
         }

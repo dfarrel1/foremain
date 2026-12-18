@@ -19,6 +19,7 @@ use std::time::{Duration, Instant};
 
 use clap::{Arg, ArgMatches, Command};
 use foremain_core::continuity::{Entry, EntryState};
+use foremain_core::effort_links::Zombie;
 use foremain_core::fleet::{FleetConfig, Lease, MachineFile};
 use foremain_core::hunt::{
     self, Claim, Finding, HuntConfig, Idle, Kind, LeaseFacts, LiveProc, Lock, ProcTable,
@@ -80,18 +81,27 @@ fn show(m: &ArgMatches, ctx: &Ctx, io: &mut Io<'_>) -> Result<(), String> {
     if let Some(k) = m.get_one::<String>("kind").and_then(|k| Kind::parse(k)) {
         found.retain(|f| f.kind == k);
     }
+    let back = crate::status_links::back(&sctx, |i| {
+        found
+            .iter()
+            .map(|f| (f.subject.clone(), i.of_zombie(&zombie_of(f))))
+            .collect()
+    });
     if m.get_flag("json") {
         crate::output::write_json(
             io.out,
             &crate::output::stamped(
                 foremain_core::schema::Output::Hunt,
-                &serde_json::json!({
-                    "machine": sctx.machine,
-                    "dry_run": true,
-                    "findings": found,
-                    "not_judged": not_judged,
-                    "not_read": unread,
-                }),
+                &crate::status_links::with_back(
+                    serde_json::json!({
+                        "machine": sctx.machine,
+                        "dry_run": true,
+                        "findings": found,
+                        "not_judged": not_judged,
+                        "not_read": unread,
+                    }),
+                    back.as_ref(),
+                ),
             ),
         );
         return Ok(());
@@ -99,7 +109,26 @@ fn show(m: &ArgMatches, ctx: &Ctx, io: &mut Io<'_>) -> Result<(), String> {
     for l in lines(&found, &not_judged, &unread) {
         say!(io.out, "{l}");
     }
+    crate::status_links::say_back(back.as_ref(), io);
     Ok(())
+}
+
+/// A finding in the plain facts the effort board links (design 50.5).
+fn zombie_of(f: &Finding) -> Zombie {
+    Zombie {
+        kind: f.kind.name().to_owned(),
+        subject: f.subject.clone(),
+        machine: f.machine.clone(),
+        source: f.source.clone(),
+        evidence: f.evidence.clone(),
+    }
+}
+
+/// This machine's findings and what was not read, for the effort board.
+pub(crate) fn for_links(sctx: &SCtx) -> Result<(Vec<Zombie>, Vec<String>), String> {
+    let (_, times) = config(sctx)?;
+    let p = hunt_once(sctx, &times)?;
+    Ok((p.found.iter().map(zombie_of).collect(), p.unread))
 }
 
 /// The text of a dry run: one block per finding, then the idle sessions
@@ -541,7 +570,13 @@ fn tmux_windows() -> Result<Vec<TmuxWindow>, String> {
     ) {
         foremain_git::Outcome::Success(o) => o.stdout,
         foremain_git::Outcome::NotFound => return Ok(Vec::new()),
-        foremain_git::Outcome::Failed(o) if o.stderr.contains("no server running") => {
+        // tmux says either when no server runs: the socket is refused, or
+        // there is none.
+        foremain_git::Outcome::Failed(o)
+            if o.stderr.contains("no server running")
+                || (o.stderr.contains("error connecting to")
+                    && o.stderr.contains("No such file or directory")) =>
+        {
             return Ok(Vec::new());
         }
         other => return Err(crate::tools::common::describe("tmux", &other)),

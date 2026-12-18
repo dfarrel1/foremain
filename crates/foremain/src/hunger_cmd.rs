@@ -11,6 +11,7 @@
 use std::path::{Path, PathBuf};
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
+use foremain_core::effort_links::{Placed, Proposal, WAITS};
 use foremain_core::fleet::{self, FleetConfig, Liveness, MachineFile};
 use foremain_core::session_view::{Row, ago};
 use foremain_workgraph::WorkGraph;
@@ -151,12 +152,8 @@ struct Place {
 impl Place {
     fn of(ctx: &Ctx) -> Result<Place, String> {
         let user = ctx.user_config().required()?;
-        let fleet = user
-            .parse_section::<FleetConfig>("fleet")?
-            .unwrap_or_default();
-        let limits = limits_of(&user)?;
         let sctx = SCtx::from_repo(ctx)?;
-        let store = Store::from_config(&fleet, sctx.env.vars(), &sctx.machine)?;
+        let (fleet, store, limits) = parts(&sctx, &user)?;
         Ok(Place {
             sctx,
             fleet,
@@ -168,6 +165,19 @@ impl Place {
     fn registers(&self) -> PathBuf {
         registers(self.store.as_ref(), &self.sctx.state)
     }
+}
+
+/// The fleet section, its store and the limits, from the user config.
+fn parts(
+    sctx: &SCtx,
+    user: &foremain_core::user_config::UserConfig,
+) -> Result<(FleetConfig, Option<Store>, Limits), String> {
+    let fleet = user
+        .parse_section::<FleetConfig>("fleet")?
+        .unwrap_or_default();
+    let limits = limits_of(user)?;
+    let store = Store::from_config(&fleet, sctx.env.vars(), &sctx.machine)?;
+    Ok((fleet, store, limits))
 }
 
 /// The `hunger` section of the user config, checked; none is every
@@ -208,47 +218,135 @@ pub(crate) fn entries(dir: &Path) -> Result<Vec<Entry>, String> {
     Ok(out)
 }
 
-fn show(m: &ArgMatches, ctx: &Ctx, io: &mut Io<'_>) -> Result<(), String> {
-    let p = Place::of(ctx)?;
-    let all = entries(&p.registers())?;
-    let current = all.last();
-    let now = p.sctx.now;
-    let mut machines = live_machines(&p.sctx, &p.fleet, p.store.as_ref())?;
-    hold_nodes(p.store.as_ref(), &mut machines);
+/// One dry pass: the setting, what it allows, and what goldilocks proposes.
+struct Reading {
+    /// Every entry of the setting's registers, oldest first.
+    entries: Vec<Entry>,
+    allowed: Allowed,
+    /// Machines up.
+    up: u32,
+    /// Ready work; `None` when no program is configured.
+    ready: Option<Vec<Ready>>,
+    report: Report,
+    /// The heartbeats, placements and rules it was placed by.
+    placed: crate::place::Inputs,
+    /// Programs whose last pass was not read.
+    unread: Vec<String>,
+}
+
+fn reading(
+    sctx: &SCtx,
+    fleet: &FleetConfig,
+    store: Option<&Store>,
+    limits: &Limits,
+) -> Result<Reading, String> {
+    let entries = entries(&registers(store, &sctx.state))?;
+    let now = sctx.now;
+    let mut machines = live_machines(sctx, fleet, store)?;
+    hold_nodes(store, &mut machines);
     let up = u32::try_from(machines.len()).unwrap_or(u32::MAX);
-    let allowed = hunger::allowed(current, &p.limits, up, now);
-    let (passes, unread) = last_passes(&p.sctx);
-    let ready = passes.map(|ps| ready_work(&ps, p.store.as_ref()));
-    let heartbeat = p.fleet.durations()?.heartbeat;
-    let register =
-        crate::place::register(&crate::place::register_dir(p.store.as_ref(), &p.sctx.state))?;
+    let allowed = hunger::allowed(entries.last(), limits, up, now);
+    let (passes, unread) = last_passes(sctx);
+    let ready = passes.map(|ps| ready_work(&ps, store));
+    let heartbeat = fleet.durations()?.heartbeat;
+    let register = crate::place::register(&crate::place::register_dir(store, &sctx.state))?;
     let report = goldilocks::pass(
         &machines,
         ready.as_deref(),
         &register,
         &allowed,
-        &p.limits,
-        p.fleet.min_disk_gib,
+        limits,
+        fleet.min_disk_gib,
         heartbeat,
         now,
     );
     let placed = crate::place::Inputs {
-        rules: allowed.rules(&p.limits, p.fleet.min_disk_gib, heartbeat),
+        rules: allowed.rules(limits, fleet.min_disk_gib, heartbeat),
         machines,
         register,
     };
+    Ok(Reading {
+        entries,
+        allowed,
+        up,
+        ready,
+        report,
+        placed,
+        unread,
+    })
+}
+
+/// What hunger proposes and why the rest of the ready work waits, in the
+/// plain facts the effort board links (design 50.5).
+fn proposals(report: &Report, ready: Option<&[Ready]>) -> Vec<Proposal> {
+    let cards = report.cards.iter().map(|c| Proposal {
+        kind: c.kind.word().to_owned(),
+        subject: c.subject.clone(),
+        place: c.machine.clone(),
+        why: c.why.clone(),
+    });
+    let waits = goldilocks::waits(report, ready.unwrap_or_default())
+        .into_iter()
+        .map(|(subject, why)| Proposal {
+            kind: WAITS.into(),
+            subject,
+            place: None,
+            why,
+        });
+    cards.chain(waits).collect()
+}
+
+/// Hunger's proposals and the standing placements, for the effort board
+/// (design 50.5).
+pub(crate) fn for_links(sctx: &SCtx) -> Result<(Vec<Proposal>, Vec<Placed>), String> {
+    let user = sctx.user_config().required()?;
+    let (fleet, store, limits) = parts(sctx, &user)?;
+    let r = reading(sctx, &fleet, store.as_ref(), &limits)?;
+    Ok((
+        proposals(&r.report, r.ready.as_deref()),
+        crate::place::placed(&r.placed, sctx.now),
+    ))
+}
+
+fn show(m: &ArgMatches, ctx: &Ctx, io: &mut Io<'_>) -> Result<(), String> {
+    let p = Place::of(ctx)?;
+    let now = p.sctx.now;
+    let Reading {
+        entries: all,
+        allowed,
+        up,
+        ready,
+        report,
+        placed,
+        unread,
+    } = reading(&p.sctx, &p.fleet, p.store.as_ref(), &p.limits)?;
+    let current = all.last();
     let pending = crate::place::pending_lines(&placed, now);
+    let back = crate::status_links::back(&p.sctx, |i| {
+        proposals(&report, ready.as_deref())
+            .into_iter()
+            .map(|x| (x.subject.clone(), i.of_name(&x.subject)))
+            .chain(
+                crate::place::placed(&placed, now)
+                    .into_iter()
+                    .map(|x| (x.lane.clone(), i.of_name(&x.lane))),
+            )
+            .collect()
+    });
     if m.get_flag("json") {
         crate::output::write_json(
             io.out,
             &crate::output::stamped(
                 foremain_core::schema::Output::Hunger,
-                &serde_json::json!({
-                    "setting": current,
-                    "allowed": allowed,
-                    "report": report,
-                    "not_read": unread,
-                }),
+                &crate::status_links::with_back(
+                    serde_json::json!({
+                        "setting": current,
+                        "allowed": allowed,
+                        "report": report,
+                        "not_read": unread,
+                    }),
+                    back.as_ref(),
+                ),
             ),
         );
         return Ok(());
@@ -264,6 +362,7 @@ fn show(m: &ArgMatches, ctx: &Ctx, io: &mut Io<'_>) -> Result<(), String> {
             say!(io.out, "{l}");
         }
     }
+    crate::status_links::say_back(back.as_ref(), io);
     Ok(())
 }
 

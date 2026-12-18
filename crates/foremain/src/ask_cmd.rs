@@ -6,6 +6,7 @@ use std::path::Path;
 
 use clap::{Arg, ArgMatches, Command};
 use foremain_core::effort_ask::{self, Answer, GraphNode, Sources};
+use foremain_core::effort_links::Services;
 use foremain_core::session_view;
 
 use crate::sessions::ctx::Ctx;
@@ -28,9 +29,14 @@ pub fn command() -> Command {
 }
 
 /// A work graph node in the plain facts `effort_ask` reads.
-pub fn node_of(program: &str, n: &foremain_workgraph::reconcile::NodeStatus) -> GraphNode {
+pub fn node_of(
+    program: &str,
+    file: &str,
+    n: &foremain_workgraph::reconcile::NodeStatus,
+) -> GraphNode {
     GraphNode {
         program: program.to_owned(),
+        file: file.to_owned(),
         id: n.id.clone(),
         title: n.title.clone(),
         owner: n.owner.clone(),
@@ -67,11 +73,11 @@ pub fn graph_nodes(ctx: &Ctx) -> (Vec<GraphNode>, Vec<String>) {
             });
         match status {
             Ok(s) if ctx.now - s.at <= GRAPH_FRESH_SECS => {
-                nodes.extend(s.nodes.iter().map(|n| node_of(&program, n)));
+                nodes.extend(s.nodes.iter().map(|n| node_of(&program, g, n)));
             }
-            Ok(s) => unread.push(format!(
-                "work graph {program}: its last pass is {} old",
-                session_view::ago(ctx.now, s.at)
+            // No age: it would change the page on every read.
+            Ok(_) => unread.push(format!(
+                "work graph {program}: its last pass is over an hour old"
             )),
             Err(e) => unread.push(format!("work graph {program}: {}: {e}", path.display())),
         }
@@ -80,20 +86,21 @@ pub fn graph_nodes(ctx: &Ctx) -> (Vec<GraphNode>, Vec<String>) {
 }
 
 /// Answer `question` from the configured sources.
-pub fn ask(ctx: &Ctx, question: &str) -> Result<Answer, String> {
+pub fn ask(ctx: &Ctx, question: &str, services: &Services) -> Result<Answer, String> {
     let cfg = status_efforts::load_config(ctx)?;
     let g = status_efforts::gather(ctx, &cfg)?;
-    let (nodes, unread) = graph_nodes(ctx);
     let s = Sources {
         rows: &g.rows,
         focus: &cfg.focus,
         ev: &g.ev,
-        nodes: &nodes,
+        services,
         now: ctx.now,
     };
-    let mut a = effort_ask::answer(&s, question, &|t| session_view::ago(ctx.now, t));
+    let mut a = effort_ask::answer(&s, question, &|t| {
+        format!("{} ago", session_view::ago(ctx.now, t))
+    });
     a.unread = g.problems;
-    a.unread.extend(unread);
+    a.unread.extend(services.unread.iter().cloned());
     Ok(a)
 }
 
@@ -110,7 +117,7 @@ pub fn run(m: &ArgMatches, sys: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>)
     let question = m
         .get_many::<String>("question")
         .map_or_else(String::new, |v| v.cloned().collect::<Vec<_>>().join(" "));
-    let a = match ask(ctx, &question) {
+    let a = match ask(ctx, &question, &crate::status_links::services(ctx)) {
         Ok(a) => a,
         Err(e) => {
             crate::say!(io.err, "foremain ask: {e}");

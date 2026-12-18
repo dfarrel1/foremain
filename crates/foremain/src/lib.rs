@@ -60,6 +60,7 @@ pub mod shim;
 pub mod skills_install;
 pub mod status_cmd;
 pub mod status_efforts;
+pub mod status_links;
 pub mod team_cmd;
 pub mod tools;
 pub mod track_cmd;
