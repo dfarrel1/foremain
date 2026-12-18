@@ -1,6 +1,8 @@
+use super::sim::{Finish, Resamples};
 use super::*;
 use crate::actual::{PrFacts, QueueEntry};
 use crate::coupling::{self, Settings, Window, predict};
+use crate::dist::Rng;
 use crate::observe::Model;
 use crate::reconcile::Outcome;
 
@@ -133,8 +135,21 @@ fn nodes_that_wait_for_each_other_cannot_run_together_and_are_serialized() {
     let m = on(&p, "lock:staging");
     assert_eq!(m.mv, Move::Serialize);
     assert!(m.ruled_out[0].why.contains("b waits for a"), "{m:?}");
-    // They were in turn already, so nothing is later and nothing is asked.
-    assert!(is_no_later(m) && m.ask.is_empty(), "{m:?}");
+    // They were in turn already, so nothing is later. What is asked is who
+    // reviews, now that one owner makes both changes.
+    assert!(is_no_later(m) && m.ask.len() == 1, "{m:?}");
+    assert!(m.ask[0].contains("who else reviews"), "{m:?}");
+}
+
+#[test]
+fn nodes_that_have_one_owner_already_keep_their_reviews() {
+    let d = Day::new(
+        "  - {id: a, owner: 'session:one', uses: ['lock:staging']}\n  - {id: b, owner: 'session:one', uses: ['lock:staging']}",
+    );
+    let p = d.propose();
+    let m = on(&p, "lock:staging");
+    assert_eq!(m.mv, Move::OneOwner);
+    assert!(!m.ask.iter().any(|q| q.contains("reviews")), "{m:?}");
 }
 
 #[test]
@@ -176,9 +191,12 @@ fn one_shared_file_stacks_the_later_pull_request_on_the_earlier() {
     let m = on(&p, "a <-> b");
     assert_eq!((m.mv, m.text.as_str()), (Move::Stack, "stack a on b"));
     assert_eq!(m.ruled_out[0].mv, Move::Split);
-    assert!(is_no_later(m) && m.ask.is_empty(), "{m:?}");
-    let checks = &m.conditions[1];
-    assert_eq!(checks.evidence, "unchanged by the move: lint, test");
+    assert!(is_no_later(m), "{m:?}");
+    // Nothing read shows that a stacked pull request gets every check.
+    assert_eq!(m.ask.len(), 2, "{m:?}");
+    assert!(m.ask[0].contains("checked again after the first merges?"));
+    assert!(m.ask[1].contains("once it targets that branch?"));
+    assert!(m.ask[1].contains("(required now: lint, test)"), "{m:?}");
 }
 
 #[test]
@@ -206,24 +224,35 @@ fn the_node_that_changes_the_schema_merges_first() {
 #[test]
 fn unread_required_checks_are_a_question() {
     let mut d =
-        Day::new("  - {id: a, uses: ['path:src/lib.rs']}\n  - {id: b, uses: ['path:src/lib.rs']}");
+        Day::new("  - {id: a, uses: ['signer:release']}\n  - {id: b, uses: ['signer:release']}");
     d.pr("a", 2, T0, None);
     let p = d.propose();
-    let m = on(&p, "a <-> b");
+    let m = on(&p, "signer:release");
     assert_eq!(m.conditions[1].holds, Holds::Ask);
     assert!(m.ask[0].contains("acme/app#2 were not read"), "{:?}", m.ask);
+    d.pr("a", 2, T0, Some(&["test"]));
+    let p = d.propose();
+    let checks = &on(&p, "signer:release").conditions[1];
+    assert_eq!(checks.holds, Holds::Yes);
+    assert_eq!(checks.evidence, "unchanged by the move: test");
 }
 
 #[test]
-fn a_branch_with_a_queue_needs_no_answer_and_one_without_does() {
+fn being_in_a_queue_does_not_show_what_the_queue_runs() {
     let nodes = "  - {id: a, uses: ['branch:main']}\n  - {id: b, uses: ['branch:main']}";
     let mut d = Day::new(nodes);
     let p = d.propose();
     assert_eq!(p.moves[0].mv, Move::QueueAndPin);
     assert!(p.moves[0].ask[0].contains("merge through a queue"));
-    d.pr("a", 1, T0, Some(&[])).queue = Some(QueueEntry::default());
+    d.pr("a", 1, T0, Some(&["test"])).queue = Some(QueueEntry::default());
     let p = d.propose();
-    assert!(p.moves[0].ask.is_empty(), "{:?}", p.moves[0]);
+    let ask = &p.moves[0].ask;
+    assert_eq!(ask.len(), 2, "{ask:?}");
+    assert!(
+        ask[1].starts_with("does the queue run every required check"),
+        "{ask:?}"
+    );
+    assert!(ask[1].contains("required now: test"), "{ask:?}");
 }
 
 #[test]
@@ -259,7 +288,7 @@ fn one_node_shows_every_condition() {
     let t = render_node(&d.propose(), "a");
     for s in [
         "move for a <-> b: stack b on a",
-        "yes  every required check still runs",
+        "ask  every required check still runs",
         "yes  as many independent reviews",
         "yes  no test removed",
         "yes  delivery no later: p P50",
@@ -270,26 +299,62 @@ fn one_node_shows_every_condition() {
     }
 }
 
-#[test]
-fn delivery_is_later_only_beyond_the_forecasts_sampling_error() {
-    let d = |with_h| Delivery {
-        program: "p".into(),
-        now_h: (10.0, 14.0),
-        with_h,
-        error_h: (0.4, 0.8),
-    };
-    assert!(!d((10.3, 14.0)).later());
-    assert!(!d((9.0, 14.7)).later());
-    assert!(d((10.5, 14.0)).later());
-    assert!(d((10.0, 14.9)).later());
+/// 1000 finishes, log-normal with this median and P90, hours.
+fn finishes(rng: &mut Rng, p50: f64, p90: f64) -> Vec<f64> {
+    let sigma = (p90 / p50).ln() / 1.2816;
+    (0..SAMPLES)
+        .map(|_| p50 * (sigma * rng.normal()).exp() * 3600.0)
+        .collect()
 }
 
 #[test]
-fn a_quantiles_sampling_error_narrows_with_more_draws() {
-    let draws = |n: u32| -> Vec<f64> { (0..n).map(|i| f64::from(i) / f64::from(n)).collect() };
-    // Uniform on [0, 1): the 95% interval of the median is about 1.96 /
-    // sqrt(n) wide in all, so half that each side.
-    let e = sim::quantile_error(&draws(1000), 0.5);
-    assert!((e - 0.031).abs() < 0.002, "{e}");
-    assert!(sim::quantile_error(&draws(4000), 0.5) < e / 1.9);
+fn a_small_delay_in_every_draw_is_later_however_wide_the_forecast() {
+    let mut rng = Rng::new(1);
+    let r = Resamples::new(&mut rng);
+    for (p50, p90) in [(8.0, 12.0), (8.0, 32.0), (40.0, 80.0), (40.0, 160.0)] {
+        let now = finishes(&mut rng, p50, p90);
+        let moved = |by_h: f64| Finish::new(now.iter().map(|x| x + by_h * 3600.0).collect());
+        let (now, late, early) = (moved(0.0), moved(0.02), moved(-0.02));
+        let d = r.compare("p", &now, &late);
+        assert!(d.later(), "{d:?}");
+        assert!((d.p50_change_h.0 - 0.02).abs() < 1e-6, "{d:?}");
+        assert!(!r.compare("p", &now, &now).later());
+        assert!(!r.compare("p", &now, &early).later());
+    }
+}
+
+#[test]
+fn a_delay_only_in_the_slow_draws_is_later_at_p90() {
+    let mut rng = Rng::new(2);
+    let r = Resamples::new(&mut rng);
+    let now = finishes(&mut rng, 8.0, 12.0);
+    let slow = |x: &f64| if *x > 11.0 * 3600.0 { x + 1800.0 } else { *x };
+    let with = Finish::new(now.iter().map(slow).collect());
+    let d = r.compare("p", &Finish::new(now), &with);
+    assert!(d.later() && d.p50_change_h == (0.0, 0.0), "{d:?}");
+}
+
+#[test]
+fn a_reordering_with_no_real_effect_is_not_later() {
+    // Each run ends with one of two waits of the same spread, the other way
+    // round with the move: single draws differ by hours, the forecast not.
+    let mut rng = Rng::new(3);
+    let r = Resamples::new(&mut rng);
+    let (a, b) = (finishes(&mut rng, 8.0, 12.0), finishes(&mut rng, 8.0, 12.0));
+    let d = r.compare("p", &Finish::new(a), &Finish::new(b));
+    assert!(!d.later(), "{d:?}");
+    assert!(d.p50_change_h.1 > 0.0, "{d:?}");
+}
+
+#[test]
+fn a_long_list_of_nodes_is_cut_in_the_text_and_whole_in_the_json() {
+    let nodes: Vec<String> = (0..100)
+        .map(|i| format!("  - {{id: n{i}, uses: ['record:release']}}"))
+        .collect();
+    let p = Day::new(&nodes.join("\n")).propose();
+    let m = on(&p, "record:release");
+    assert_eq!(m.nodes.len(), 100);
+    assert!(m.text.contains(", 95 more, naming"), "{}", m.text);
+    let t = render(&p, 5) + &render_node(&p, "n50");
+    assert!(t.lines().all(|l| l.matches(", n").count() <= NAMED), "{t}");
 }

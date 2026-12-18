@@ -4952,7 +4952,7 @@ For each coupled edge, worst expected wait first and the critical path ahead of 
 | Every required check still runs on what merges or deploys | the required checks of the target (drift.md), before and after |
 | No change gets fewer or less independent reviews | the repository's review rule; the move table |
 | No test is removed, skipped or weakened | the proposal changes no test |
-| Delivery is no later | the program's forecast is run with the move and without it, from the same seed; its P50 and P90 finish may not be later |
+| Delivery is no later | the program's forecast is run with the move and without it, on the same draws; neither its P50 nor its P90 finish may move later |
 | It can be undone | the move names its undo |
 
 When a condition fails, the next move is tried. When one cannot be checked by code, the proposal says which, and goes to a person as a question. When no move passes, the pass proposes to serialize under one owner, names the condition that ruled out each of the others, and prints the program's P50 and P90 finish serialized and as it stands. When serialized is later, the proposal says by how much, and a person chooses between the two. Moving a check, changing what a record covers and changing who signs always need a person, whatever the conditions say.
@@ -4969,7 +4969,11 @@ The forecast draws, 1000 times, each node's work left (a log-normal from its for
 | sign in batches, one record | each node's item waits for the next batch point; points are one median block apart |
 | critical path first | within a program, the shortest waits go to the nodes with the most work after them |
 
-Delivery counts as later only when a percentile with the move is later than as it stands by more than that percentile's sampling error: half the width of its 95% interval over the 1000 draws, from the order statistics. A smaller difference is the same delivery, since the forecast cannot tell the two apart.
+Delivery is judged on the change the move makes. The 1000 draws are resampled 400 times; each resample gives P50 and P90 with the move and without it, read from the same draws, and the change in each. Delivery counts as later when the 95% interval of the change in P50 or in P90 lies wholly above zero. What the two runs share cancels, so a delay present in every draw counts as later however small it is and however wide the forecast. A move that only reorders waits of the same spread has an interval around zero and is not later. The proposal prints both percentiles and the interval of each change.
+
+Three conditions ask a person because nothing read today answers them. A stack asks whether all the base branch's checks run on the second change once it targets that branch, since some workflows start only for a pull request opened against it. A queue asks whether it runs every required check on the merged result; that a pull request is in a queue does not show it. When nodes with different owners come under one owner, by running together or by serializing, the proposal asks who else reviews each change.
+
+A line names the first 5 nodes of a move and counts the rest; `--json` has them all, in the move's order.
 
 Moves are suggestions (43.7). The reconciler carries out none of them.
 

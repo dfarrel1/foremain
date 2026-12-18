@@ -92,30 +92,90 @@ pub struct Sim<'a> {
     /// that depends on it.
     ahead: Vec<f64>,
     stands: BTreeMap<String, Finish>,
+    resamples: Resamples,
 }
 
-/// A program's P50 and P90 finish, hours from now, and the sampling error
-/// of each.
-#[derive(Debug, Clone, Copy)]
-struct Finish {
-    at: (f64, f64),
-    error: (f64, f64),
+/// How often the draws are resampled for the interval of a change.
+const RESAMPLES: usize = 400;
+
+/// One program's finish in every draw, seconds from now.
+pub(super) struct Finish {
+    draws: Vec<f64>,
+    /// The draws' indices, the earliest finish first.
+    order: Vec<usize>,
 }
 
-/// Half the width of the 95% distribution-free interval of quantile `q`
-/// of these sorted draws: the order statistics `n q ± 1.96 sqrt(n q (1 -
-/// q))` apart.
-#[allow(
-    clippy::cast_precision_loss,
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss
-)]
-pub(super) fn quantile_error(sorted: &[f64], q: f64) -> f64 {
-    // A count of draws, and ranks clamped to 0 and the last.
-    let n = sorted.len() as f64;
-    let half = 1.96 * (n * q * (1.0 - q)).sqrt();
-    let rank = |r: f64| sorted[(r.round().max(0.0) as usize).min(sorted.len() - 1)];
-    (rank(n * q + half) - rank(n * q - half)) / 2.0
+impl Finish {
+    pub fn new(draws: Vec<f64>) -> Finish {
+        let mut order: Vec<usize> = (0..draws.len()).collect();
+        order.sort_by(|a, b| draws[*a].total_cmp(&draws[*b]));
+        Finish { draws, order }
+    }
+
+    /// P50 and P90 in hours, each draw counted this many times. The counts
+    /// sum to the number of draws.
+    fn at(&self, times: impl Fn(usize) -> usize) -> (f64, f64) {
+        let n = self.draws.len();
+        let (mut seen, mut p50) = (0, None);
+        for &i in &self.order {
+            seen += times(i);
+            if seen > n / 2 {
+                p50.get_or_insert(self.draws[i]);
+            }
+            if seen > n * 9 / 10 {
+                return (
+                    p50.unwrap_or(self.draws[i]) / 3600.0,
+                    self.draws[i] / 3600.0,
+                );
+            }
+        }
+        (0.0, 0.0)
+    }
+}
+
+/// Resamples of the draws, as how many times each one is taken. Both runs
+/// of a comparison are read from the same resample, so what they share
+/// cancels: a delay in every draw is a delay in every resample.
+pub(super) struct Resamples(Vec<Vec<usize>>);
+
+impl Resamples {
+    pub fn new(rng: &mut Rng) -> Resamples {
+        let one = |_| {
+            let mut times = vec![0; SAMPLES];
+            for _ in 0..SAMPLES {
+                // Below SAMPLES, so it fits.
+                #[allow(clippy::cast_possible_truncation)]
+                let i = (rng.next_u64() % SAMPLES as u64) as usize;
+                times[i] += 1;
+            }
+            times
+        };
+        Resamples((0..RESAMPLES).map(one).collect())
+    }
+
+    /// The finish with a move against the finish as it stands.
+    pub fn compare(&self, program: &str, now: &Finish, with: &Finish) -> Delivery {
+        let (mut p50, mut p90): (Vec<f64>, Vec<f64>) = self
+            .0
+            .iter()
+            .map(|times| {
+                let (a, b) = (now.at(|i| times[i]), with.at(|i| times[i]));
+                (b.0 - a.0, b.1 - a.1)
+            })
+            .unzip();
+        let middle = |v: &mut Vec<f64>| {
+            v.sort_by(f64::total_cmp);
+            let cut = v.len() / 40;
+            (v[cut], v[v.len() - 1 - cut])
+        };
+        Delivery {
+            program: program.to_owned(),
+            now_h: now.at(|_| 1),
+            with_h: with.at(|_| 1),
+            p50_change_h: middle(&mut p50),
+            p90_change_h: middle(&mut p90),
+        }
+    }
 }
 
 impl<'a> Sim<'a> {
@@ -152,6 +212,7 @@ impl<'a> Sim<'a> {
             input,
             ahead: ahead(input, &ids, &deps),
             waits: waits(input, &idx, &mut rng),
+            resamples: Resamples::new(&mut rng),
             ids,
             idx,
             deps,
@@ -226,12 +287,7 @@ impl<'a> Sim<'a> {
             .into_iter()
             .filter_map(|p| {
                 let now = self.stands.get(p)?;
-                Some(Delivery {
-                    program: p.clone(),
-                    now_h: now.at,
-                    with_h: with.get(p)?.at,
-                    error_h: now.error,
-                })
+                Some(self.resamples.compare(p, now, with.get(p)?))
             })
             .collect()
     }
@@ -242,7 +298,7 @@ impl<'a> Sim<'a> {
             .collect()
     }
 
-    /// Each program's P50 and P90 finish, hours from now.
+    /// Each program's finish in every draw.
     fn run(&self, v: &Variant) -> BTreeMap<String, Finish> {
         let together = self.at(&v.together);
         let start_after = pairs(&self.at(&v.one_by_one));
@@ -292,16 +348,7 @@ impl<'a> Sim<'a> {
         }
         ends.into_iter()
             .zip(finishes)
-            .map(|((name, _), mut f)| {
-                f.sort_by(f64::total_cmp);
-                let at = |i: usize| f[i] / 3600.0;
-                let error = |q| quantile_error(&f, q) / 3600.0;
-                let finish = Finish {
-                    at: (at(SAMPLES / 2), at(SAMPLES * 9 / 10)),
-                    error: (error(0.5), error(0.9)),
-                };
-                (name, finish)
-            })
+            .map(|((name, _), f)| (name, Finish::new(f)))
             .collect()
     }
 

@@ -21,6 +21,10 @@ use sim::{Sim, Variant};
 pub const PROPOSALS: usize = 20;
 /// An edge whose expected wait rounds to zero hours gets no proposal.
 const WORTH_HOURS: f64 = 0.05;
+/// Less than this is rounding in the sums, hours.
+const ROUNDING_H: f64 = 1e-6;
+/// Names written out in a line; the rest are counted.
+const NAMED: usize = 5;
 
 /// A move of the table in 51.7, in the order they are tried.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -128,16 +132,17 @@ pub struct Delivery {
     pub now_h: (f64, f64),
     /// P50 and P90 with the move.
     pub with_h: (f64, f64),
-    /// The sampling error of P50 and P90 as it stands: half the width of
-    /// each one's 95% interval over the draws.
-    pub error_h: (f64, f64),
+    /// How much the move changes P50, hours: the 95% interval from the
+    /// draws, which both runs share.
+    pub p50_change_h: (f64, f64),
+    /// The same for P90.
+    pub p90_change_h: (f64, f64),
 }
 
 impl Delivery {
-    /// Later by more than the forecast can tell apart.
+    /// Later at P50 or P90, by more than chance in the draws explains.
     fn later(&self) -> bool {
-        self.with_h.0 > self.now_h.0 + self.error_h.0
-            || self.with_h.1 > self.now_h.1 + self.error_h.1
+        self.p50_change_h.0 > ROUNDING_H || self.p90_change_h.0 > ROUNDING_H
     }
 }
 
@@ -156,7 +161,7 @@ pub struct RuledOut {
 pub struct Proposal {
     /// The substrate, or the two nodes.
     pub on: String,
-    /// The nodes it concerns.
+    /// The nodes it concerns, in the order the move gives them.
     pub nodes: Vec<String>,
     /// One of them is on its program's critical path.
     pub critical: bool,
@@ -346,11 +351,11 @@ impl Table<'_> {
             }
             return Proposal {
                 on: k.on.clone(),
-                nodes: k.nodes.iter().map(ToString::to_string).collect(),
                 critical: k.critical,
                 wait_h: k.wait_h,
                 mv,
                 text: text(mv, k, &order),
+                nodes: order,
                 undo: mv.undo(),
                 ask: asks(mv, &conditions),
                 conditions,
@@ -468,9 +473,9 @@ impl Table<'_> {
             _ => "the move changes no test",
         };
         vec![
-            self.harmless(mv, k),
+            Self::harmless(mv, k),
             self.checks(mv, k),
-            yes("as many independent reviews", reviews(mv)),
+            self.reviews(mv, k),
             yes("no test removed, skipped or weakened", tests),
             delivery(d),
             yes("it can be undone", mv.undo()),
@@ -478,30 +483,23 @@ impl Table<'_> {
     }
 
     /// The last column of the moves table.
-    fn harmless(&self, mv: Move, k: &Knot<'_>) -> Condition {
-        let queued = k.nodes.iter().any(|id| {
-            let pr = self.at.get(id).and_then(|n| n.pr.as_ref());
-            pr.is_some_and(|p| p.queue.is_some())
-        });
+    fn harmless(mv: Move, k: &Knot<'_>) -> Condition {
         let (holds, evidence) = match mv {
             Move::OneOwner => (
                 Holds::Ask,
                 "does the combined run include every node's checks, and can each change be reverted alone?".into(),
             ),
-            Move::QueueAndPin if queued => {
-                (Holds::Yes, format!("{} has a merge queue", k.on))
-            }
             Move::QueueAndPin => (
                 Holds::Ask,
-                format!("does {} merge through a queue that runs every required check on the merged result?", k.on),
+                format!("does every change to {} merge through a queue that tests the merged result?", k.on),
             ),
             Move::Split => (
                 Holds::Ask,
                 "does each part build and pass every check alone?".into(),
             ),
             Move::Stack => (
-                Holds::Yes,
-                "the second is reviewed on its own difference and checked again after the first merges".into(),
+                Holds::Ask,
+                "will the second be reviewed on its own difference, and checked again after the first merges?".into(),
             ),
             Move::SchemaFirst => (
                 Holds::Ask,
@@ -535,8 +533,42 @@ impl Table<'_> {
         }
     }
 
-    /// Required checks of the nodes' targets. No move but moving a check
-    /// changes them, so what must be known is which they are.
+    /// Whether each change is still judged by someone who did not make it.
+    fn reviews(&self, mv: Move, k: &Knot<'_>) -> Condition {
+        let owners: BTreeSet<&str> = k
+            .nodes
+            .iter()
+            .map(|id| self.at.get(id).map_or("", |n| n.owner.as_str()))
+            .collect();
+        let one_already = owners.len() == 1 && !owners.contains("");
+        let (holds, evidence) = match mv {
+            Move::OneOwner | Move::Serialize if !one_already => (
+                Holds::Ask,
+                "one owner then makes every change: who else reviews each of them?",
+            ),
+            Move::OneOwner | Move::Serialize => {
+                (Holds::Yes, "they have one owner already; no review changes")
+            }
+            Move::Split => (Holds::Yes, "each part is reviewed under the same rule"),
+            Move::CriticalFirst => (
+                Holds::Yes,
+                "the same reviewers review every change, in another order",
+            ),
+            _ => (
+                Holds::Yes,
+                "each change keeps its own pull request and verdict",
+            ),
+        };
+        Condition {
+            what: "as many independent reviews",
+            holds,
+            evidence: evidence.into(),
+        }
+    }
+
+    /// Required checks of the nodes' targets. Most moves do not touch
+    /// them, so what must be known is which they are. A queue and a stack
+    /// change what starts them, and that is not read.
     fn checks(&self, mv: Move, k: &Knot<'_>) -> Condition {
         let what = "every required check still runs";
         let prs = k
@@ -558,12 +590,33 @@ impl Table<'_> {
                 names.iter().copied().collect::<Vec<_>>().join(", ")
             }
         };
-        let (holds, evidence) = if !unread.is_empty() {
+        let now = || match (any, unread.is_empty()) {
+            (false, _) => "no pull request yet".to_owned(),
+            (true, true) => format!("required now: {}", list()),
+            (true, false) => format!("not read for {}", named(&unread, ", ")),
+        };
+        let (holds, evidence) = if mv == Move::QueueAndPin {
+            (
+                Holds::Ask,
+                format!(
+                    "does the queue run every required check on the merged result? ({})",
+                    now()
+                ),
+            )
+        } else if mv == Move::Stack {
+            (
+                Holds::Ask,
+                format!(
+                    "do all the base branch's checks run on the second once it targets that branch? Some start only for a pull request opened against it ({})",
+                    now()
+                ),
+            )
+        } else if !unread.is_empty() {
             (
                 Holds::Ask,
                 format!(
                     "the required checks of {} were not read; do they all still run on what merges?",
-                    unread.join(", ")
+                    named(&unread, ", ")
                 ),
             )
         } else if mv == Move::MoveTheCheck {
@@ -587,14 +640,6 @@ impl Table<'_> {
     }
 }
 
-fn reviews(mv: Move) -> &'static str {
-    match mv {
-        Move::Split => "each part is reviewed under the same rule",
-        Move::CriticalFirst => "the same reviewers review every change, in another order",
-        _ => "each change keeps its own pull request and verdict",
-    }
-}
-
 fn delivery(d: &[Delivery]) -> Condition {
     let later: Vec<&Delivery> = d.iter().filter(|x| x.later()).collect();
     let show = |v: &[&Delivery]| v.iter().map(|x| hours(x)).collect::<Vec<_>>().join("; ");
@@ -615,8 +660,16 @@ fn delivery(d: &[Delivery]) -> Condition {
 
 fn hours(d: &Delivery) -> String {
     format!(
-        "{} P50 {:.1} h -> {:.1} h, P90 {:.1} h -> {:.1} h",
-        d.program, d.now_h.0, d.with_h.0, d.now_h.1, d.with_h.1
+        "{} P50 {:.1} h -> {:.1} h (change {:+.2} to {:+.2}), P90 {:.1} h -> {:.1} h (change {:+.2} to {:+.2})",
+        d.program,
+        d.now_h.0,
+        d.with_h.0,
+        d.p50_change_h.0,
+        d.p50_change_h.1,
+        d.now_h.1,
+        d.with_h.1,
+        d.p90_change_h.0,
+        d.p90_change_h.1
     )
 }
 
@@ -647,12 +700,26 @@ fn asks(mv: Move, conditions: &[Condition]) -> Vec<String> {
     out
 }
 
-/// The move with its nodes named, in the order it gives them.
+/// The first few of these, and how many more.
+fn named(all: &[impl AsRef<str>], sep: &str) -> String {
+    let mut out: Vec<String> = all
+        .iter()
+        .take(NAMED)
+        .map(|s| s.as_ref().to_owned())
+        .collect();
+    if all.len() > NAMED {
+        out.push(format!("{} more", all.len() - NAMED));
+    }
+    out.join(sep)
+}
+
+/// The move with its first nodes named, in the order it gives them;
+/// `nodes` has them all.
 fn text(mv: Move, k: &Knot<'_>, order: &[String]) -> String {
-    let all = order.join(", ");
+    let all = named(order, ", ");
     let (first, rest) = (
         order.first().map_or("", String::as_str),
-        order.get(1..).unwrap_or_default().join(", "),
+        named(order.get(1..).unwrap_or_default(), ", "),
     );
     let on = &k.on;
     match mv {
@@ -672,7 +739,7 @@ fn text(mv: Move, k: &Knot<'_>, order: &[String]) -> String {
         Move::CriticalFirst => {
             format!("review in the order {all}; authors take their next node while they wait")
         }
-        Move::Serialize => format!("one owner does {} in turn", order.join(", then ")),
+        Move::Serialize => format!("one owner does {} in turn", named(order, ", then ")),
     }
 }
 
