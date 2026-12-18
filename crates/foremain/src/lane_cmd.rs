@@ -493,6 +493,23 @@ fn place_lines(a: &foremain_core::placement::Answer) -> Vec<String> {
 }
 
 fn release(store: &Store, lane: &str, io: &mut Io<'_>) -> Result<(), String> {
+    release_here(store, lane)?;
+    say!(io.out, "lane {lane}: released by {}", store.machine);
+    Ok(())
+}
+
+/// What a release gave up: enough to take the lane back.
+#[derive(Debug)]
+pub(crate) struct Released {
+    pub lease: Lease,
+    held: Option<crate::fleet_return::Held>,
+}
+
+/// Give up `lane`'s lease, which this machine must hold, and sync. When
+/// the sync fails the lease stays on the remote, so it is put back here
+/// too: otherwise this machine would no longer hold a lane whose session
+/// it keeps, and the lane would be started again beside it.
+pub(crate) fn release_here(store: &Store, lane: &str) -> Result<Released, String> {
     // A return check between the steps below would read the lane as held
     // and find no lease, and stand down from it: the check waits.
     let _lock = store.return_lock()?;
@@ -509,12 +526,43 @@ fn release(store: &Store, lane: &str, io: &mut Io<'_>) -> Result<(), String> {
     // Off the record of lanes held here first, then the lease: a lane
     // whose lease is gone is never still on the record.
     let mut held = store.held();
-    if held.remove(lane).is_some() {
+    let was = held.remove(lane);
+    if was.is_some() {
         store.set_held(&held)?;
     }
     store.remove_lease(lane)?;
+    let released = Released { lease, held: was };
+    if let Err(e) = store.sync() {
+        put_back(store, &released)?;
+        return Err(unreachable_store(&e));
+    }
+    Ok(released)
+}
+
+/// Write a released lease and its record back into the clone.
+fn put_back(store: &Store, r: &Released) -> Result<(), String> {
+    store.write_lease(&r.lease)?;
+    if let Some(h) = &r.held {
+        let mut held = store.held();
+        held.insert(r.lease.lane.clone(), h.clone());
+        store.set_held(&held)?;
+    }
+    Ok(())
+}
+
+/// Take back a lease this machine released a moment ago, unless another
+/// machine has taken the lane since.
+pub(crate) fn take_back(store: &Store, r: &Released) -> Result<(), String> {
+    let lane = &r.lease.lane;
+    let _lock = store.return_lock()?;
     store.sync().map_err(|e| unreachable_store(&e))?;
-    say!(io.out, "lane {lane}: released by {}", store.machine);
+    match store.read_lease(lane)? {
+        Some(l) if l.owner == store.machine => return Ok(()),
+        Some(l) => return Err(format!("{} took lane {lane} meanwhile", l.owner)),
+        None => {}
+    }
+    put_back(store, r)?;
+    store.sync().map_err(|e| unreachable_store(&e))?;
     Ok(())
 }
 

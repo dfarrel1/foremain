@@ -13,8 +13,10 @@ use std::path::{Path, PathBuf};
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use foremain_core::fleet::{self, FleetConfig, Liveness, MachineFile};
 use foremain_core::session_view::ago;
+use foremain_workgraph::WorkGraph;
 use foremain_workgraph::goldilocks::{self, Kind, Ready, Report};
 use foremain_workgraph::hunger::{self, Allowed, Entry, Level, Limits, Overrides};
+use foremain_workgraph::reconcile::Status;
 
 use crate::fleet_cmd::Store;
 use crate::repo::{Ctx, Io};
@@ -82,6 +84,16 @@ pub fn command() -> Command {
                 ),
         )
         .subcommand(
+            Command::new("act")
+                .about("Carry out goldilocks' start and stop cards, or only propose them (design 46.7)")
+                .arg(
+                    Arg::new("switch")
+                        .value_name("on|off")
+                        .required(true)
+                        .value_parser(["on", "off"]),
+                ),
+        )
+        .subcommand(
             Command::new("history")
                 .about("Every change to the setting, oldest first")
                 .arg(crate::output::json_flag()),
@@ -92,6 +104,7 @@ pub fn command() -> Command {
 pub fn run(m: &ArgMatches, ctx: &Ctx, io: &mut Io<'_>) -> u8 {
     let (verb, r) = match m.subcommand() {
         Some(("set", sm)) => ("hunger set", set(sm, ctx, io)),
+        Some(("act", sm)) => ("hunger act", act(sm, ctx, io)),
         Some(("history", sm)) => ("hunger history", history(sm, ctx, io)),
         _ => ("hunger", show(m, ctx, io)),
     };
@@ -177,10 +190,12 @@ fn show(m: &ArgMatches, ctx: &Ctx, io: &mut Io<'_>) -> Result<(), String> {
     let all = entries(&p.registers())?;
     let current = all.last();
     let now = p.sctx.now;
-    let machines = live_machines(&p.sctx, &p.fleet, p.store.as_ref())?;
+    let mut machines = live_machines(&p.sctx, &p.fleet, p.store.as_ref())?;
+    hold_nodes(p.store.as_ref(), &mut machines);
     let up = u32::try_from(machines.len()).unwrap_or(u32::MAX);
     let allowed = hunger::allowed(current, &p.limits, up, now);
-    let (ready, unread) = ready_work(&p.sctx);
+    let (passes, unread) = last_passes(&p.sctx);
+    let ready = passes.map(|ps| ready_work(&ps, p.store.as_ref()));
     let heartbeat = p.fleet.durations()?.heartbeat;
     let register =
         crate::place::register(&crate::place::register_dir(p.store.as_ref(), &p.sctx.state))?;
@@ -216,7 +231,8 @@ fn show(m: &ArgMatches, ctx: &Ctx, io: &mut Io<'_>) -> Result<(), String> {
         return Ok(());
     }
     let limit = if m.get_flag("all") { usize::MAX } else { SHOWN };
-    for l in show_lines(current, &allowed, &report, &unread, up, limit, now) {
+    let acted = hunger::act_set(&all);
+    for l in show_lines(current, acted, &allowed, &report, &unread, up, limit, now) {
         say!(io.out, "{l}");
     }
     if !pending.is_empty() {
@@ -229,8 +245,10 @@ fn show(m: &ArgMatches, ctx: &Ctx, io: &mut Io<'_>) -> Result<(), String> {
 }
 
 /// The text of `foremain hunger`.
+#[allow(clippy::too_many_arguments)]
 fn show_lines(
     current: Option<&Entry>,
+    acted: Option<&Entry>,
     a: &Allowed,
     r: &Report,
     unread: &[String],
@@ -265,6 +283,16 @@ fn show_lines(
             )
         }
         None => "not set: off until `foremain hunger set <level>`".to_owned(),
+    });
+    out.push(match acted {
+        Some(e) if e.act => format!(
+            "acting: on, set on {} {} ago: starts and stops lanes (design 46.7)",
+            e.machine,
+            ago(now, e.at)
+        ),
+        _ => {
+            "shadow mode: proposes and acts on nothing (`foremain hunger act on` to act)".to_owned()
+        }
     });
     let spend = a
         .spend_cap_usd
@@ -421,11 +449,27 @@ pub(crate) fn with_own(
     out
 }
 
-/// The ready work of every `dag.graphs` program's last pass, most urgent
-/// first within each; `None` when no program is configured. A program
-/// whose status cannot be read, or is over an hour old, is named in the
-/// second list and adds nothing.
-fn ready_work(sctx: &SCtx) -> (Option<Vec<Ready>>, Vec<String>) {
+/// The ready work of `passes`, most urgent first within each program.
+/// Work whose lane has a lease on any machine is taken and left out, so
+/// it is started once (design 46.7).
+fn ready_work(passes: &[(WorkGraph, Status)], store: Option<&Store>) -> Vec<Ready> {
+    let mut ready: Vec<Ready> = passes
+        .iter()
+        .flat_map(|(g, s)| goldilocks::ready_of(s, Some(g)))
+        .collect();
+    if let Some(st) = store {
+        let leased: std::collections::BTreeSet<String> =
+            st.leases().into_iter().map(|l| l.lane).collect();
+        ready.retain(|r| !leased.contains(&r.lane));
+    }
+    ready
+}
+
+/// Every `dag.graphs` program's graph and last pass; `None` when no
+/// program is configured. A program whose graph or status cannot be read,
+/// or whose last pass is over an hour old, is named in the second list and
+/// left out.
+pub(crate) fn last_passes(sctx: &SCtx) -> (Option<Vec<(WorkGraph, Status)>>, Vec<String>) {
     let graphs = match crate::dag::load_config(sctx) {
         Ok(c) => c.graphs,
         Err(e) => return (None, vec![e]),
@@ -433,27 +477,23 @@ fn ready_work(sctx: &SCtx) -> (Option<Vec<Ready>>, Vec<String>) {
     if graphs.is_empty() {
         return (None, Vec::new());
     }
-    let mut ready = Vec::new();
+    let mut passes = Vec::new();
     let mut unread = Vec::new();
     for g in &graphs {
-        let program = match crate::dag::load_graph(Path::new(g)) {
-            Ok(l) => l.graph.program,
+        let graph = match crate::dag::load_graph(Path::new(g)) {
+            Ok(l) => l.graph,
             Err(e) => {
                 unread.push(format!("{g}: {}", e.join("; ")));
                 continue;
             }
         };
+        let program = graph.program.clone();
         let path = crate::dag::state_dir(&sctx.state, &program).join("status.json");
         let status = std::fs::read_to_string(&path)
             .map_err(|e| e.to_string())
-            .and_then(|t| {
-                serde_json::from_str::<foremain_workgraph::reconcile::Status>(&t)
-                    .map_err(|e| e.to_string())
-            });
+            .and_then(|t| serde_json::from_str::<Status>(&t).map_err(|e| e.to_string()));
         match status {
-            Ok(s) if sctx.now - s.at <= STATUS_FRESH_SECS => {
-                ready.extend(goldilocks::ready_of(&s));
-            }
+            Ok(s) if sctx.now - s.at <= STATUS_FRESH_SECS => passes.push((graph, s)),
             Ok(s) => unread.push(format!(
                 "{program}: its last pass is {} old",
                 ago(sctx.now, s.at)
@@ -461,7 +501,17 @@ fn ready_work(sctx: &SCtx) -> (Option<Vec<Ready>>, Vec<String>) {
             Err(e) => unread.push(format!("{program}: {}: {e}", path.display())),
         }
     }
-    (Some(ready), unread)
+    (Some(passes), unread)
+}
+
+/// Each machine's sessions with the open work nodes of their lanes as
+/// work they hold, so an idle one is handed off, not closed.
+fn hold_nodes(store: Option<&Store>, machines: &mut [MachineFile]) {
+    if let Some(s) = store {
+        for m in machines {
+            crate::hunger_act::hold_open_nodes(s, &m.machine.clone(), &mut m.top.sessions);
+        }
+    }
 }
 
 fn set(m: &ArgMatches, ctx: &Ctx, io: &mut Io<'_>) -> Result<(), String> {
@@ -483,30 +533,9 @@ fn set(m: &ArgMatches, ctx: &Ctx, io: &mut Io<'_>) -> Result<(), String> {
         );
     }
     hunger::check_overrides(&over)?;
-    // The newest setting may be on another machine: read it first.
-    if let Some(s) = &p.store
-        && let Err(e) = s.sync()
-    {
-        say!(
-            io.err,
-            "foremain hunger set: the fleet store did not sync ({e}); set here, and shared at the keeper's next sync"
-        );
-    }
-    let dir = p.registers();
-    let all = entries(&dir)?;
-    let e = hunger::next(all.last(), level, &over, &p.sctx.machine, p.sctx.now);
-    let line = serde_json::to_string(&e).map_err(|e| e.to_string())?;
-    let file = dir.join(format!("{}.jsonl", p.sctx.machine));
-    foremain_sys::fsx::append_line(&file, &line, LOG_CAP)
-        .map_err(|e| format!("{}: {e}", file.display()))?;
-    if let Some(s) = &p.store
-        && let Err(e) = s.sync()
-    {
-        say!(
-            io.err,
-            "foremain hunger set: written here; the fleet store did not sync ({e}), the keeper's next sync shares it"
-        );
-    }
+    let e = write_setting(&p, "set", io, |cur, machine, now| {
+        hunger::next(cur, level, &over, machine, now)
+    })?;
     let up =
         u32::try_from(live_machines(&p.sctx, &p.fleet, p.store.as_ref()).map_or(1, |v| v.len()))
             .unwrap_or(u32::MAX);
@@ -525,6 +554,68 @@ fn set(m: &ArgMatches, ctx: &Ctx, io: &mut Io<'_>) -> Result<(), String> {
     Ok(())
 }
 
+/// Sync, read the setting in force, append the line `make` builds from it
+/// to this machine's register, and sync again. The newest setting may be on
+/// another machine, so it is read after the first sync; an unreachable
+/// store is said and the line is shared at the keeper's next sync.
+fn write_setting(
+    p: &Place,
+    verb: &str,
+    io: &mut Io<'_>,
+    make: impl FnOnce(Option<&Entry>, &str, i64) -> Entry,
+) -> Result<Entry, String> {
+    if let Some(s) = &p.store
+        && let Err(e) = s.sync()
+    {
+        say!(
+            io.err,
+            "foremain hunger {verb}: the fleet store did not sync ({e}); set here, and shared at the keeper's next sync"
+        );
+    }
+    let dir = p.registers();
+    let all = entries(&dir)?;
+    let e = make(all.last(), &p.sctx.machine, p.sctx.now);
+    let line = serde_json::to_string(&e).map_err(|e| e.to_string())?;
+    let file = dir.join(format!("{}.jsonl", p.sctx.machine));
+    foremain_sys::fsx::append_line(&file, &line, LOG_CAP)
+        .map_err(|e| format!("{}: {e}", file.display()))?;
+    if let Some(s) = &p.store
+        && let Err(e) = s.sync()
+    {
+        say!(
+            io.err,
+            "foremain hunger {verb}: written here; the fleet store did not sync ({e}), the keeper's next sync shares it"
+        );
+    }
+    Ok(e)
+}
+
+/// `hunger act on|off` (design 46.7): keeps the level and values.
+fn act(m: &ArgMatches, ctx: &Ctx, io: &mut Io<'_>) -> Result<(), String> {
+    let p = Place::of(ctx)?;
+    let on = m.get_one::<String>("switch").is_some_and(|s| s == "on");
+    let e = write_setting(&p, "act", io, |cur, machine, now| {
+        hunger::with_act(cur, on, machine, now)
+    })?;
+    say!(
+        io.out,
+        "{} at hunger {}",
+        if on {
+            "acting: the keeper starts lanes for ready work and closes idle lanes that hold nothing"
+        } else {
+            "shadow mode: goldilocks proposes and acts on nothing"
+        },
+        e.level.name()
+    );
+    if on && p.store.is_none() {
+        say!(
+            io.out,
+            "no fleet.repo is set: no lane is started or closed until one is (design 46.7)"
+        );
+    }
+    Ok(())
+}
+
 fn history(m: &ArgMatches, ctx: &Ctx, io: &mut Io<'_>) -> Result<(), String> {
     let p = Place::of(ctx)?;
     let all = entries(&p.registers())?;
@@ -535,8 +626,13 @@ fn history(m: &ArgMatches, ctx: &Ctx, io: &mut Io<'_>) -> Result<(), String> {
     if all.is_empty() {
         say!(io.out, "hunger has never been set: it is off");
     }
+    let mut acting = false;
     for e in &all {
-        let own = e.overrides.words();
+        let mut own = e.overrides.words();
+        if e.act != acting {
+            own.push(format!("act {}", if e.act { "on" } else { "off" }));
+            acting = e.act;
+        }
         say!(
             io.out,
             "{}  {:<16} {:<6}{}",
@@ -556,9 +652,12 @@ fn history(m: &ArgMatches, ctx: &Ctx, io: &mut Io<'_>) -> Result<(), String> {
 /// The keeper's goldilocks pass (design 46.4), with the fleet store's
 /// sync: on the proposer among the live machines, or on the one machine
 /// when there is no store. Appends the report to
-/// `${state}/hunger/goldilocks.jsonl` when its proposals changed. Shadow
-/// mode: nothing starts, stops or posts. Returns a line for the keeper's
-/// log when something failed.
+/// `${state}/hunger/goldilocks.jsonl` when its proposals changed. In shadow
+/// mode nothing starts, stops or posts. When acting (46.7), every machine
+/// closes its own idle lanes that hold nothing, and the proposer places a
+/// lane for each granted start card on every pass; each action is a line
+/// of `${state}/hunger/acted.jsonl`. Returns a line for the keeper's log
+/// when something failed.
 pub fn keeper_pass(sctx: &SCtx) -> Option<String> {
     let r = (|| -> Result<(), String> {
         let user = sctx.user_config().or_default();
@@ -567,6 +666,19 @@ pub fn keeper_pass(sctx: &SCtx) -> Option<String> {
             .unwrap_or_default();
         let limits = limits_of(&user)?;
         let store = Store::from_config(&fleet, sctx.env.vars(), &sctx.machine)?;
+        let all = entries(&registers(store.as_ref(), &sctx.state))?;
+        let acting = all.last().is_some_and(|e| e.act);
+        // Only the machine a session runs on can close it.
+        if acting && let Some(s) = &store {
+            let rows = || {
+                let cache = crate::sessions::accounts::read(sctx);
+                let mut rows = crate::sessions::top::local_rows(sctx, cache.as_ref());
+                crate::hunger_act::hold_open_nodes(s, &sctx.machine, &mut rows);
+                rows
+            };
+            let stopped = crate::hunger_act::stops(sctx, s, &rows(), limits.idle_secs()?, &rows);
+            crate::hunger_act::record(&sctx.state, &stopped)?;
+        }
         let others = live_others(sctx, &fleet, store.as_ref())?;
         // Decided by name first: a machine that will not propose takes no
         // heartbeat of its own here.
@@ -578,11 +690,18 @@ pub fn keeper_pass(sctx: &SCtx) -> Option<String> {
         if fleet::proposer(&names).as_deref() != Some(sctx.machine.as_str()) {
             return Ok(());
         }
-        let machines = with_own(sctx, &fleet, store.as_ref(), others);
-        let all = entries(&registers(store.as_ref(), &sctx.state))?;
+        let (passes, _) = last_passes(sctx);
+        // Marked whether or not this machine acts: the marks also decide
+        // which idle sessions the cards hand off rather than stop.
+        if let (Some(s), Some(ps)) = (&store, &passes) {
+            let statuses: Vec<Status> = ps.iter().map(|(_, st)| st.clone()).collect();
+            crate::hunger_act::mark_nodes(s, &statuses)?;
+        }
+        let mut machines = with_own(sctx, &fleet, store.as_ref(), others);
+        hold_nodes(store.as_ref(), &mut machines);
         let up = u32::try_from(machines.len()).unwrap_or(u32::MAX);
         let allowed = hunger::allowed(all.last(), &limits, up, sctx.now);
-        let (ready, _) = ready_work(sctx);
+        let ready = passes.map(|ps| ready_work(&ps, store.as_ref()));
         let register =
             crate::place::register(&crate::place::register_dir(store.as_ref(), &sctx.state))?;
         let report = goldilocks::pass(
@@ -595,6 +714,18 @@ pub fn keeper_pass(sctx: &SCtx) -> Option<String> {
             fleet.durations()?.heartbeat,
             sctx.now,
         );
+        // Acting places on every pass, not only when the cards changed: a
+        // placed lane's lease takes its work off the next pass's list.
+        if acting && let Some(s) = &store {
+            let started = crate::hunger_act::starts(
+                sctx,
+                s,
+                &report,
+                ready.as_deref().unwrap_or_default(),
+                fleet.durations()?.lease_ttl,
+            );
+            crate::hunger_act::record(&sctx.state, &started)?;
+        }
         let log = sctx.state.join("hunger").join("goldilocks.jsonl");
         if last_report(&log).is_some_and(|l| l.same_cards(&report)) {
             return Ok(());
@@ -608,9 +739,10 @@ pub fn keeper_pass(sctx: &SCtx) -> Option<String> {
             .filter(|c| c.kind == Kind::Start)
             .count();
         eprintln!(
-            "keeper: hunger {}: {} proposal(s), {starts} start(s), shadow mode",
+            "keeper: hunger {}: {} proposal(s), {starts} start(s), {}",
             report.level.name(),
-            report.cards.len()
+            report.cards.len(),
+            if acting { "acting" } else { "shadow mode" }
         );
         Ok(())
     })();
@@ -671,7 +803,7 @@ mod tests {
         );
         let a = hunger::allowed(None, &Limits::default(), 1, 0);
         let r = goldilocks::pass(&[], None, &[], &a, &Limits::default(), 20, 300, 0);
-        let text = show_lines(None, &a, &r, &[], 1, SHOWN, 0).join("\n");
+        let text = show_lines(None, None, &a, &r, &[], 1, SHOWN, 0).join("\n");
         assert!(
             text.starts_with("hunger  [off]  low  medium  high  max"),
             "{text}"

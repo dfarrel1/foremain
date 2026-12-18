@@ -32,6 +32,7 @@ pub mod forge_cmd;
 pub mod fun_cmd;
 pub mod git_hook;
 pub mod hook;
+pub mod hunger_act;
 pub mod hunger_cmd;
 pub mod inchworm_cmd;
 pub mod instructions;

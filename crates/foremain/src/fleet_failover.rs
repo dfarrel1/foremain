@@ -460,8 +460,7 @@ pub fn start_lane(
         ));
     };
     let repo = lease.repo.trim();
-    let cloneable = repo.contains("://") || repo.contains(':') || repo.starts_with('/');
-    if !cloneable {
+    if !fleet::cloneable(repo) {
         return Err(format!(
             "lane {} names no repository foremAIn can clone ({repo:?})\nwhy: a moved lane is started from its repository's remote (design 45.5)\nfix: foremain lane take {} --repo <remote URL or path>",
             lease.lane, lease.lane
