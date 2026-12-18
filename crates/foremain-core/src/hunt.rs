@@ -289,6 +289,8 @@ pub struct SessionFacts {
     /// Its open work besides the row's `holds`: a lease that names it, a
     /// `dag.graphs` node that names it as owner, uncommitted changes.
     pub work: Vec<String>,
+    /// When each of its ended waits was first seen ended, by `on`.
+    pub wait_ended: BTreeMap<String, i64>,
     /// Who its work goes to: the ledger's `owner`, else the lane's lead.
     pub owner: Option<String>,
     /// The cause's source, before [`source_of`].
@@ -309,8 +311,8 @@ pub enum Idle {
 /// The one rule for idle sessions (49.2), shared with goldilocks' idle
 /// step. A foremAIn-started session idle at its prompt for `idle_after`
 /// is, by the first outcome that matches: left alone while a wait is
-/// live; `waited-past-arrival` when a wait ended and it stayed idle
-/// `wake_after`; `idle-with-work` when it holds open work; else
+/// live or ended less than `wake_after` ago; `waited-past-arrival` when a
+/// wait ended `wake_after` ago or more; `idle-with-work` when it holds open work; else
 /// `idle-unowned`.
 pub fn idle(r: &Row, f: &SessionFacts, t: &Times, now: i64) -> Idle {
     if r.state != View::Idle {
@@ -346,12 +348,17 @@ pub fn idle(r: &Row, f: &SessionFacts, t: &Times, now: i64) -> Idle {
             reset,
         })
     };
-    if let Some(w) = r.waits.iter().find(|w| w.dead.is_some())
-        && now - last >= t.wake_after
-    {
+    if let Some(w) = r.waits.iter().find(|w| w.dead.is_some()) {
+        // wake_after counts from when the wait ended (49.2); an end not
+        // seen before is taken as now.
+        let ended = f.wait_ended.get(&w.on).copied().unwrap_or(now);
+        if now - ended < t.wake_after {
+            return Idle::Waiting(format!("{}, ended {} ago", w.on, ago(now, ended)));
+        }
         evidence.push(format!(
-            "its wait on {} ended: {}",
+            "its wait on {} ended {} ago: {}",
             w.on,
+            ago(now, ended),
             w.dead.as_deref().unwrap_or("")
         ));
         return base(
@@ -390,6 +397,56 @@ pub fn idle(r: &Row, f: &SessionFacts, t: &Times, now: i64) -> Idle {
         "end the session (/exit), after reading its open work again just before".into(),
         None,
     )
+}
+
+// ------------------------------------------------------------ watch
+
+/// What the hunt watches across passes (`hunt/watch.json`): when each lane
+/// was first seen without a session, and when each ended wait was first
+/// seen ended. The keeper folds a look into it every minute and each
+/// `foremain hunt` pass does too, so a lane that came back between two
+/// runs of `hunt` starts its count again.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Watch {
+    /// Always 1.
+    #[serde(default = "one")]
+    pub schema_version: u32,
+    /// The last look (Unix seconds).
+    #[serde(default)]
+    pub at: i64,
+    /// Lane: first seen without a live session.
+    #[serde(default)]
+    pub lease_missing: BTreeMap<String, i64>,
+    /// [`wait_key`]: first seen ended.
+    #[serde(default)]
+    pub wait_ended: BTreeMap<String, i64>,
+}
+
+/// The key of a session's wait in [`Watch::wait_ended`].
+pub fn wait_key(session: &str, on: &str) -> String {
+    format!("{session}\t{on}")
+}
+
+impl Watch {
+    /// Fold one look at `now`: `missing` the lanes held here with no live
+    /// session, `ended` the [`wait_key`]s of waits that have ended. What
+    /// is not seen now is dropped. After a gap of more than `gap` since
+    /// the last look the first times are not known, so they start now.
+    pub fn fold(&mut self, missing: &[String], ended: &[String], now: i64, gap: i64) {
+        let continuous = self.at > 0 && now - self.at <= gap;
+        let carry = |old: &BTreeMap<String, i64>, seen: &[String]| -> BTreeMap<String, i64> {
+            seen.iter()
+                .map(|k| {
+                    let first = old.get(k).copied().filter(|_| continuous).unwrap_or(now);
+                    (k.clone(), first)
+                })
+                .collect()
+        };
+        self.lease_missing = carry(&self.lease_missing, missing);
+        self.wait_ended = carry(&self.wait_ended, ended);
+        self.schema_version = 1;
+        self.at = now;
+    }
 }
 
 // ------------------------------------------------------------ windows
@@ -575,6 +632,31 @@ pub fn cgroup_leaf(text: &str) -> Option<&str> {
         .or_else(|| text.lines().next())?;
     let path = line.splitn(3, ':').nth(2)?;
     path.trim().rsplit('/').find(|p| !p.is_empty())
+}
+
+/// The live session process `pid` runs under, when it is one or descends
+/// from one: `parent_of` walks up the parent pids until a pid in
+/// `live_pids` or the top. Such a process is never an orphan (49.3): its
+/// session may have continued under a new id (31.3.1), so the id it carries
+/// no longer names a live row.
+pub fn live_ancestor(
+    pid: i64,
+    parent_of: &dyn Fn(i64) -> Option<i64>,
+    live_pids: &std::collections::BTreeSet<i64>,
+) -> Option<i64> {
+    let mut p = pid;
+    // A pid chain is short; the bound stops a loop if the table changes
+    // under the walk.
+    for _ in 0..256 {
+        if live_pids.contains(&p) {
+            return Some(p);
+        }
+        match parent_of(p) {
+            Some(q) if q > 1 && q != p => p = q,
+            _ => return None,
+        }
+    }
+    None
 }
 
 /// `orphan-process` (49.3): a recorded process alive after its session
@@ -888,7 +970,9 @@ mod tests {
         r.holds = Some("branch track/x".into());
         assert!(matches!(idle(&r, &started(), &t, NOW), Idle::Waiting(_)));
         r.waits.pop();
-        let i = idle(&r, &started(), &t, NOW);
+        let mut ended = started();
+        ended.wait_ended = BTreeMap::from([("job j1".to_owned(), NOW - 3 * H)]);
+        let i = idle(&r, &ended, &t, NOW);
         assert_eq!(kind(&i), Some(Kind::WaitedPastArrival));
         r.waits.clear();
         let Idle::Found(f) = idle(&r, &started(), &t, NOW) else {
@@ -906,6 +990,44 @@ mod tests {
             kind(&idle(&r, &started(), &t, NOW)),
             Some(Kind::IdleUnowned)
         );
+    }
+
+    #[test]
+    fn wake_after_counts_from_when_the_wait_ended_not_from_the_last_activity() {
+        let t = Times::default();
+        // Idle 3 h, past idle_after; its wait ended 5 minutes ago.
+        let mut r = row(View::Idle, 3 * H);
+        r.waits = vec![wait(Some("job j1 finished"))];
+        let mut f = started();
+        f.wait_ended = BTreeMap::from([("job j1".to_owned(), NOW - 300)]);
+        assert!(matches!(idle(&r, &f, &t, NOW), Idle::Waiting(_)));
+        // An end not seen before counts from now.
+        assert!(matches!(idle(&r, &started(), &t, NOW), Idle::Waiting(_)));
+        // Ended wake_after ago: waited past its arrival.
+        f.wait_ended.insert("job j1".into(), NOW - t.wake_after);
+        assert_eq!(kind(&idle(&r, &f, &t, NOW)), Some(Kind::WaitedPastArrival));
+    }
+
+    #[test]
+    fn the_watch_keeps_first_times_while_continuous_and_restarts_after_a_gap() {
+        let gap = 600;
+        let mut w = Watch::default();
+        let lane = vec!["l1".to_owned()];
+        let wait = vec![wait_key("s1", "job j1")];
+        w.fold(&lane, &wait, NOW, gap);
+        w.fold(&lane, &wait, NOW + 60, gap);
+        assert_eq!(w.lease_missing["l1"], NOW);
+        assert_eq!(w.wait_ended[&wait[0]], NOW);
+        // The lane came back for one look, then went missing again: its
+        // count starts again.
+        w.fold(&[], &wait, NOW + 120, gap);
+        assert_eq!(w.lease_missing.len(), 0);
+        w.fold(&lane, &wait, NOW + 180, gap);
+        assert_eq!(w.lease_missing["l1"], NOW + 180);
+        // No look for longer than the gap: the first times are not known.
+        w.fold(&lane, &wait, NOW + 180 + gap + 1, gap);
+        assert_eq!(w.lease_missing["l1"], NOW + 181 + gap);
+        assert_eq!(w.wait_ended[&wait[0]], NOW + 181 + gap);
     }
 
     #[test]
@@ -1063,6 +1185,24 @@ mod tests {
             ..r
         };
         assert!(orphan(&fresh, false, Some(777), None, "m1", &t, NOW).is_none());
+    }
+
+    #[test]
+    fn a_live_sessions_process_and_its_descendants_are_never_orphans() {
+        // 1 <- 10 (tmux server) <- 20 (pane shell) <- 30 (harness, live
+        // under a new id) <- 40 (its tool) <- 50 (a grandchild); 60 is a
+        // pane shell whose harness has ended.
+        let parents = BTreeMap::from([(20, 10), (30, 20), (40, 30), (50, 40), (60, 10), (10, 1)]);
+        let parent_of = |p: i64| parents.get(&p).copied();
+        let live = std::collections::BTreeSet::from([30]);
+        assert_eq!(live_ancestor(30, &parent_of, &live), Some(30));
+        assert_eq!(live_ancestor(50, &parent_of, &live), Some(30));
+        assert_eq!(live_ancestor(60, &parent_of, &live), None);
+        assert_eq!(live_ancestor(20, &parent_of, &live), None);
+        assert_eq!(live_ancestor(99, &parent_of, &live), None);
+        // A parent table that loops ends the walk.
+        let looped = BTreeMap::from([(70, 71), (71, 70)]);
+        assert_eq!(live_ancestor(70, &|p| looped.get(&p).copied(), &live), None);
     }
 
     #[test]

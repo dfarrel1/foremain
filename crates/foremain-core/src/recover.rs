@@ -202,9 +202,15 @@ pub fn launcher_script(
 /// `script` with `FOREMAIN_SESSION=<session_id>` exported before the
 /// session starts (design 49.3), after the inherited identity is cleared.
 /// Every process the session starts inherits it, also one that forks twice
-/// or calls `setsid`, so the zombie hunter can tie it to its session.
+/// or calls `setsid`, so the zombie hunter can tie it to its session. The
+/// login shell left open after the harness exits does not carry it, so
+/// neither that shell nor what a person runs in it is tied to the session.
 pub fn with_session(script: &str, session_id: &str) -> String {
     let line = format!("export FOREMAIN_SESSION={}\n", sh_quote(session_id));
+    let script = match script.rfind("\nexec bash -l\n") {
+        Some(i) => format!("{}\nunset FOREMAIN_SESSION{}", &script[..i], &script[i..]),
+        None => script.to_owned(),
+    };
     match script.find("\ncd ") {
         Some(i) => format!("{}{line}{}", &script[..=i], &script[i + 1..]),
         None => format!("{script}{line}"),
@@ -537,6 +543,32 @@ mod tests {
                 .iter()
                 .any(|p| "FOREMAIN_SESSION".starts_with(p)),
             "the clearing never removes it"
+        );
+    }
+
+    #[test]
+    fn the_shell_left_after_the_harness_does_not_carry_the_session() {
+        let base = launcher_script("/", &["true".into()], None, None);
+        let s = with_session(&base, "s-1");
+        let (harness, unset, shell) = (
+            s.find("\ntrue\n").unwrap(),
+            s.find("\nunset FOREMAIN_SESSION\n").unwrap(),
+            s.rfind("exec bash -l\n").unwrap(),
+        );
+        assert!(harness < unset && unset < shell, "{s}");
+        // Run it with `env` in place of the login shell: the shell's
+        // environment has no FOREMAIN_SESSION.
+        let run = s.replace("exec bash -l\n", "exec env\n");
+        let out = std::process::Command::new("bash")
+            .args(["-c", &run])
+            .env("FOREMAIN_SESSION", "inherited")
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        let env = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            !env.lines().any(|l| l.starts_with("FOREMAIN_SESSION=")),
+            "{env}"
         );
     }
 

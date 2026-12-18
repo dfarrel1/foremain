@@ -4,11 +4,13 @@
 //! files, stall notices), applies the rules of
 //! [`foremain_core::hunt`], and lists every finding with its evidence, its
 //! cause and what a clean would do. It changes nothing but its own record
-//! of when each lease was first seen without a session.
+//! of what it watches across passes, `${state}/hunt/watch.json`.
 //!
-//! The keeper records the processes each session started
-//! ([`keeper_pass`]): every process of this user whose environment carries
-//! `FOREMAIN_SESSION`, kept in `${state}/hunt/procs.json` until
+//! The keeper ([`keeper_pass`]), every minute, folds a look into that
+//! record: each lane held here with no live session and each ended wait,
+//! with when it was first seen. On Linux it also records the processes
+//! each session started: every process of this user whose environment
+//! carries `FOREMAIN_SESSION`, kept in `${state}/hunt/procs.json` until
 //! `hunt.orphan_keep` after its session was last seen.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -20,7 +22,7 @@ use foremain_core::continuity::{Entry, EntryState};
 use foremain_core::fleet::{FleetConfig, Lease, MachineFile};
 use foremain_core::hunt::{
     self, Claim, Finding, HuntConfig, Idle, Kind, LeaseFacts, LiveProc, Lock, ProcTable,
-    SessionFacts, Times, Window,
+    SessionFacts, Times, Watch, Window,
 };
 use foremain_core::session_view::{self, Row, View};
 
@@ -32,8 +34,11 @@ use crate::sessions::ctx::Ctx as SCtx;
 /// The variable foremAIn's launchers set to the session's id; every
 /// process the session starts inherits it.
 pub const SESSION_VAR: &str = "FOREMAIN_SESSION";
-/// How often the keeper records the processes sessions started.
+/// How often the keeper looks: the watch record and the processes sessions
+/// started.
 const RECORD_EVERY: Duration = Duration::from_secs(60);
+/// How long one git read of a session's folder may take.
+const GIT_TIMEOUT: Duration = Duration::from_secs(10);
 /// Linux reports a process's start in clock ticks of this many per second
 /// (`USER_HZ`, fixed by the kernel's ABI).
 const USER_HZ: u64 = 100;
@@ -171,10 +176,7 @@ impl Facts {
     /// The session has a row here with a live process, or one that is not
     /// idle.
     fn live(&self, sid: &str) -> bool {
-        self.rows.iter().any(|r| {
-            r.session_id == sid
-                && (r.state != View::Idle || r.pid.is_some_and(crate::tools::procs_pid_alive))
-        })
+        row_live(&self.rows, sid)
     }
 
     /// When the session was last seen: its row's activity, else its ledger
@@ -209,21 +211,33 @@ impl Facts {
     }
 }
 
-fn read_facts(sctx: &SCtx, unread: &mut Vec<String>) -> Result<Facts, String> {
+/// The session rows the hunt reads: this machine's, without jobs and relays.
+fn session_rows(sctx: &SCtx) -> Vec<Row> {
     let cache = crate::sessions::accounts::read(sctx);
-    let rows: Vec<Row> = crate::sessions::top::local_rows(sctx, cache.as_ref())
+    crate::sessions::top::local_rows(sctx, cache.as_ref())
         .into_iter()
         .filter(|r| !session_view::is_job(r) && !session_view::is_relay(r))
-        .collect();
-    let all_ledger: BTreeMap<String, Entry> = crate::sessions::ledger::load_all(sctx)
-        .into_iter()
-        .map(|e| (e.session_id.clone(), e))
-        .collect();
-    let ledger = all_ledger
-        .iter()
-        .filter(|(_, e)| e.machine == sctx.machine)
-        .map(|(k, e)| (k.clone(), e.clone()))
-        .collect();
+        .collect()
+}
+
+/// The session has a row here with a live process, or one that is not
+/// idle.
+fn row_live(rows: &[Row], sid: &str) -> bool {
+    rows.iter().any(|r| {
+        r.session_id == sid
+            && (r.state != View::Idle || r.pid.is_some_and(crate::tools::procs_pid_alive))
+    })
+}
+
+/// The fleet's heartbeat period, the leases this machine holds and the
+/// other machines' fresh heartbeats. No fleet store: none of either.
+struct FleetFacts {
+    heartbeat: i64,
+    leases: Vec<Lease>,
+    fresh: Vec<MachineFile>,
+}
+
+fn fleet_facts(sctx: &SCtx, unread: &mut Vec<String>) -> Result<FleetFacts, String> {
     let user = sctx.user_config().or_default();
     let fleet = user
         .parse_section::<FleetConfig>("fleet")?
@@ -248,6 +262,29 @@ fn read_facts(sctx: &SCtx, unread: &mut Vec<String>) -> Result<Facts, String> {
             (Vec::new(), Vec::new())
         }
     };
+    Ok(FleetFacts {
+        heartbeat,
+        leases,
+        fresh,
+    })
+}
+
+fn read_facts(sctx: &SCtx, unread: &mut Vec<String>) -> Result<Facts, String> {
+    let rows = session_rows(sctx);
+    let all_ledger: BTreeMap<String, Entry> = crate::sessions::ledger::load_all(sctx)
+        .into_iter()
+        .map(|e| (e.session_id.clone(), e))
+        .collect();
+    let ledger = all_ledger
+        .iter()
+        .filter(|(_, e)| e.machine == sctx.machine)
+        .map(|(k, e)| (k.clone(), e.clone()))
+        .collect();
+    let FleetFacts {
+        heartbeat,
+        leases,
+        fresh,
+    } = fleet_facts(sctx, unread)?;
     let (passes, unread_programs) = crate::hunger_cmd::last_passes(sctx);
     unread.extend(
         unread_programs
@@ -291,12 +328,26 @@ pub struct Pass {
 pub fn hunt_once(sctx: &SCtx, t: &Times) -> Result<Pass, String> {
     let mut unread = Vec::new();
     let f = read_facts(sctx, &mut unread)?;
+    let watch = match fold_watch(sctx, &f.rows, &f.leases, f.heartbeat) {
+        Ok(w) => w,
+        Err(e) => {
+            unread.push(format!("{e}; first times count from now"));
+            let mut w = Watch::default();
+            w.fold(
+                &missing_lanes(&f.rows, &f.leases),
+                &ended_waits(&f.rows),
+                f.now,
+                0,
+            );
+            w
+        }
+    };
     let mut found = Vec::new();
-    found.extend(idle_findings(&f, t));
+    found.extend(idle_findings(&f, &watch, t, &mut unread));
     found.extend(window_findings(&f, t, &mut unread));
     found.extend(orphan_findings(sctx, &f, t, &mut unread));
     found.extend(claim_findings(&f, t));
-    found.extend(lease_findings(sctx, &f, t, &mut unread));
+    found.extend(lease_findings(sctx, &f, &watch, t));
     found.extend(lock_findings(sctx, &f));
     found.extend(owner_row_findings(sctx, &f, t));
     found.sort_by(|a, b| a.kind.cmp(&b.kind).then_with(|| a.subject.cmp(&b.subject)));
@@ -345,26 +396,48 @@ fn open_nodes(f: &Facts, r: &Row) -> Vec<String> {
 }
 
 /// Uncommitted changes and unpushed commits in a folder.
-fn folder_work(dir: &str) -> Vec<String> {
+/// A folder's open work: uncommitted changes, and commits that are on no
+/// remote (a branch with no upstream, `main`, a detached HEAD). `Err`
+/// names a read that failed: the session is then not judged (49.2).
+fn folder_work(dir: &str) -> Result<Vec<String>, String> {
     let d = Path::new(dir);
     if dir.is_empty() || !d.is_dir() {
-        return Vec::new();
+        return Ok(Vec::new());
     }
+    let read = |args: &[&str]| match foremain_git::git(args, Some(d), GIT_TIMEOUT) {
+        foremain_git::Outcome::Success(o) => Ok(Some(o.stdout.trim().to_owned())),
+        foremain_git::Outcome::Failed(o) if o.stderr.contains("not a git repository") => Ok(None),
+        foremain_git::Outcome::Failed(o) => Err(format!(
+            "git {} in {dir}: {}",
+            args.join(" "),
+            o.stderr.trim()
+        )),
+        foremain_git::Outcome::TimedOut(t) => Err(format!(
+            "git {} in {dir}: no answer in {} s",
+            args.join(" "),
+            t.as_secs()
+        )),
+        foremain_git::Outcome::NotFound => Err("git is not installed".into()),
+        foremain_git::Outcome::Error(e) => Err(format!("git {} in {dir}: {e}", args.join(" "))),
+    };
+    let Some(status) = read(&["status", "--porcelain"])? else {
+        return Ok(Vec::new());
+    };
     let mut out = Vec::new();
-    if let Some(s) = crate::sessions::ledger::git_out(d, &["status", "--porcelain"]) {
+    if !status.is_empty() {
         out.push(format!(
             "{} uncommitted change(s) in {dir}",
-            s.lines().count()
+            status.lines().count()
         ));
     }
-    if let Some(n) =
-        crate::sessions::ledger::git_out(d, &["rev-list", "--count", "@{upstream}..HEAD"])
-            .and_then(|n| n.parse::<u64>().ok())
-            .filter(|n| *n > 0)
-    {
-        out.push(format!("{n} unpushed commit(s) in {dir}"));
+    let unpushed =
+        read(&["rev-list", "--count", "HEAD", "--not", "--remotes"])?.unwrap_or_default();
+    match unpushed.parse::<u64>() {
+        Ok(0) => {}
+        Ok(n) => out.push(format!("{n} commit(s) on no remote in {dir}")),
+        Err(_) => return Err(format!("git rev-list in {dir} answered {unpushed:?}")),
     }
-    out
+    Ok(out)
 }
 
 /// Idle at its prompt for `idle_after`: the only sessions judged.
@@ -385,7 +458,7 @@ fn not_judged(f: &Facts, t: &Times) -> Vec<String> {
         .collect()
 }
 
-fn idle_findings(f: &Facts, t: &Times) -> Vec<Finding> {
+fn idle_findings(f: &Facts, watch: &Watch, t: &Times, unread: &mut Vec<String>) -> Vec<Finding> {
     let mut out = Vec::new();
     for r in &f.rows {
         // Cheap tests first: only an idle session past idle_after can be a
@@ -403,7 +476,16 @@ fn idle_findings(f: &Facts, t: &Times) -> Vec<Finding> {
             .map(|l| format!("lease of lane {}", l.lane))
             .collect();
         work.extend(open_nodes(f, r));
-        work.extend(folder_work(&r.cwd));
+        match folder_work(&r.cwd) {
+            Ok(w) => work.extend(w),
+            Err(e) => {
+                unread.push(format!(
+                    "open work of session {}: {e}; the session is not judged",
+                    r.session_id
+                ));
+                continue;
+            }
+        }
         let source = e
             .and_then(|e| e.brief.clone().or_else(|| e.name.clone()))
             .or_else(|| r.tab.clone())
@@ -414,6 +496,17 @@ fn idle_findings(f: &Facts, t: &Times) -> Vec<Finding> {
             work,
             owner: e.and_then(|e| e.owner.clone()),
             source,
+            wait_ended: r
+                .waits
+                .iter()
+                .filter(|w| w.dead.is_some())
+                .filter_map(|w| {
+                    let at = watch
+                        .wait_ended
+                        .get(&hunt::wait_key(&r.session_id, &w.on))?;
+                    Some((w.on.clone(), *at))
+                })
+                .collect(),
         };
         if let Idle::Found(x) = hunt::idle(r, &facts, t, f.now) {
             out.push(x);
@@ -519,6 +612,19 @@ fn window_findings(f: &Facts, t: &Times, unread: &mut Vec<String>) -> Vec<Findin
             (None, None) => continue,
         };
         let shell = w.commands.iter().all(|c| hunt::is_shell(c));
+        let work = if shell && !live {
+            match folder_work(&w.path) {
+                Ok(work) => work,
+                Err(e) => {
+                    unread.push(format!(
+                        "open work of window {target}: {e}; the window is not judged"
+                    ));
+                    continue;
+                }
+            }
+        } else {
+            Vec::new()
+        };
         let win = Window {
             target,
             command: if shell {
@@ -530,11 +636,7 @@ fn window_findings(f: &Facts, t: &Times, unread: &mut Vec<String>) -> Vec<Findin
             opened_by: Some(opened_by),
             session_live: live,
             last_seen,
-            work: if shell && !live {
-                folder_work(&w.path)
-            } else {
-                Vec::new()
-            },
+            work,
             source,
         };
         out.extend(hunt::empty_window(&win, &f.machine, t, f.now));
@@ -577,6 +679,13 @@ fn start_ticks(pid: i64) -> Option<u64> {
     }
     // `rest` starts at field 3 (state); field 22 is the 20th from here.
     fields.nth(18)?.parse().ok()
+}
+
+/// A process's parent pid (`/proc/<pid>/stat` field 4), when it lives.
+fn parent_pid(pid: i64) -> Option<i64> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    let (_, rest) = stat.rsplit_once(") ")?;
+    rest.split_whitespace().nth(1)?.parse().ok()
 }
 
 /// A process's start in Unix seconds, when known.
@@ -627,15 +736,24 @@ fn orphan_findings(sctx: &SCtx, f: &Facts, t: &Times, unread: &mut Vec<String>) 
         return Vec::new();
     }
     let table = read_table(&procs_path(&sctx.state));
+    // Every live session's process: what runs under one is never an
+    // orphan, whatever id it carries (49.3).
+    let live_pids: BTreeSet<i64> = f
+        .rows
+        .iter()
+        .filter_map(|r| r.pid)
+        .filter(|p| crate::tools::procs_pid_alive(*p))
+        .collect();
     table
         .procs
         .values()
         .filter_map(|r| {
             let cgroup = std::fs::read_to_string(format!("/proc/{}/cgroup", r.pid)).ok();
             let why = hunt::exempt(&r.command, cgroup.as_deref(), false);
+            let under_live = hunt::live_ancestor(r.pid, &parent_pid, &live_pids).is_some();
             hunt::orphan(
                 r,
-                f.live(&r.session),
+                f.live(&r.session) || under_live,
                 start_ticks(r.pid),
                 why.as_deref(),
                 &f.machine,
@@ -646,46 +764,119 @@ fn orphan_findings(sctx: &SCtx, f: &Facts, t: &Times, unread: &mut Vec<String>) 
         .collect()
 }
 
-/// The keeper's process record (49.3), every minute on Linux: fold this
-/// user's processes that carry `FOREMAIN_SESSION` into
-/// `${state}/hunt/procs.json`. Returns a line for the keeper's log when it
-/// failed.
+/// The keeper's minute look (49.3): fold the lanes without a session and
+/// the ended waits into the watch record, and on Linux this user's
+/// processes that carry `FOREMAIN_SESSION` into `${state}/hunt/procs.json`.
+/// Returns a line for the keeper's log when it failed.
 pub fn keeper_pass(sctx: &SCtx, last: &mut Option<Instant>) -> Option<String> {
-    if !cfg!(target_os = "linux") || last.is_some_and(|t| t.elapsed() < RECORD_EVERY) {
+    if last.is_some_and(|t| t.elapsed() < RECORD_EVERY) {
         return None;
     }
     *last = Some(Instant::now());
-    let r = (|| -> Result<(), String> {
-        let (_, times) = config(sctx)?;
-        let seen = tied_processes();
-        let cache = crate::sessions::accounts::read(sctx);
-        let rows = crate::sessions::top::local_rows(sctx, cache.as_ref());
-        let live: BTreeSet<String> = rows
-            .iter()
-            .filter(|r| r.state != View::Idle || r.pid.is_some_and(crate::tools::procs_pid_alive))
-            .map(|r| r.session_id.clone())
-            .collect();
-        let path = procs_path(&sctx.state);
-        let mut table = read_table(&path);
-        let before = table.clone();
-        table.fold(
-            &seen,
-            &|s| live.contains(s),
-            &start_ticks,
-            sctx.now,
-            times.orphan_keep,
-        );
-        if table == before {
-            return Ok(());
+    let rows = session_rows(sctx);
+    let mut errors = Vec::new();
+    let mut ignored = Vec::new();
+    match fleet_facts(sctx, &mut ignored) {
+        Ok(fleet) => {
+            if let Err(e) = fold_watch(sctx, &rows, &fleet.leases, fleet.heartbeat) {
+                errors.push(format!("hunt: watch record: {e}"));
+            }
         }
-        if let Some(dir) = path.parent() {
-            foremain_sys::fsx::ensure_private_dir(dir).map_err(|e| e.to_string())?;
-        }
-        let text = serde_json::to_vec_pretty(&table).map_err(|e| e.to_string())?;
-        crate::hook::state::write_private(&path, &text)
-            .map_err(|e| format!("{}: {e}", path.display()))
-    })();
-    r.err().map(|e| format!("hunt: process record: {e}"))
+        Err(e) => errors.push(format!("hunt: watch record: {e}")),
+    }
+    if cfg!(target_os = "linux")
+        && let Err(e) = record_procs(sctx, &rows)
+    {
+        errors.push(format!("hunt: process record: {e}"));
+    }
+    (!errors.is_empty()).then(|| errors.join("; "))
+}
+
+fn record_procs(sctx: &SCtx, rows: &[Row]) -> Result<(), String> {
+    let (_, times) = config(sctx)?;
+    let seen = tied_processes();
+    let path = procs_path(&sctx.state);
+    let mut table = read_table(&path);
+    let before = table.clone();
+    table.fold(
+        &seen,
+        &|s| row_live(rows, s),
+        &start_ticks,
+        sctx.now,
+        times.orphan_keep,
+    );
+    if table == before {
+        return Ok(());
+    }
+    write_state(
+        &path,
+        &serde_json::to_vec_pretty(&table).map_err(|e| e.to_string())?,
+    )
+}
+
+fn write_state(path: &Path, text: &[u8]) -> Result<(), String> {
+    if let Some(dir) = path.parent() {
+        foremain_sys::fsx::ensure_private_dir(dir).map_err(|e| e.to_string())?;
+    }
+    crate::hook::state::write_private(path, text).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+// ------------------------------------------------------------ watch
+
+fn watch_path(state: &Path) -> PathBuf {
+    state.join("hunt").join("watch.json")
+}
+
+/// The lanes this machine holds with no live session.
+fn missing_lanes(rows: &[Row], leases: &[Lease]) -> Vec<String> {
+    leases
+        .iter()
+        .filter(|l| {
+            !rows.iter().any(|r| {
+                (l.session
+                    .as_deref()
+                    .is_some_and(|s| s == r.session_id || r.tab.as_deref() == Some(s))
+                    || r.tab.as_deref() == Some(l.lane.as_str()))
+                    && row_live(rows, &r.session_id)
+            })
+        })
+        .map(|l| l.lane.clone())
+        .collect()
+}
+
+/// Every ended wait of every session here, as [`hunt::wait_key`]s.
+fn ended_waits(rows: &[Row]) -> Vec<String> {
+    rows.iter()
+        .flat_map(|r| {
+            r.waits
+                .iter()
+                .filter(|w| w.dead.is_some())
+                .map(|w| hunt::wait_key(&r.session_id, &w.on))
+        })
+        .collect()
+}
+
+/// Fold a look into `${state}/hunt/watch.json` and write it. A gap of more
+/// than two heartbeat periods since the last look restarts the counts.
+fn fold_watch(
+    sctx: &SCtx,
+    rows: &[Row],
+    leases: &[Lease],
+    heartbeat: i64,
+) -> Result<Watch, String> {
+    let path = watch_path(&sctx.state);
+    let mut w: Watch = std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default();
+    w.fold(
+        &missing_lanes(rows, leases),
+        &ended_waits(rows),
+        sctx.now,
+        2 * heartbeat.max(1),
+    );
+    write_state(&path, &serde_json::to_vec(&w).map_err(|e| e.to_string())?)?;
+    Ok(w)
 }
 
 // ------------------------------------------------------------ claims
@@ -708,6 +899,25 @@ fn repo_claims(repo: &str) -> Vec<foremain_core::issue_claim::ClaimFile> {
         .collect()
 }
 
+/// The session `sid` handed its work to, followed to the last successor:
+/// `sessions handoff` closes the old ledger entry "handed off to <new>".
+fn successor_in(ledger: &BTreeMap<String, Entry>, sid: &str) -> String {
+    let mut cur = sid.to_owned();
+    // A chain of hand-offs is short; the bound stops a loop.
+    for _ in 0..32 {
+        let next = ledger
+            .get(&cur)
+            .and_then(|e| e.closed_reason.as_deref())
+            .and_then(|r| r.strip_prefix(crate::sessions::handoff::HANDED_OFF_TO))
+            .filter(|n| !n.is_empty() && *n != cur);
+        match next {
+            Some(n) => n.clone_into(&mut cur),
+            None => break,
+        }
+    }
+    cur
+}
+
 fn claim_findings(f: &Facts, t: &Times) -> Vec<Finding> {
     let repos: BTreeSet<&str> = f
         .ledger
@@ -717,10 +927,13 @@ fn claim_findings(f: &Facts, t: &Times) -> Vec<Finding> {
     let mut out = Vec::new();
     for repo in repos {
         for c in repo_claims(repo) {
-            let sid = c.holder.session_id.clone();
-            if sid.is_empty() {
+            let holder = c.holder.session_id.clone();
+            if holder.is_empty() {
                 continue;
             }
+            // `sessions handoff` gives the successor a new id and leaves
+            // the claim: judge the session that carries the work now.
+            let sid = successor_in(&f.all_ledger, &holder);
             let machine = f.all_ledger.get(&sid).map(|e| e.machine.clone());
             let (fresh, live) = match machine.as_deref() {
                 Some(m) if m == f.machine => (true, f.live(&sid)),
@@ -733,7 +946,11 @@ fn claim_findings(f: &Facts, t: &Times) -> Vec<Finding> {
             let claim = Claim {
                 key: c.issue.clone(),
                 place: format!("{repo} {}", foremain_core::issue_claim::CLAIMS_BRANCH),
-                session: sid.clone(),
+                session: if sid == holder {
+                    sid.clone()
+                } else {
+                    format!("{holder}, handed off to {sid}")
+                },
                 machine,
                 machine_fresh: fresh,
                 session_live: live,
@@ -748,36 +965,15 @@ fn claim_findings(f: &Facts, t: &Times) -> Vec<Finding> {
 
 // ------------------------------------------------------------ leases
 
-fn missing_path(state: &Path) -> PathBuf {
-    state.join("hunt").join("lease-missing.json")
-}
-
-fn lease_findings(sctx: &SCtx, f: &Facts, t: &Times, unread: &mut Vec<String>) -> Vec<Finding> {
-    if f.leases.is_empty() {
-        return Vec::new();
-    }
-    // When each lane was first seen without a session, so "two heartbeats
-    // in a row" is two heartbeat periods since then.
-    let path = missing_path(&sctx.state);
-    let before: BTreeMap<String, i64> = std::fs::read_to_string(&path)
-        .ok()
-        .and_then(|t| serde_json::from_str(&t).ok())
-        .unwrap_or_default();
-    let mut now_missing = BTreeMap::new();
+fn lease_findings(sctx: &SCtx, f: &Facts, watch: &Watch, t: &Times) -> Vec<Finding> {
     let mut out = Vec::new();
     for l in &f.leases {
-        let has = f.rows.iter().any(|r| {
-            (l.session
-                .as_deref()
-                .is_some_and(|s| s == r.session_id || r.tab.as_deref() == Some(s))
-                || r.tab.as_deref() == Some(l.lane.as_str()))
-                && f.live(&r.session_id)
-        });
-        if has {
+        // When the lane was first seen without a session, in looks the
+        // keeper takes every minute: "two heartbeats in a row" is two
+        // heartbeat periods since then.
+        let Some(first) = watch.lease_missing.get(&l.lane).copied() else {
             continue;
-        }
-        let first = *before.get(&l.lane).unwrap_or(&f.now);
-        now_missing.insert(l.lane.clone(), first);
+        };
         let beats = u32::try_from((f.now - first) / f.heartbeat.max(1)).unwrap_or(u32::MAX) + 1;
         let taken = foremain_core::session::parse_rfc3339(&l.taken_at).unwrap_or(f.now);
         let script = sctx.launch_dir().join(format!("lane-{}.sh", l.lane));
@@ -795,18 +991,6 @@ fn lease_findings(sctx: &SCtx, f: &Facts, t: &Times, unread: &mut Vec<String>) -
             work: !l.prs.is_empty() || !l.branches.is_empty(),
         };
         out.extend(hunt::lease_without_session(&facts, t, f.now));
-    }
-    if now_missing != before {
-        let w = (|| -> Result<(), String> {
-            if let Some(dir) = path.parent() {
-                foremain_sys::fsx::ensure_private_dir(dir).map_err(|e| e.to_string())?;
-            }
-            let text = serde_json::to_vec(&now_missing).map_err(|e| e.to_string())?;
-            crate::hook::state::write_private(&path, &text).map_err(|e| e.to_string())
-        })();
-        if let Err(e) = w {
-            unread.push(format!("{}: {e}", path.display()));
-        }
     }
     out
 }
@@ -901,6 +1085,62 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_claim_follows_its_holder_through_each_hand_off() {
+        let now = "2026-12-18T12:00:00Z";
+        let mut a = Entry::new("s-a", "claude-code", "m1", "/w", now);
+        a.close("handed off to s-b", now);
+        let mut b = Entry::new("s-b", "claude-code", "m1", "/w", now);
+        b.close("handed off to s-c", now);
+        let c = Entry::new("s-c", "claude-code", "m1", "/w", now);
+        let mut ended = Entry::new("s-d", "claude-code", "m1", "/w", now);
+        ended.close("ended", now);
+        let ledger: BTreeMap<String, Entry> = [a, b, c, ended]
+            .into_iter()
+            .map(|e| (e.session_id.clone(), e))
+            .collect();
+        assert_eq!(successor_in(&ledger, "s-a"), "s-c");
+        assert_eq!(successor_in(&ledger, "s-c"), "s-c");
+        assert_eq!(successor_in(&ledger, "s-d"), "s-d");
+        assert_eq!(successor_in(&ledger, "s-unknown"), "s-unknown");
+    }
+
+    #[test]
+    fn a_folder_names_commits_on_no_remote_and_a_failed_read_is_not_none() {
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path().to_str().unwrap();
+        let git = |args: &[&str]| {
+            let ok = std::process::Command::new("git")
+                .args([
+                    "-c",
+                    "user.name=t",
+                    "-c",
+                    "user.email=t@example.invalid",
+                    "-c",
+                    "commit.gpgsign=false",
+                ])
+                .args(args)
+                .current_dir(d.path())
+                .output()
+                .unwrap()
+                .status
+                .success();
+            assert!(ok, "git {args:?}");
+        };
+        // Not a repository: no work there.
+        assert_eq!(folder_work(dir).unwrap(), Vec::<String>::new());
+        // A repository with no commit: HEAD cannot be read, so the work is
+        // unknown, not none.
+        git(&["init", "-q", "-b", "main"]);
+        assert!(folder_work(dir).is_err());
+        // A commit on main with no remote is open work.
+        git(&["commit", "-q", "--allow-empty", "-m", "x"]);
+        let w = folder_work(dir).unwrap();
+        assert_eq!(w, vec![format!("1 commit(s) on no remote in {dir}")]);
+        std::fs::write(d.path().join("f"), "x").unwrap();
+        assert_eq!(folder_work(dir).unwrap().len(), 2);
+    }
+
+    #[test]
     fn the_text_names_each_finding_its_evidence_and_the_clean() {
         let f = Finding {
             kind: Kind::DeadLock,
@@ -935,5 +1175,9 @@ mod tests {
         assert!(start_unix(me).is_some());
         assert!(env_var(me, "PATH").is_some());
         assert!(env_var(me, "NEVER_SET_IN_A_TEST").is_none());
+        assert_eq!(
+            parent_pid(me),
+            Some(i64::from(std::os::unix::process::parent_id()))
+        );
     }
 }
