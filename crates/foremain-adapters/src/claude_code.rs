@@ -44,6 +44,7 @@ pub const SPEC: crate::HarnessSpec = crate::HarnessSpec {
     }),
     launch: Some(crate::harness::Launch {
         skip_permissions: "--dangerously-skip-permissions",
+        session_id: Some("--session-id"),
         headless: |prompt, max_turns| {
             vec![
                 "claude".into(),

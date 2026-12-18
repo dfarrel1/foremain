@@ -4,6 +4,7 @@
 use std::path::PathBuf;
 use std::process::Command;
 
+use foremain_core::hunt::is_shell;
 use foremain_workgraph::reconcile::{Action, WorkerState};
 
 /// A live session the actions can reach.
@@ -37,15 +38,6 @@ pub trait Effects {
         why: &str,
         options: &[String],
     ) -> Result<String, String>;
-}
-
-/// Shells an agent's pane falls back to when the agent exits or crashes.
-const SHELLS: &[&str] = &[
-    "bash", "sh", "zsh", "dash", "ksh", "mksh", "ash", "fish", "tcsh", "csh", "nu", "login",
-];
-
-fn is_shell(command: &str) -> bool {
-    SHELLS.contains(&command.trim().trim_start_matches('-'))
 }
 
 fn find<'a>(reach: &'a [Reach], name: &str) -> Option<&'a Reach> {

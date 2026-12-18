@@ -28,6 +28,10 @@ pub const SECTIONS: &[(&str, &str)] = &[
         "hunger: the most machines, lanes and spend any level may use",
     ),
     (
+        "hunt",
+        "hunt: when the zombie hunter considers a session, window, process, claim or lease",
+    ),
+    (
         "inchworm",
         "hook: where the inchworm gate keeps its records",
     ),
@@ -77,6 +81,10 @@ pub struct UserConfigFile {
     /// Hunger: the most machines, lanes and spend any level may use.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hunger: Option<serde_json::Value>,
+    /// Hunt: when the zombie hunter considers a session, window, process,
+    /// claim or lease.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hunt: Option<serde_json::Value>,
     /// Hook: where the inchworm gate keeps its records.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub inchworm: Option<serde_json::Value>,

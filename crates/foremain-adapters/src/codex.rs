@@ -60,6 +60,7 @@ pub const SPEC: crate::HarnessSpec = crate::HarnessSpec {
     }),
     launch: Some(crate::harness::Launch {
         skip_permissions: "--dangerously-bypass-approvals-and-sandbox",
+        session_id: None,
         headless: |prompt, _| {
             vec![
                 "codex".into(),

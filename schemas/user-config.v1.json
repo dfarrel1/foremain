@@ -22,6 +22,9 @@
     "hunger": {
       "description": "Hunger: the most machines, lanes and spend any level may use."
     },
+    "hunt": {
+      "description": "Hunt: when the zombie hunter considers a session, window, process,\nclaim or lease."
+    },
     "inchworm": {
       "description": "Hook: where the inchworm gate keeps its records."
     },

@@ -311,7 +311,10 @@ pub fn plan(ctx: &Ctx, specs: &[Spec], o: &OpenOpts, notes: &mut Vec<String>) ->
             harness: harness.into(),
             session_id: sid.clone(),
             name: s.name.clone(),
-            text: recover::launcher_script(&cwd, &argv, kick.then_some(pf.as_str()), None),
+            text: recover::with_session(
+                &recover::launcher_script(&cwd, &argv, kick.then_some(pf.as_str()), None),
+                sid,
+            ),
             cwd,
             argv,
             kick,
