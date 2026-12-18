@@ -92,6 +92,13 @@
       "description": "Short name, `[a-z0-9-]`: the state folder and the bus topic's subject.",
       "type": "string"
     },
+    "repo": {
+      "description": "The repository a lane started on this program's work clones: a\nremote URL or a path (design 46.7). A node may name its own.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "schema_version": {
       "description": "Always 1.",
       "type": "integer",
@@ -256,6 +263,11 @@
           "description": "Raise an ask to a person.",
           "type": "string",
           "const": "raise"
+        },
+        {
+          "description": "Let goldilocks, when acting, start a lane on a ready node (design\n46.7).",
+          "type": "string",
+          "const": "start"
         }
       ]
     },
@@ -338,6 +350,13 @@
       "description": "One piece of work.",
       "type": "object",
       "properties": {
+        "branch": {
+          "description": "The branch a lane started on this node works on.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "depends_on": {
           "description": "Node ids this one waits for.",
           "type": "array",
@@ -441,6 +460,13 @@
             {
               "type": "null"
             }
+          ]
+        },
+        "repo": {
+          "description": "The repository a lane started on this node clones, when not the\ngraph's.",
+          "type": [
+            "string",
+            "null"
           ]
         },
         "step": {

@@ -59,6 +59,7 @@ fn store_files(state: &Path) -> Vec<PathBuf> {
         "deliver.log",
         "serve/actions.log",
         "hunger/goldilocks.jsonl",
+        "hunger/acted.jsonl",
     ] {
         out.push(f.join(name));
     }

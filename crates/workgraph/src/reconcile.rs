@@ -1600,6 +1600,7 @@ fn grant_word(g: Grant) -> &'static str {
         Grant::Wake => "wake",
         Grant::Reassign => "reassign",
         Grant::Raise => "raise",
+        Grant::Start => "start",
     }
 }
 
