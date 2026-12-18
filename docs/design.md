@@ -4707,7 +4707,7 @@ A program run by many lanes keeps a list of its efforts. A person needs to see, 
 | efforts file | the program's list of efforts, one row each, kept by its coordinator |
 | row | one line of the efforts file: id, owner lane, `open`, `held` or `closed`, title, and a pattern naming the row's jobs, pull requests and bus posts |
 | focus | the efforts a person chose to work first, in priority order, each made of one or more rows |
-| moved | the newest artifact that names a row: a bus post or a pull request update |
+| moved | the newest artifact that names a row: a bus post from its owner lane, or a pull request update |
 | stale | an open row that has not moved for an hour |
 
 ### 50.2 Inputs
@@ -4715,8 +4715,10 @@ A program run by many lanes keeps a list of its efforts. A person needs to see, 
 - **The efforts file**, `status.efforts`: tab-separated; lines starting with `#` are comments. The pattern is a regular expression; the row's id always matches as a whole word too. A line that cannot be read (too few fields, an unknown state, a repeated id) is named under the board and skipped; the other rows still show. `[P<n>]` in a title is the row's priority.
 - **The focus**, `status.focus`: a list of `{name, rows}` in priority order. A focus id the file does not hold is named under its effort.
 - **Lanes**: the sessions `top` shows (27.2), on this computer, on `sessions.machines` and from published summaries. A lane is a session's tab name, else its label; the row's owner names it.
-- **Bus posts**: the recent posts of `status.bus`, else `sessions.bus`.
-- **Pull requests**: the newest 100 of each repository in `status.repos`, in any state, through the work graph's GitHub reader (43) with its cache (two minutes) and a budget of 20 calls a read, as `gh` is logged in or with the token `status.token_env` names.
+- **Bus posts**: the recent posts of `status.bus`, else `sessions.bus`. Every post that names a row is shown with it; only posts from the row's owner lane move it, so a stall alert or a question naming a quiet row leaves it stale (failure mode F142).
+- **Pull requests**: of each repository in `status.repos`, the newest 100 open ones and the newest 100 in any state (an open list that comes back full is named under the board), through the work graph's GitHub reader (43) with its cache (two minutes) and a budget of 20 calls a read, as `gh` is logged in or with the token `status.token_env` names.
+
+A pull request belongs to a row when the row's pattern finds its title, its head branch, or `owner/name#<n>` ending at the number's last digit, so `#10` never names 101. A pattern that leaves the repository out (`#101`) names a pull request only when `status.repos` holds one repository; with more, it is written with the repository (`app#101`), so the same number in two repositories is never mistaken.
 
 A source that cannot be read is named under the board; the board is still built from the others.
 

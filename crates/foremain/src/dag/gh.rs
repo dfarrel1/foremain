@@ -293,17 +293,18 @@ impl<'a> Gh<'a> {
         Ok(Some(view))
     }
 
-    /// The newest pull requests of `repo` in any state, up to `limit`, as
-    /// `gh pr list` gives them (`number`, `title`, `headRefName`, `state`,
-    /// `updatedAt`, `url`, `statusCheckRollup`). One call, cached.
-    pub fn pr_list(&mut self, repo: &str, limit: u32) -> Result<Vec<Value>, String> {
+    /// The newest pull requests of `repo` in `state` (`open`, `all`, ...),
+    /// up to `limit`, as `gh pr list` gives them (`number`, `title`,
+    /// `headRefName`, `state`, `updatedAt`, `url`, `statusCheckRollup`). One
+    /// call, cached.
+    pub fn pr_list(&mut self, repo: &str, state: &str, limit: u32) -> Result<Vec<Value>, String> {
         let args: Vec<String> = [
             "pr",
             "list",
             "-R",
             repo,
             "--state",
-            "all",
+            state,
             "--limit",
             &limit.to_string(),
             "--json",

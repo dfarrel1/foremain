@@ -147,6 +147,7 @@ pub fn read(ctx: &Ctx, cfg: &Config) -> Result<Board, String> {
 
     let mut ev = Evidence {
         lanes: lanes(&crate::status_cmd::rows(ctx)),
+        repos: cfg.repos.clone(),
         ..Evidence::default()
     };
     if let Some(bus) = cfg.bus.as_deref().or(ctx.config.bus.as_deref()) {
@@ -181,9 +182,30 @@ pub fn read(ctx: &Ctx, cfg: &Config) -> Result<Board, String> {
         {
             let mut gh = Gh::new(&mut api, &mut cache, ctx.now, GH_TTL_SECS, GH_BUDGET);
             for repo in &cfg.repos {
-                match gh.pr_list(repo, PRS_PER_REPO) {
-                    Ok(list) => ev.prs.extend(list.iter().filter_map(|v| pr_of(repo, v))),
-                    Err(e) => problems.push(format!("pull requests of {repo} unread: {e}")),
+                // The open ones, then the newest of any state: `gh pr list`
+                // orders by creation, so an old open one would drop out of a
+                // single list. A full open list is named; older closed ones
+                // are not needed.
+                for state in ["open", "all"] {
+                    match gh.pr_list(repo, state, PRS_PER_REPO) {
+                        Ok(list) => {
+                            if state == "open" && list.len() >= PRS_PER_REPO as usize {
+                                problems.push(format!(
+                                    "open pull requests of {repo}: only the newest {PRS_PER_REPO} read"
+                                ));
+                            }
+                            for p in list.iter().filter_map(|v| pr_of(repo, v)) {
+                                if !ev
+                                    .prs
+                                    .iter()
+                                    .any(|q| q.repo == p.repo && q.number == p.number)
+                                {
+                                    ev.prs.push(p);
+                                }
+                            }
+                        }
+                        Err(e) => problems.push(format!("pull requests of {repo} unread: {e}")),
+                    }
                 }
             }
         }

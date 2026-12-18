@@ -221,6 +221,10 @@ pub struct Evidence {
     pub posts: Vec<Post>,
     /// Pull requests, any order.
     pub prs: Vec<Pr>,
+    /// The repositories the pull requests were read from. A bare `#<n>`
+    /// names a pull request only when there is one; when this is empty, the
+    /// repositories of `prs` count.
+    pub repos: Vec<String>,
 }
 
 /// An effort's status, derived.
@@ -323,6 +327,43 @@ fn lane_matches(lane: &Lane, owner: &str) -> bool {
     !owner.is_empty() && lane.name.eq_ignore_ascii_case(owner)
 }
 
+/// Whether a post comes from the row's owner lane.
+pub(crate) fn own_post(p: &Post, owner: &str) -> bool {
+    !owner.is_empty() && p.track.eq_ignore_ascii_case(owner)
+}
+
+/// How many repositories the pull requests come from.
+pub(crate) fn repo_count(ev: &Evidence) -> usize {
+    if ev.repos.is_empty() {
+        ev.prs
+            .iter()
+            .map(|p| p.repo.as_str())
+            .collect::<BTreeSet<_>>()
+            .len()
+    } else {
+        ev.repos.len()
+    }
+}
+
+/// A row's matcher held to the end of the text, for `owner/name#<n>`.
+pub(crate) fn at_end(m: &Regex) -> Regex {
+    Regex::new(&format!(r"(?:{})\z", m.as_str())).unwrap_or_else(|_| never())
+}
+
+/// Whether a row names a pull request: its matcher `m` finds the title or
+/// the branch, or `end` (from [`at_end`]) finds `owner/name#<n>` up to its
+/// last digit, so `#10` never names 101. A match that leaves the repository
+/// out (`#101`) counts only when one repository is read, so the same number
+/// in two repositories is never mistaken; `app#101` names it either way.
+pub(crate) fn pr_named(m: &Regex, end: &Regex, p: &Pr, one_repo: bool) -> bool {
+    if m.is_match(&p.title) || m.is_match(&p.branch) {
+        return true;
+    }
+    let hay = format!("{}#{}", p.repo, p.number);
+    end.find(&hay)
+        .is_some_and(|f| f.start() < p.repo.len() || one_repo)
+}
+
 /// One row with its evidence.
 pub fn effort(row: &EffortRow, ev: &Evidence, now: i64) -> Effort {
     let m = matcher(row);
@@ -339,12 +380,12 @@ pub fn effort(row: &EffortRow, ev: &Evidence, now: i64) -> Effort {
         .cloned()
         .collect();
     posts.sort_by(|a, b| b.at.cmp(&a.at).then_with(|| a.id.cmp(&b.id)));
+    let end = at_end(&m);
+    let one_repo = repo_count(ev) == 1;
     let mut prs: Vec<Pr> = ev
         .prs
         .iter()
-        .filter(|p| {
-            m.is_match(&format!("#{}", p.number)) || m.is_match(&p.title) || m.is_match(&p.branch)
-        })
+        .filter(|p| pr_named(&m, &end, p, one_repo))
         .cloned()
         .collect();
     prs.sort_by(|a, b| {
@@ -359,7 +400,9 @@ pub fn effort(row: &EffortRow, ev: &Evidence, now: i64) -> Effort {
             moved = Some(Moved { at, by });
         }
     };
-    if let Some(p) = posts.first() {
+    // Only the owner lane's own posts move a row: an alert or a question
+    // naming a quiet row is shown with it, and leaves it stale (F142).
+    if let Some(p) = posts.iter().find(|p| own_post(p, &row.owner)) {
         consider(p.at, format!("bus {}", p.id));
     }
     if let Some(p) = prs.first() {
@@ -570,6 +613,26 @@ mod tests {
         }
     }
 
+    fn from(track: &str, p: Post) -> Post {
+        Post {
+            track: track.into(),
+            ..p
+        }
+    }
+
+    fn pr_in(repo: &str, number: u64, updated: i64) -> Pr {
+        Pr {
+            repo: repo.into(),
+            number,
+            title: "t".into(),
+            branch: "x".into(),
+            state: "open".into(),
+            checks: "pass".into(),
+            updated,
+            url: String::new(),
+        }
+    }
+
     #[test]
     fn parse_reads_rows_and_reports_bad_lines_without_hiding_others() {
         let (rows, problems) = parse(&format!(
@@ -588,7 +651,7 @@ mod tests {
         let (rows, _) = parse(file());
         let ev = Evidence {
             posts: vec![
-                post("m1", NOW - 60, "alpha landed"),
+                from("lane-a", post("m1", NOW - 60, "alpha landed")),
                 post("m2", NOW - 7200, "beta"),
             ],
             lanes: vec![Lane {
@@ -649,12 +712,81 @@ mod tests {
                 pr(7, "alpha fix", NOW - 10),
                 pr(8, "nope", NOW),
             ],
-            posts: vec![post("m", NOW - 20, "alpha")],
+            posts: vec![from("lane-a", post("m", NOW - 20, "alpha"))],
             ..Evidence::default()
         };
         let a = effort(&rows[0], &ev, NOW);
         assert_eq!(a.prs.iter().map(|p| p.number).collect::<Vec<_>>(), [7, 101]);
         assert_eq!(a.moved.unwrap().by, "pr o/r#7");
+    }
+
+    #[test]
+    fn only_the_owner_lanes_posts_move_a_row() {
+        let (rows, _) = parse(file());
+        // A stall alert and a question name row B; neither is its lane.
+        let ev = Evidence {
+            posts: vec![
+                from(
+                    "watcher",
+                    post("alert", NOW - 10, "STALL: beta unchanged 2h"),
+                ),
+                from("lead", post("ask", NOW - 20, "why is beta stuck?")),
+                from("lane-b", post("own", NOW - 7200, "beta: started")),
+            ],
+            ..Evidence::default()
+        };
+        let b = effort(&rows[1], &ev, NOW);
+        assert_eq!((b.status, b.stale), (Status::Queued, true));
+        assert_eq!(b.moved.as_ref().map(|m| m.by.as_str()), Some("bus own"));
+        // The others are shown with the row, newest first.
+        assert_eq!(
+            b.posts.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(),
+            ["alert", "ask", "own"]
+        );
+        // The owner lane posting moves it, matched without case.
+        let mut ev = ev;
+        ev.posts
+            .push(from("LANE-B", post("now", NOW - 5, "beta: PR open")));
+        let b = effort(&rows[1], &ev, NOW);
+        assert_eq!((b.status, b.stale), (Status::Active, false));
+        assert_eq!(b.moved.unwrap().by, "bus now");
+    }
+
+    #[test]
+    fn a_pull_request_number_is_whole_and_belongs_to_its_repository() {
+        let row = |pattern: &str| parse(&format!("R\tw\topen\tt\t{pattern}\n")).0.remove(0);
+        let numbers = |pattern: &str, ev: &Evidence| {
+            effort(&row(pattern), ev, NOW)
+                .prs
+                .iter()
+                .map(|p| format!("{}#{}", p.repo, p.number))
+                .collect::<Vec<_>>()
+        };
+        let one = Evidence {
+            prs: vec![pr_in("o/app", 101, NOW), pr_in("o/app", 10, NOW - 1)],
+            repos: vec!["o/app".into()],
+            ..Evidence::default()
+        };
+        // One repository: a bare number names it, and only as a whole number.
+        assert_eq!(numbers("#101", &one), ["o/app#101"]);
+        assert_eq!(numbers("#10", &one), ["o/app#10"]);
+        assert_eq!(numbers("#10|#101", &one), ["o/app#101", "o/app#10"]);
+        // Two repositories sharing number 101: a bare number names neither,
+        // the qualified pattern names its own.
+        let two = Evidence {
+            prs: vec![pr_in("o/app", 101, NOW), pr_in("o/web", 101, NOW - 1)],
+            repos: vec!["o/app".into(), "o/web".into()],
+            ..Evidence::default()
+        };
+        assert_eq!(numbers("#101", &two), Vec::<String>::new());
+        assert_eq!(numbers("app#101", &two), ["o/app#101"]);
+        assert_eq!(numbers("o/web#101", &two), ["o/web#101"]);
+        // Without the repositories given, those of the pull requests count.
+        let unsaid = Evidence {
+            repos: Vec::new(),
+            ..two
+        };
+        assert_eq!(numbers("#101", &unsaid), Vec::<String>::new());
     }
 
     #[test]
