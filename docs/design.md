@@ -54,6 +54,7 @@ The requirements this design has to satisfy, and the sections that meet them:
 | Pull-based operations first-class from the start; Forgejo first-class, not the only forge | Sections 22, 21.3, 17 (P0, F0) |
 | Less autonomy, more checkpoints with named experts, and evidence-based validation for sessions on smaller or local models | Section 29 |
 | Work a specialist model makes better (illustration, animation, video, voice, music, research) is handed to it from a session | Section 40 |
+| Zombies (work that looks alive and is not) come with running many agents; processes that recur become deterministic engineering, the work graph holds the rest together, and a hunter clears what remains | [zombies.md](zombies.md), section 43 |
 
 ## 3. Components
 
