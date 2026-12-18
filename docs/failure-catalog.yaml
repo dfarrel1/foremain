@@ -1,21 +1,30 @@
 # Orchestration failure catalog: one entry per failure mode.
-# Human-readable copy and the rules for using it: docs/failure-catalog.md.
-# Rows of the detailed occurrence list: docs/workgraph-failure-modes.md (F-numbers in `related`).
+# Human-readable copy: docs/failure-catalog.md.
+# A reference list, not rules: each threshold is a sentence, and a rule that
+# fires on one needs it as fields (metric, comparison, value, duration) first.
+# Rows of the detailed occurrence list: docs/workgraph-failure-modes.md
+# (F-numbers in `related`; empty when the occurrences have no row there).
 #
 # Fields:
 #   id            stable identifier, FM-NN
 #   mechanism     the foremAIn mechanism that owns detection and prevention
-#   status        that mechanism's status for this mode, in design.md's words:
-#                 built | written | designed
+#   status        detection: and prevention: each, as the entry words them:
+#                 written  code does what the entry says
+#                 partly   code does a narrower part; the rest is not written
+#                 designed a design.md section describes it; no code does
+#                 proposed only this catalog describes it
 #   detection     signal: what a model-free script measures
 #                 threshold: when it fires (defaults; every value is configurable)
 #                 source: the artifact it reads
 #   prevention    the structural change that removes the cause
-#   seen_count    distinct occurrences in the window; `recurring` marks a daily habit
-#   first_seen, last_seen   bounded by the window
+#   seen_count    distinct occurrences in the program's records over about four
+#                 months to `window.end` (see `window.note`); `recurring` marks a daily habit
+#   first_seen, last_seen   bounded by `window.start` and `window.end`: a mode first
+#                 seen before `window.start` shows `window.start`
 window:
   start: 2026-11-18
   end: 2026-12-18
+  note: "Counts come from workgraph-failure-modes.md, which covers about four months to 2026-12-08, and the inchworm reviews, capacity and stall records after it. A count that is the total of its failure-log rows includes occurrences from before window.start."
 version: 1
 modes:
   # ---------------------------------------------------------------- placement
@@ -23,7 +32,9 @@ modes:
     name: "Sessions pile onto the default machine"
     mechanism: placement
     design_ref: "design.md 31.4, 30.8"
-    status: designed
+    status:
+      detection: partly
+      prevention: partly
     detection:
       signal: "1-minute load divided by cores on one machine, while another machine in the fleet is under a quarter loaded"
       threshold: "load/cores > 2 for 15 min and another machine < 0.25"
@@ -38,7 +49,9 @@ modes:
     name: "New capacity sits empty"
     mechanism: placement
     design_ref: "design.md 31.4, 45.3"
-    status: designed
+    status:
+      detection: partly
+      prevention: partly
     detection:
       signal: "a machine with a live heartbeat, no sessions and near-zero load while another machine is overloaded or ready nodes have no owner"
       threshold: "load < 0.1 and 0 sessions for 60 min while any FM-01 or FM-03 signal holds"
@@ -51,8 +64,10 @@ modes:
   - id: FM-03
     name: "Idle capacity while ready work waits"
     mechanism: hunger
-    design_ref: "design.md 31.4; zombies.md (hunger)"
-    status: designed
+    design_ref: "design.md 46; zombies.md (hunger)"
+    status:
+      detection: partly
+      prevention: partly
     detection:
       signal: "idle sessions or free runner slots while ready nodes have no live owner"
       threshold: "idle sessions > 5, or slots in use < 25 percent, while ready unowned nodes > 0 for 15 min"
@@ -66,7 +81,9 @@ modes:
     name: "Usage burned on one account while others sit unused"
     mechanism: keeper
     design_ref: "design.md 31.3, 31.5"
-    status: written
+    status:
+      detection: partly
+      prevention: partly
     detection:
       signal: "per-account burn rate projected to the window's reset against the room left"
       threshold: "projected exhaustion before reset on one account while another account has > 50 percent room"
@@ -80,7 +97,9 @@ modes:
     name: "Sessions stop at the usage-limit menu and stay there"
     mechanism: keeper
     design_ref: "design.md 31.3"
-    status: written
+    status:
+      detection: written
+      prevention: partly
     detection:
       signal: "usage-limit text on screen, and the account's reset time has passed or another account has room"
       threshold: "5 min at the menu"
@@ -95,7 +114,9 @@ modes:
     name: "An account move kills or strands the session it moves"
     mechanism: keeper
     design_ref: "design.md 31.3.1"
-    status: written
+    status:
+      detection: partly
+      prevention: written
     detection:
       signal: "a session exits, or no turn starts, within minutes of a move; a successor started on an account at its limit"
       threshold: "no turn within 2 min of the move"
@@ -104,12 +125,14 @@ modes:
     seen_count: 6
     first_seen: 2026-12-08
     last_seen: 2026-12-15
-    related: [F155, F187, F189]
+    related: [F155]
   - id: FM-07
     name: "A usage or capacity reader fails and nobody knows"
     mechanism: keeper
     design_ref: "design.md 31.2"
-    status: written
+    status:
+      detection: partly
+      prevention: partly
     detection:
       signal: "a reader returns unknown for an account or machine"
       threshold: "unknown on 2 consecutive passes"
@@ -119,12 +142,14 @@ modes:
     recurring: true
     first_seen: 2026-12-09
     last_seen: 2026-12-18
-    related: [F201]
+    related: []
   - id: FM-08
     name: "Per-session pollers exhaust shared budgets"
     mechanism: work graph
     design_ref: "design.md 43.5"
-    status: written
+    status:
+      detection: proposed
+      prevention: partly
     detection:
       signal: "forge API remaining calls; poller processes per machine; CPU held by status readers"
       threshold: "API remaining < 10 percent of the hour; poller CPU > 1 core"
@@ -138,7 +163,9 @@ modes:
     name: "Waiting done inside model turns"
     mechanism: work graph
     design_ref: "design.md 43.3, 25.5"
-    status: written
+    status:
+      detection: written
+      prevention: partly
     detection:
       signal: "tool calls that are sleep, until or polling loops; turns that only poll"
       threshold: "a single call waiting > 60 s"
@@ -153,7 +180,9 @@ modes:
     name: "Timed prompts that change nothing"
     mechanism: work graph
     design_ref: "design.md 43.3"
-    status: written
+    status:
+      detection: proposed
+      prevention: partly
     detection:
       signal: "a scheduled prompt or alert injected into a session whose turn takes no action; an identical alert body repeated"
       threshold: "3 no-action turns in a row; the same alert body twice with no state change"
@@ -168,7 +197,9 @@ modes:
     name: "Sessions restart into a nearly full context"
     mechanism: keeper
     design_ref: "design.md 25.1, 36"
-    status: designed
+    status:
+      detection: partly
+      prevention: partly
     detection:
       signal: "context size at a session's first calls; size of the resume files it reads; calls above the context budget"
       threshold: "context > 50 percent of the ceiling within 10 calls of start; resume file > 40 KB; any call > 200k"
@@ -183,8 +214,10 @@ modes:
   - id: FM-12
     name: "Processes outlive the session that started them"
     mechanism: zombie hunter
-    design_ref: "zombies.md"
-    status: designed
+    design_ref: "design.md 49; zombies.md"
+    status:
+      detection: written
+      prevention: designed
     detection:
       signal: "listening sockets and processes whose starting session has ended"
       threshold: "any, older than 30 min past the session's end"
@@ -197,8 +230,10 @@ modes:
   - id: FM-13
     name: "Runaway process burns cores after its run ended"
     mechanism: zombie hunter
-    design_ref: "zombies.md"
-    status: designed
+    design_ref: "design.md 49; zombies.md"
+    status:
+      detection: partly
+      prevention: proposed
     detection:
       signal: "a process at near a full core whose job or session has ended, or many identical command lines at a core each"
       threshold: "> 90 percent of a core for 30 min with no live parent run"
@@ -211,8 +246,10 @@ modes:
   - id: FM-14
     name: "A stopped service leaves its registration live"
     mechanism: zombie hunter
-    design_ref: "zombies.md"
-    status: designed
+    design_ref: "design.md 49; zombies.md"
+    status:
+      detection: proposed
+      prevention: proposed
     detection:
       signal: "a service unit inactive while its external registration (runner, lock, lease) still reads online"
       threshold: "5 min"
@@ -226,7 +263,9 @@ modes:
     name: "Claims and leases held by dead owners"
     mechanism: zombie hunter
     design_ref: "design.md 45.4, 21.5; drift.md owner_down"
-    status: written
+    status:
+      detection: written
+      prevention: partly
     detection:
       signal: "a claim, lease or register row whose holder has no live session"
       threshold: "holder down for 30 min"
@@ -240,7 +279,9 @@ modes:
     name: "One session's cleanup destroys other sessions' state"
     mechanism: guards
     design_ref: "design.md 13.3"
-    status: designed
+    status:
+      detection: partly
+      prevention: partly
     detection:
       signal: "a pattern kill, prune or glob delete on a host or remote shared by several sessions"
       threshold: "any"
@@ -255,7 +296,9 @@ modes:
     name: "The owner's agent has exited and nothing restarts it"
     mechanism: keeper
     design_ref: "drift.md owner_down, lead_down"
-    status: written
+    status:
+      detection: partly
+      prevention: partly
     detection:
       signal: "the pane of a node's owner (or the lead) has no agent process"
       threshold: "1 min"
@@ -270,7 +313,9 @@ modes:
     name: "A context-limit successor never starts, or starts twice"
     mechanism: keeper
     design_ref: "design.md 8.1 (sessions handoff), 45.4"
-    status: designed
+    status:
+      detection: proposed
+      prevention: partly
     detection:
       signal: "a handoff record newer than its session's last turn with no live successor; two live sessions for one lane"
       threshold: "5 min without a successor; any second holder"
@@ -284,7 +329,9 @@ modes:
     name: "Unattended sessions stop at dialogs and permission prompts"
     mechanism: lens/asks
     design_ref: "design.md 29.4"
-    status: designed
+    status:
+      detection: partly
+      prevention: partly
     detection:
       signal: "known dialog or permission text on screen and no output"
       threshold: "5 min"
@@ -299,7 +346,9 @@ modes:
     name: "Messages addressed to sessions that have ended"
     mechanism: bus
     design_ref: "design.md 12, 21"
-    status: designed
+    status:
+      detection: proposed
+      prevention: designed
     detection:
       signal: "messages addressed to a session id with no live process"
       threshold: "any; daily share above 5 percent"
@@ -314,7 +363,9 @@ modes:
     name: "Idle sessions never receive their messages"
     mechanism: bus
     design_ref: "design.md 9, 43.6 (wake)"
-    status: written
+    status:
+      detection: proposed
+      prevention: partly
     detection:
       signal: "an unread addressed message to a session idle at its prompt"
       threshold: "5 min"
@@ -328,8 +379,10 @@ modes:
   - id: FM-22
     name: "Text left unsent in a session's input line"
     mechanism: bus
-    design_ref: "design.md 9"
-    status: designed
+    design_ref: "design.md 9, 26.7"
+    status:
+      detection: designed
+      prevention: partly
     detection:
       signal: "a non-empty input line with no turn started"
       threshold: "10 min"
@@ -344,7 +397,9 @@ modes:
     name: "Delivery or success claimed without a receipt"
     mechanism: bus
     design_ref: "design.md 9; drift.md order_unacked"
-    status: written
+    status:
+      detection: partly
+      prevention: partly
     detection:
       signal: "a delivery or action reported as done with no recipient turn, read receipt or observed state change"
       threshold: "any"
@@ -358,7 +413,9 @@ modes:
     name: "Bus transport loses, duplicates or refuses messages"
     mechanism: bus
     design_ref: "design.md 12.1"
-    status: written
+    status:
+      detection: partly
+      prevention: partly
     detection:
       signal: "one-direction event lag between peers; duplicate event ids; non-zero send exit; addresses that resolve to no recipient"
       threshold: "lag > 300 s; any duplicate; any failed send"
@@ -372,7 +429,9 @@ modes:
     name: "A decision recorded where the enforcing tool does not read"
     mechanism: shadow graph
     design_ref: "drift.md (claims and orders)"
-    status: designed
+    status:
+      detection: proposed
+      prevention: designed
     detection:
       signal: "a hold, merge order or handover found only in a file or bus post, while the tool that must obey it reads another channel"
       threshold: "any open pull request with a hold or order that is not on the forge"
@@ -387,7 +446,9 @@ modes:
     name: "Orders that never take effect"
     mechanism: work graph
     design_ref: "drift.md order_unacked, untracked_order"
-    status: written
+    status:
+      detection: written
+      prevention: partly
     detection:
       signal: "an order with no matching artifact or state change from its owner"
       threshold: "no acknowledgement within 2 min; no artifact within 30 min"
@@ -402,7 +463,9 @@ modes:
     name: "Coordinators relay claims as fact without checking"
     mechanism: shadow graph
     design_ref: "drift.md claimed_not_verified"
-    status: written
+    status:
+      detection: partly
+      prevention: partly
     detection:
       signal: "a reported state (merged, pushed, done, stalled, absent) that the artifact contradicts"
       threshold: "any"
@@ -416,7 +479,9 @@ modes:
     name: "Hand-written status drifts from reality"
     mechanism: work graph
     design_ref: "design.md 43.3 (status.json)"
-    status: written
+    status:
+      detection: proposed
+      prevention: written
     detection:
       signal: "a status page older than its refresh interval, or its counts differ from the graph's evaluation"
       threshold: "age > 2 refresh intervals; any count mismatch"
@@ -430,7 +495,9 @@ modes:
     name: "Work outside the graph is silently dropped"
     mechanism: work graph
     design_ref: "drift.md untracked_order; design.md 43.5 (discovery)"
-    status: written
+    status:
+      detection: partly
+      prevention: proposed
     detection:
       signal: "briefs, handoff notes, staged commits, pushed branches and open pull requests that map to no node"
       threshold: "30 min without a node"
@@ -444,7 +511,9 @@ modes:
     name: "Two actors on one piece of work"
     mechanism: fleet failover
     design_ref: "design.md 45.4"
-    status: written
+    status:
+      detection: proposed
+      prevention: partly
     detection:
       signal: "two live sessions, pull requests or jobs for one node or lane; directives to one lane from more than one sender"
       threshold: "any"
@@ -458,7 +527,9 @@ modes:
     name: "Detectors raise false or flapping stalls"
     mechanism: shadow graph
     design_ref: "drift.md (classes, calibration)"
-    status: written
+    status:
+      detection: proposed
+      prevention: partly
     detection:
       signal: "alerts cleared without action; alerts alternating with clears for one node; stalls raised on cancelled jobs or on nodes waiting on an outside party"
       threshold: "precision below 80 percent per rule per week"
@@ -472,7 +543,9 @@ modes:
     name: "Blockers reported only where nobody reads"
     mechanism: work graph
     design_ref: "design.md 43.9 (dag claim)"
-    status: written
+    status:
+      detection: proposed
+      prevention: proposed
     detection:
       signal: "a lane's own status file or window says blocked, with no claim or ask on the bus; pushed branches with no pull request"
       threshold: "30 min"
@@ -487,7 +560,9 @@ modes:
     name: "Approved, green work does not merge"
     mechanism: shadow graph
     design_ref: "drift.md (merge-queue entry); design.md 43.7"
-    status: designed
+    status:
+      detection: partly
+      prevention: designed
     detection:
       signal: "a pull request with every required verdict and check at its head that is not queued; merges per hour at zero while ready pull requests exist; an ejection whose cause has cleared"
       threshold: "5 min unqueued; 0 merges in 60 min with ready > 3"
@@ -502,7 +577,9 @@ modes:
     name: "Merges over red checks, blocks or a stale verdict"
     mechanism: shadow graph
     design_ref: "drift.md merged_over_block, ready_but_red"
-    status: written
+    status:
+      detection: partly
+      prevention: designed
     detection:
       signal: "merged while a BLOCK named the head, with a PASS for another head, with fewer than the required verdicts, or with an expected check red or missing"
       threshold: "any"
@@ -516,7 +593,9 @@ modes:
     name: "Review is the bottleneck"
     mechanism: placement
     design_ref: "design.md 31.4 (constraint)"
-    status: designed
+    status:
+      detection: designed
+      prevention: designed
     detection:
       signal: "pull requests ready for review with no verdict; open asks per reviewer"
       threshold: "30 min without a verdict on the critical path; > 3 open asks per reviewer"
@@ -530,7 +609,9 @@ modes:
     name: "The author's identity makes the required approval impossible"
     mechanism: lens/asks
     design_ref: "design.md 29.4"
-    status: designed
+    status:
+      detection: proposed
+      prevention: designed
     detection:
       signal: "pull request author equals the only eligible code-owner approver; reviews posted from the author's account"
       threshold: "any"
@@ -544,7 +625,9 @@ modes:
     name: "A broken base is chased in every pull request"
     mechanism: work graph
     design_ref: "design.md 43"
-    status: designed
+    status:
+      detection: proposed
+      prevention: designed
     detection:
       signal: "the same check failing on main and on many pull requests at once"
       threshold: "1 check red on main and on > 3 pull requests"
@@ -559,7 +642,9 @@ modes:
     name: "Long runs repeated to find one defect per run"
     mechanism: inchworm
     design_ref: "design.md 38, 15.10"
-    status: written
+    status:
+      detection: written
+      prevention: partly
     detection:
       signal: "one job class failing twice or more, each time at a different step, with no passing probe of the failed step between runs"
       threshold: "second long run after a failure with no probe pass"
@@ -569,12 +654,14 @@ modes:
     recurring: true
     first_seen: 2026-12-08
     last_seen: 2026-12-18
-    related: [F96, F181]
+    related: [F96]
   - id: FM-39
     name: "Held runs and probes that do not match the run"
     mechanism: inchworm
     design_ref: "design.md 38.2"
-    status: written
+    status:
+      detection: written
+      prevention: partly
     detection:
       signal: "a held run whose probe passed under another class name or commit; a held run nobody reads"
       threshold: "held > 10 min"
@@ -583,13 +670,15 @@ modes:
     seen_count: 5
     first_seen: 2026-12-08
     last_seen: 2026-12-11
-    related: [F98, F176]
+    related: [F98]
   # --------------------------------------------------------- remote workers
   - id: FM-40
     name: "A runner pool judged by load, not by results"
     mechanism: remote workers
     design_ref: "design.md 23.7, 23.10"
-    status: designed
+    status:
+      detection: designed
+      prevention: designed
     detection:
       signal: "job failure rate on a pool against the hosted baseline for the same workflows; queued jobs against the pool's cap"
       threshold: "failure rate > baseline + 10 points over 10 jobs; queue > 2x cap"
@@ -603,7 +692,9 @@ modes:
     name: "Work placed where the credentials cannot finish it"
     mechanism: placement
     design_ref: "design.md 23.4, 45.7"
-    status: designed
+    status:
+      detection: proposed
+      prevention: designed
     detection:
       signal: "permission refusals by machine and token; pushed branches with no pull request; unsigned commits"
       threshold: "1 refusal per action kind per machine"
@@ -617,7 +708,9 @@ modes:
     name: "Secrets printed into agent sessions"
     mechanism: guards
     design_ref: "design.md 13.3, 39.6"
-    status: designed
+    status:
+      detection: proposed
+      prevention: partly
     detection:
       signal: "commands that print process environments or container environments; secret-shaped values in tool output"
       threshold: "any"
