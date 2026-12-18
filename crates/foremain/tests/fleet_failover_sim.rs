@@ -176,24 +176,37 @@ fn host_b_never_proposes(b: &Machine) {
     b.reconfigure("severed_after: 3s", "severed_after: 60s");
 }
 
+/// On a loaded runner the opening keeper passes take seconds, so host-c's
+/// heartbeat can pass host-a's 3s `severed_after` and 5s `failover_after` before
+/// the test starts to record host-a's passes. host-a judges with long limits
+/// until the opening is done, so it cannot propose a move in a pass the test
+/// does not record.
+fn host_a_waits(a: &Machine) {
+    a.reconfigure("severed_after: 3s", "severed_after: 60s");
+    a.reconfigure("failover_after: 5s", "failover_after: 600s");
+}
+
+fn host_a_judges(a: &Machine) {
+    a.reconfigure("severed_after: 60s", "severed_after: 3s");
+    a.reconfigure("failover_after: 600s", "failover_after: 5s");
+}
+
 #[test]
 fn a_silent_machines_lanes_move_start_elsewhere_and_its_work_is_rescued_on_return() {
     let tmp = tempfile::tempdir().unwrap();
     let (a, b, c, project) = fleet(&tmp);
     host_b_never_proposes(&b);
+    host_a_waits(&a);
 
-    // Every machine's keeper writes its heartbeat. On a loaded runner one
-    // pass takes seconds, so host-c's heartbeat is older than the 3s
-    // severed_after by the time host-a reads status: host-a judges liveness
-    // with 60s for this check only, then goes back to 3s.
+    // Every machine's keeper writes its heartbeat, and host-a sees all three
+    // live before it judges with the short limits again.
     for m in [&c, &a, &b] {
         m.keeper();
     }
-    a.reconfigure("severed_after: 3s", "severed_after: 60s");
     assert_eq!(a.run(&["fleet", "sync"]).0, 0);
     let (_, out, _) = a.run(&["fleet", "status"]);
     assert_eq!(out.matches(" live ").count(), 3, "{out}");
-    a.reconfigure("severed_after: 60s", "severed_after: 3s");
+    host_a_judges(&a);
 
     // host-c goes silent. The others' keepers carry on each second: once
     // host-c has been silent past failover_after, host-a, the first live
@@ -284,9 +297,11 @@ fn a_lane_with_no_room_at_the_move_is_placed_when_a_machine_has_room() {
     let tmp = tempfile::tempdir().unwrap();
     let (a, b, c, _) = fleet(&tmp);
     host_b_never_proposes(&b);
+    host_a_waits(&a);
     for m in [&c, &a, &b] {
         m.keeper();
     }
+    host_a_judges(&a);
 
     // host-a, the proposer, asks for more free disk than any machine has,
     // so when host-c goes silent no machine has room for its lanes.
