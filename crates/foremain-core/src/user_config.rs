@@ -47,6 +47,7 @@ pub const SECTIONS: &[(&str, &str)] = &[
         "serve: the phone server's address, origin and push",
     ),
     ("sessions", "sessions: machines, accounts, terminal and bus"),
+    ("status", "status: the efforts file, focus and repositories"),
     ("team", "team: the membership check"),
     ("wait_in_turn", "hook: the wait-in-turn guard"),
 ];
@@ -115,6 +116,9 @@ pub struct UserConfigFile {
     /// Sessions: machines, accounts, terminal and bus.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sessions: Option<serde_json::Value>,
+    /// Status: the efforts file, focus and repositories.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub status: Option<serde_json::Value>,
     /// Team: the membership check.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub team: Option<serde_json::Value>,

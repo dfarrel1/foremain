@@ -39,6 +39,7 @@ foremain bus service status  json:-
 foremain bus status  json:json  --bus= --json --line
 foremain bus repair  json:-  --peer= --host= --wait= --force
 foremain status  json:json  --json
+foremain status efforts  json:json  --json
 foremain top  json:json  --json --hosts= --once --width= --queue= --machine=
 foremain lens  json:json  --harness= --session= --limit= --once --json --guide --ollama-addr= --ollama-model=
 foremain asks  json:-

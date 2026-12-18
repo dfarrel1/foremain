@@ -391,6 +391,7 @@ Every subcommand prints `--json` where its output is data. Every refusal prints 
 | `abusd run\|check\|keygen\|tls` | Sync buses between computers | `abusd` |
 | `foremain top [--hosts a,b] [--once] [--json [--queue <dir> --machine <name>]]` | Live view of every session and job on this and other computers, grouped needs you, working, stuck or stopped, waiting; account usage; bus health (27) | `session-top`, `claude-accounts`, the job-runner rows script |
 | `foremain status [--json]` | One line each: job runners' slots and queue, jobs the inchworm check holds, stalled sessions, open pull requests' checks (25.5); the keeper posts it to `sessions.bus` (topic `status`) every 3 minutes when a line changed | A coordinator's periodic status turn |
+| `foremain status efforts [--json]` | Every effort of the configured efforts file, grouped focus, open, parked, complete, by priority; each with its status derived from its lane's session, its bus posts and its pull requests, when it last moved and what moved it, stale past an hour (section 50). At a terminal, `foremain status` shows the board above its lines | A hand-built status page |
 | `foremain lens [--harness <h>] [--session <id>] [--once\|--json] [--guide]` | Terminal side pane for any harness: this computer's live sessions, open asks, and each hook call as it happens (command or path, and whether a guard refused it), from the activity streams (12). `--guide` adds a two-sentence summary from a local model endpoint (10) | lens activity view (Claude only) |
 | `foremain asks [raise <question>\|list\|answer <id>\|dismiss <id>]` | The needs-you queue: any agent raises an ask from its shell; a person answers in a terminal, lens or the phone; answers are delivered into the asking session's next turn | lens needs-you queue (Claude only) |
 | `foremain map [<repo>]` | Text work map: tracks, sessions, open asks, recent bus traffic | lens work maps |
@@ -456,7 +457,7 @@ Dropped, because nothing calls them: `work cluster`, `role`, `file claim`, `deci
 | Scope | File | Notes |
 |---|---|---|
 | Repo | `.foremain.yaml` at the repo root, committed; `schema_version: 2` | Keys: `trunk`, `tracker_dir` (default `.foremain/tracks`), `bus`, `check`, `check_timeout`, `master_readonly`, `records` (ADR/finding dirs, opt-in), `autonomous_allowlist` (no default), `policies` (opt-in guards), `harnesses` (which adapters the repo expects), `forge` (`kind: github\|forgejo\|gitea\|gitlab\|none`, `url`, `repo`; detected from the remote when absent; credentials only as `secrets` references), `git` (`require_signed`, `require_dco`). `foremain config migrate` converts `.claude/agent-workflow.yaml`; version 1 is read until 1.0 |
-| User | `${XDG_CONFIG_HOME:-~/.config}/foremain/config.yaml` | `sessions` (machines, terminal, keeper, overwatch harness, `browser_profiles`: each browser profile and the Claude, GitHub and other accounts signed in to it, 37.3), `lens`, `serve` (listener, proxy, TLS files, push channel), `security` (extension points, section 14), `inchworm` (`stable`, `records`, `ledger`, `done_dir`, `max_age_min`; section 13.3), `wait_in_turn` (`guard`; section 13.3), `dag` (`graphs`, `every`, `relay_root`, `token_env`, `github_budget`, `cache_ttl`, `bus`; section 43), `fun`, knobs |
+| User | `${XDG_CONFIG_HOME:-~/.config}/foremain/config.yaml` | `sessions` (machines, terminal, keeper, overwatch harness, `browser_profiles`: each browser profile and the Claude, GitHub and other accounts signed in to it, 37.3), `lens`, `serve` (listener, proxy, TLS files, push channel), `security` (extension points, section 14), `inchworm` (`stable`, `records`, `ledger`, `done_dir`, `max_age_min`; section 13.3), `wait_in_turn` (`guard`; section 13.3), `dag` (`graphs`, `every`, `relay_root`, `token_env`, `github_budget`, `cache_ttl`, `bus`; section 43), `status` (`efforts`, `focus`, `repos`, `bus`, `token_env`; section 50), `fun`, knobs |
 | Environment | `FOREMAIN_*` | One-run overrides; `FOREMAIN_HARNESS`, `FOREMAIN_SESSION_ID`, `FOREMAIN_OWNER`, `FOREMAIN_AGENT_NAME` (the agent named on bus messages) |
 
 The repo marker and track records move out of `.claude/` because they belong to the repo, not to one harness.
@@ -4693,6 +4694,63 @@ Each step is one pull request with its tests. The fixtures are hand hunts on a r
 | HZ3 | `hunt --clean`: save, clean and reset per kind |
 | HZ4 | The keeper's dry run and `hunt.auto`; goldilocks' idle-session step calls the rule of 49.2 and gains the `wake` card |
 
+## 50. The status surface: efforts, live
+
+**Status:** written: the effort board and `foremain status efforts` (50.2 to 50.4, step S1), with unit tests in `crates/foremain-core/src/effort_board.rs` and `crates/foremain/src/status_efforts.rs`. Designed: the served page with pushed updates (S2), asking about an effort, a pull request, a lane or a machine (S3), and links to and from the work graph, the zombie hunter, hunger and placement (S4).
+
+A program run by many lanes keeps a list of its efforts. A person needs to see, at any moment, which efforts are moving, which are held, which are waiting their turn and which are done, and to ask what is going on with one of them. The status surface answers both from artifacts: the lanes' sessions, the bus, the forge and the work graph. A note in the list is shown and never read as status, so a claim in a note cannot make an effort look done or moving (failure modes F14, F115, F125 and F126 in `docs/workgraph-failure-modes.md`).
+
+### 50.1 Terms
+
+| Term | Meaning |
+|---|---|
+| efforts file | the program's list of efforts, one row each, kept by its coordinator |
+| row | one line of the efforts file: id, owner lane, `open`, `held` or `closed`, title, and a pattern naming the row's jobs, pull requests and bus posts |
+| focus | the efforts a person chose to work first, in priority order, each made of one or more rows |
+| moved | the newest artifact that names a row: a bus post or a pull request update |
+| stale | an open row that has not moved for an hour |
+
+### 50.2 Inputs
+
+- **The efforts file**, `status.efforts`: tab-separated; lines starting with `#` are comments. The pattern is a regular expression; the row's id always matches as a whole word too. A line that cannot be read (too few fields, an unknown state, a repeated id) is named under the board and skipped; the other rows still show. `[P<n>]` in a title is the row's priority.
+- **The focus**, `status.focus`: a list of `{name, rows}` in priority order. A focus id the file does not hold is named under its effort.
+- **Lanes**: the sessions `top` shows (27.2), on this computer, on `sessions.machines` and from published summaries. A lane is a session's tab name, else its label; the row's owner names it.
+- **Bus posts**: the recent posts of `status.bus`, else `sessions.bus`.
+- **Pull requests**: the newest 100 of each repository in `status.repos`, in any state, through the work graph's GitHub reader (43) with its cache (two minutes) and a budget of 20 calls a read, as `gh` is logged in or with the token `status.token_env` names.
+
+A source that cannot be read is named under the board; the board is still built from the others.
+
+### 50.3 Status, derived
+
+| Status | When |
+|---|---|
+| complete | the row is `closed` |
+| held | the row is `held` |
+| active | the row is `open`, and something moved within the hour or its owner lane is busy |
+| queued | the row is `open`, nothing moved within the hour and its owner lane is not busy |
+
+A focus effort is complete when all its rows are, active when any open row is, held when all its open rows are, and queued otherwise. Each row and effort shows when it last moved and what moved it (`bus <id>`, `pr <repo>#<n>`). An open row is stale when it has not moved for an hour, even when its lane is busy: a busy lane that names the row in nothing it posts or pushes is not shown as progress.
+
+### 50.4 Order
+
+The board has four groups, each left out when empty: **focus** (the focus efforts in their configured order), **open** (open rows in no focus effort), **parked** (held rows in no focus effort) and **complete** (complete focus efforts and closed rows), always last. Within open, parked and complete, rows are ordered by priority, lower first, untagged after, then by their line in the file.
+
+`foremain status efforts` prints one line per effort, with its rows under a focus effort, and `--json` prints the board as the `status-efforts` output (v1): each row with its lanes, its newest 8 pull requests with state and checks, and its newest 5 bus posts. At a terminal, `foremain status` prints the board above its own lines; piped output and `--json` are unchanged, so the keeper's post on change (25.5) is unaffected.
+
+### 50.5 The page, asking, and links (designed)
+
+- **The page** is served by `foremain serve` (11) at `/status`, in the design of the hand-built page it replaces: a left contents rail, a stage bar per effort, a verdict per group and light and dark themes. The server watches the efforts file, the bus and the keeper's pull request reads and pushes each change to the open page over its event stream; a row's "last moved" age counts up in the page and turns stale at an hour without a reload.
+- **Asking**: `foremain ask "<question or id>"` and the page's ask box call one function that answers from the board: the row or effort it names, its owner lane's state and machine, its newest pull requests with state and checks, its last bus posts with their ids, what it waits on, and the work graph's verified-or-claimed state for its node. Each fact cites its source. The answer is assembled from data; no model is called.
+- **Links, both ways**: each effort links to its node in the work graph (43, verified against claimed), to the zombie hunter's sessions on its lane that look alive and are not, to hunger's view of the lanes it may get and why it waits (46), and to placement's record of which machine its lanes run on and why (48). Each of those views links back to the effort.
+
+### 50.6 Build order
+
+| Step | Builds |
+|---|---|
+| S1 | The board (`foremain_core::effort_board`), `foremain status efforts`, the `status` config section, the board above `foremain status` at a terminal |
+| S2 | The page at `/status` in `foremain serve`, pushed updates, ages that count up |
+| S3 | `foremain ask` and the page's ask box |
+| S4 | Links to and from the work graph, the zombie hunter, hunger and placement |
 ## 51. Coordination: predicting, learning and reducing it
 
 **Status:** designed. No part of this section has code. It reads the work graph (43), its duration model and forecast ([workgraph.md](workgraph.md)), the actual layer ([drift.md](drift.md)), hunger (46) and placement (48). The duration model (`crates/workgraph/src/dist.rs`), the forecast and the readers for the bus, pull requests and the merge queue are written.

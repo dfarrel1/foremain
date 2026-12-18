@@ -57,6 +57,7 @@ pub mod sessions;
 pub mod shim;
 pub mod skills_install;
 pub mod status_cmd;
+pub mod status_efforts;
 pub mod team_cmd;
 pub mod tools;
 pub mod track_cmd;
@@ -241,8 +242,8 @@ pub const COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         name: "status",
         area: Area::Sessions,
-        about: "Job runners' slots, held jobs, stalled sessions and open pull requests' checks; posted to the bus by the keeper when a line changes",
-        verbs: &[],
+        about: "Job runners' slots, held jobs, stalled sessions and open pull requests' checks; posted to the bus by the keeper when a line changes; `status efforts`: the effort board",
+        verbs: &["efforts"],
         command: |_| status_cmd::command(),
         run: |m, ctx, io| Code::Injected(status_cmd::run(m, ctx, io)),
     },

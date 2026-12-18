@@ -59,6 +59,9 @@
     "sessions": {
       "description": "Sessions: machines, accounts, terminal and bus."
     },
+    "status": {
+      "description": "Status: the efforts file, focus and repositories."
+    },
     "team": {
       "description": "Team: the membership check."
     },
