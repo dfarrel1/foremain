@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use foremain_core::fleet::{self, FleetConfig, Liveness, MachineFile};
-use foremain_core::session_view::ago;
+use foremain_core::session_view::{Row, ago};
 use foremain_workgraph::WorkGraph;
 use foremain_workgraph::goldilocks::{self, Kind, Ready, Report};
 use foremain_workgraph::hunger::{self, Allowed, Entry, Level, Limits, Overrides};
@@ -691,13 +691,17 @@ pub fn keeper_pass(sctx: &SCtx) -> Option<String> {
             return Ok(());
         }
         let (passes, _) = last_passes(sctx);
+        let mut machines = with_own(sctx, &fleet, store.as_ref(), others);
         // Marked whether or not this machine acts: the marks also decide
         // which idle sessions the cards hand off rather than stop.
         if let (Some(s), Some(ps)) = (&store, &passes) {
             let statuses: Vec<Status> = ps.iter().map(|(_, st)| st.clone()).collect();
-            crate::hunger_act::mark_nodes(s, &statuses)?;
+            let sessions: Vec<(&str, &[Row])> = machines
+                .iter()
+                .map(|m| (m.machine.as_str(), m.top.sessions.as_slice()))
+                .collect();
+            crate::hunger_act::mark_nodes(s, &statuses, &sessions)?;
         }
-        let mut machines = with_own(sctx, &fleet, store.as_ref(), others);
         hold_nodes(store.as_ref(), &mut machines);
         let up = u32::try_from(machines.len()).unwrap_or(u32::MAX);
         let allowed = hunger::allowed(all.last(), &limits, up, sctx.now);
