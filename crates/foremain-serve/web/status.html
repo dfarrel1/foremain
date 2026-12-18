@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Status</title>
+<link rel="stylesheet" href="/status.css">
+<script src="/status.js" defer></script>
+</head>
+<body>
+<header class="top">
+<h1>Status</h1>
+<span id="live" class="mute">connecting</span>
+<button id="theme" type="button" aria-label="Switch between light and dark">Light / dark</button>
+</header>
+<p id="note" class="mute" hidden>This page reads the board with this browser's device key. Pair it on <a href="/">the phone page</a> first.</p>
+<div id="board" class="board" aria-live="polite"></div>
+</body>
+</html>

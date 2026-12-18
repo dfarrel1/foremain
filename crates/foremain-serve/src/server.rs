@@ -9,6 +9,9 @@
 //! | `POST /api/bus` | a paired device | post `info` or `warn`; `to` is a bus recipient, a bare session id meaning `session:<id>` |
 //! | `POST /api/drive/start` | a paired device with a drive grant | start a session from a saved brief (design 42.5) |
 //! | `POST /api/drive/send`, `/stop` | a paired device with a drive grant | send text to, or stop, a session it started; a stop leaves the grant |
+//! | `GET /status`, `/status.js`, `/status.css` | anyone | the status page shell (design 50.5); it shows nothing until a paired device's key reads the board |
+//! | `GET /api/status` | a paired device | the effort board as `{digest, html, at}` (design 50) |
+//! | `GET /api/status/stream` | a paired device | the same, pushed as server-sent events each time the board changes |
 //! | `GET /api/push` | a paired device | whether Web Push is on, and the VAPID public key |
 //! | `POST /api/push/subscribe`, `/unsubscribe` | a paired device | store or drop this browser's push subscription |
 //!
@@ -36,6 +39,14 @@ use crate::gate::{self, Gate};
 /// Largest request body.
 pub const MAX_BODY: usize = 4096;
 
+/// How often the effort board is read again for open status pages
+/// (seconds).
+pub const STATUS_EVERY_SECS: i64 = 10;
+
+/// How long one status stream stays open before the page reconnects
+/// (seconds).
+pub const STATUS_STREAM_SECS: u64 = 1800;
+
 /// Cap of `actions.log`.
 pub const ACTIONS_LOG_CAP: u64 = 256 * 1024;
 
@@ -60,6 +71,12 @@ pub trait Backend: Send + Sync + 'static {
     /// POST one encrypted Web Push message (design 11.4); returns the push
     /// service's HTTP status.
     fn send_push(&self, req: &crate::webpush::PushRequest) -> Result<u16, String>;
+    /// The effort board (design 50) as `{digest, html, at}`, or
+    /// `{error}` naming what is missing. Called at most once per
+    /// [`STATUS_EVERY_SECS`] however many pages are open.
+    fn efforts(&self) -> Value {
+        json!({ "error": "the effort board is not available on this server" })
+    }
     /// Start a session from a brief saved on this computer, under the
     /// device's drive grant (design 42.5); returns a one-line result.
     fn drive_start(&self, device: &str, start: &DriveStart) -> Result<String, String> {
@@ -127,6 +144,8 @@ struct App {
     gate: Gate,
     devices: Store,
     now: fn() -> i64,
+    /// The last board read and when, shared by every open status page.
+    efforts: std::sync::Mutex<Option<(i64, Value)>>,
 }
 
 type Shared = Arc<App>;
@@ -318,6 +337,74 @@ async fn state(State(app): State<Shared>, h: HeaderMap) -> Response {
         }
         Err(f) => f.into_response(),
     }
+}
+
+impl App {
+    /// The board, read again when the last read is [`STATUS_EVERY_SECS`]
+    /// old.
+    fn efforts_now(&self) -> Value {
+        let now = (self.now)();
+        if let Ok(g) = self.efforts.lock()
+            && let Some((at, v)) = g.as_ref()
+            && now - at < STATUS_EVERY_SECS
+        {
+            return v.clone();
+        }
+        let v = self.backend.efforts();
+        if let Ok(mut g) = self.efforts.lock() {
+            *g = Some((now, v.clone()));
+        }
+        v
+    }
+}
+
+async fn status(State(app): State<Shared>, h: HeaderMap) -> Response {
+    if let Err(f) = app.device(&h) {
+        return f.into_response();
+    }
+    let a = app.clone();
+    match blocking(move || a.efforts_now()).await {
+        Ok(v) => axum::Json(v).into_response(),
+        Err(f) => f.into_response(),
+    }
+}
+
+/// The board pushed as server-sent events: one `board` event now and one
+/// each time its digest changes, read every [`STATUS_EVERY_SECS`]; the
+/// stream ends after [`STATUS_STREAM_SECS`] and the page reconnects.
+async fn status_stream(State(app): State<Shared>, h: HeaderMap) -> Response {
+    use axum::response::sse::{Event, KeepAlive, Sse};
+    if let Err(f) = app.device(&h) {
+        return f.into_response();
+    }
+    let until = tokio::time::Instant::now() + std::time::Duration::from_secs(STATUS_STREAM_SECS);
+    let every = std::time::Duration::from_secs(STATUS_EVERY_SECS.unsigned_abs());
+    let stream = futures_util::stream::unfold(
+        (app, String::new(), true),
+        move |(app, last, first)| async move {
+            loop {
+                if !first || !last.is_empty() {
+                    tokio::time::sleep(every).await;
+                }
+                if tokio::time::Instant::now() >= until {
+                    return None;
+                }
+                let a = app.clone();
+                let v = blocking(move || a.efforts_now()).await.ok()?;
+                let digest = v
+                    .get("digest")
+                    .and_then(Value::as_str)
+                    .map_or_else(|| v.to_string(), str::to_owned);
+                if digest != last || first {
+                    let ev = Event::default().event("board").data(v.to_string());
+                    return Some((Ok::<_, std::convert::Infallible>(ev), (app, digest, false)));
+                }
+            }
+        },
+    );
+    Sse::new(stream)
+        .keep_alive(KeepAlive::default())
+        .into_response()
 }
 
 #[derive(Deserialize)]
@@ -667,6 +754,7 @@ pub fn router(settings: Settings, backend: Arc<dyn Backend>, now: fn() -> i64) -
         backend,
         gate: Gate::default(),
         now,
+        efforts: std::sync::Mutex::new(None),
     });
     Router::new()
         .route("/api/pair", post(pair))
@@ -677,6 +765,8 @@ pub fn router(settings: Settings, backend: Arc<dyn Backend>, now: fn() -> i64) -
         .route("/api/drive/start", post(drive_start))
         .route("/api/drive/send", post(drive_send))
         .route("/api/drive/stop", post(drive_stop))
+        .route("/api/status", get(status))
+        .route("/api/status/stream", get(status_stream))
         .route("/api/push", get(push_info))
         .route("/api/push/subscribe", post(push_subscribe))
         .route("/api/push/unsubscribe", post(push_unsubscribe))
