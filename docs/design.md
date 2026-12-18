@@ -3359,7 +3359,7 @@ One JSON file per session in `${XDG_STATE_HOME:-~/.local/state}/foremain/continu
 |---|---|---|
 | Dispatcher step `continuity.record` | `SessionStart` and `UserPromptSubmit` record or refresh (facts re-read at most every 10 minutes per session); `SessionEnd` closes only when a person ended the session (`prompt_input_exit`, `logout`, `clear`): a restart ends a session with no hook, or with `other` | written |
 | `foremain sessions ledger record` | Launchers and sessions: role, owner, brief, loop, watchers, doing, next step. On an existing entry only the fields given change | written |
-| `foremain sessions ledger seed` | Once, to adopt the sessions already running on a computer: Claude Code's live registry, each process's `CLAUDE_CONFIG_DIR` and `TMUX_PANE`, the brief named in its launch prompt | written |
+| `foremain sessions ledger seed [--tmux <session>] [--owner <who>]` | To adopt sessions something else started, once or before each `foremain hunt` (49): Claude Code's live registry, each process's `CLAUDE_CONFIG_DIR` and `TMUX_PANE`, the brief named in its launch prompt (a file named after a session id is a handoff's resume note, not a brief). `--tmux` takes only the sessions in that tmux session; `--owner` fills the owner of an entry that has none | written |
 | `foremain sessions ledger close` | The close-out; a person | written |
 
 | Rule | Why |
@@ -4620,7 +4620,7 @@ The hunter finds work that looks alive and is not, saves anything unsaved, clear
 | finding | one zombie, with its kind, its evidence and its cause |
 | cause | what produced the zombie: its kind and its source, the lane, role or run that started it (49.5) |
 | hunt | one pass of the rules: a dry run, or a clean that acts |
-| foremAIn-started session | a session with a ledger entry (36.2) that names a role or a lane, or that a lane's lease names; every other session is a person's own |
+| foremAIn-started session | a session with a ledger entry (36.2) that names a brief or an owner, or that a lane's lease names; every other session is a person's own. `sessions ledger seed --tmux <session> --owner <who>` gives that entry to the sessions another launcher started in one tmux session |
 | open work | uncommitted changes or unpushed commits in the session's folder, a branch or worktree it holds, an open node of a `dag.graphs` program (43) that names it as owner, or a lease (45.4) that names it, except when hunger closes a lane it holds (46.7): closing releases that lease |
 | declared wait | a wait the session view reads for the session (`session_view::declared`): a ledger run in `running` state, an interval loop, an open ask, a job it started |
 | rate | findings per 100 foremAIn-started sessions, by cause, per week |

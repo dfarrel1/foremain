@@ -66,7 +66,7 @@ foremain sessions ledger run  json:-  --session= --bus=
 foremain sessions ledger run start  json:-  --id= --what= --phase= --resume= --restart= --record=
 foremain sessions ledger run phase  json:-  --id= <PHASE> --resume=
 foremain sessions ledger run end  json:-  --id= --failed --phase=
-foremain sessions ledger seed  json:-  --dry-run --bus=
+foremain sessions ledger seed  json:-  --tmux= --owner= --dry-run --bus=
 foremain sessions checkpoint  json:-  --only= --no-push
 foremain sessions restore  json:-  --dry-run --only= --max-idle-hours= --terminal=
 foremain sessions keeper  json:-
