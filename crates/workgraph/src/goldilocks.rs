@@ -699,6 +699,7 @@ mod tests {
             level,
             overrides: Overrides::default(),
             act: false,
+            focus: Vec::new(),
         };
         allowed(Some(&e), limits, up, NOW)
     }

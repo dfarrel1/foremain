@@ -243,18 +243,20 @@ fn still_due(
 /// is clean. The lease is released first, so no keeper restarts the lane;
 /// then the folders and `reread` rows are read again, and the sessions
 /// are ended only when they are the same processes and still due.
-/// Otherwise, or when a process does not end, the lease is taken back.
+/// Otherwise, or when a process does not end, the lease is taken back. A
+/// focus lane (46.8) is never closed.
 pub fn stops(
     sctx: &SCtx,
     store: &Store,
     rows: &[Row],
+    focus: &[String],
     idle_after: i64,
     reread: &dyn Fn() -> Vec<Row>,
 ) -> Vec<Acted> {
     let held: Vec<Lease> = store
         .leases()
         .into_iter()
-        .filter(|l| l.owner == store.machine)
+        .filter(|l| l.owner == store.machine && !focus.contains(&l.lane))
         .collect();
     let mut out = Vec::new();
     for d in due(&held, rows, idle_after, sctx.now) {
@@ -823,9 +825,14 @@ mod tests {
         let mut busy = idle.clone();
         busy.state = View::Busy;
 
-        let acted = stops(&sctx, &store, std::slice::from_ref(&idle), 7200, &|| {
-            vec![busy.clone()]
-        });
+        let acted = stops(
+            &sctx,
+            &store,
+            std::slice::from_ref(&idle),
+            &[],
+            7200,
+            &|| vec![busy.clone()],
+        );
         assert_eq!(acted.len(), 1);
         assert!(
             acted[0]
@@ -838,9 +845,14 @@ mod tests {
         assert_eq!(store.read_lease("p.idle").unwrap().unwrap().owner, "host-a");
         assert!(start_ticks(pid).is_some());
 
-        let acted = stops(&sctx, &store, std::slice::from_ref(&idle), 7200, &|| {
-            vec![idle.clone()]
-        });
+        let acted = stops(
+            &sctx,
+            &store,
+            std::slice::from_ref(&idle),
+            &[],
+            7200,
+            &|| vec![idle.clone()],
+        );
         assert_eq!(acted[0].outcome, "closed");
         assert!(store.read_lease("p.idle").unwrap().is_none());
         // Ended: a zombie until reaped counts as gone.

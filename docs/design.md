@@ -2641,7 +2641,7 @@ Status: limit detection, the recovery plan, the key safety check (`foremain_core
 
 | Rule | Where it is enforced |
 |---|---|
-| Never spend beyond the allocation the accounts already include; no paid add-on, ever | The only keys foremAIn sends a session are Escape, Enter, `/exit`, the resume line, a fixed continue text, and the arrows that answer one of the four move dialogs of 31.3.1; `capacity::keys_are_free` refuses a menu digit, an arrow, or text naming credits, funds, upgrades or purchases, and `capacity::answer` gives arrows only for a recognised dialog whose text names nothing paid |
+| Never spend beyond the allocation the accounts already include; no paid add-on, ever | The only keys foremAIn sends a session are Escape, Enter, `/exit`, the resume line, a fixed continue text, the focus prompt (46.8), and the arrows that answer one of the four move dialogs of 31.3.1; `capacity::keys_are_free` refuses a menu digit, an arrow, or text naming credits, funds, upgrades or purchases, and `capacity::answer` gives arrows only for a recognised dialog whose text names nothing paid |
 | Keep headroom for leads and reviewers | Leads move last; an account is a target only below the ceiling (default 90%) and under the lane cap (default 12 live sessions) |
 | Balance before the limit, not at it | Sessions leave an account at the pre-emption line (default 95%) at their next quiet moment |
 | Name the bottleneck; add no lanes upstream of it | The planner (31.4) does not add coding lanes while their reviewer's queue is at its cap; it proposes relieving the constraint instead |
@@ -4386,7 +4386,7 @@ Each step is one pull request with its tests.
 
 ## 46. Hunger and goldilocks: how hard the capacity is used
 
-**Status:** written: the setting, `foremain hunger`, `hunger set` and `hunger history` (46.2, 46.3, 46.5), the goldilocks pass (46.4), which proposes and logs in shadow mode, and acting on lanes with `hunger act on` (46.7): starting lanes for ready work and closing idle lanes that hold nothing; unit tests in `crates/workgraph/src/hunger.rs`, `crates/workgraph/src/goldilocks.rs`, `crates/foremain/src/hunger_cmd.rs` and `crates/foremain/src/hunger_act.rs`. Designed: adding and removing work machines, CI runner pool bounds, teams, and the page (46.6).
+**Status:** written: the setting, `foremain hunger`, `hunger set` and `hunger history` (46.2, 46.3, 46.5), the goldilocks pass (46.4), which proposes and logs in shadow mode, and acting on lanes with `hunger act on` (46.7): starting lanes for ready work and closing idle lanes that hold nothing; and keeping focus lanes going (46.8); unit tests in `crates/workgraph/src/hunger.rs`, `crates/workgraph/src/goldilocks.rs`, `crates/foremain/src/hunger_cmd.rs`, `crates/foremain/src/hunger_act.rs` and `crates/foremain/src/focus.rs`. Designed: adding and removing work machines, CI runner pool bounds, teams, and the page (46.6).
 
 A team running many sessions on several machines and accounts has to decide, all day, how much work to run at once. Too little leaves machines and paid usage idle while ready work waits. Too much throttles machines until every session on them slows down, or spends an account's usage window in an hour and leaves it empty for the rest of the day. **Hunger** is the one setting that says how hard foremAIn uses what it has. **Goldilocks** reads that setting, the machines' heartbeats and the work graph's ready work, and proposes what to start, hold, add, hand off or stop, so that each machine and account carries a steady load: neither idle nor overloaded, and no bursts unless the setting allows them.
 
@@ -4438,6 +4438,7 @@ A new install has no setting, which is `off`. `hunger set <level>` starts from t
 | `idle_after` | how long a session is idle before a hand-off or stop is proposed | `2h` |
 | `band` | `low` and `high` load per core | `0.4` and `0.9` |
 | `machine_bands` | a machine's own band, by name | none |
+| `focus_prompt` | what an idle focus lane is told (46.8), one line | the built-in line |
 
 **Spend** is read from what each work machine declares: its instance type's hourly price in the deployment's work-host module, times the hours it has been up this month, summed over all work machines. In shadow mode a pass proposes `add machine` only when a cap is set; comparing that spend with the cap comes with acting (46.6).
 
@@ -4509,6 +4510,20 @@ Ready work whose lane already has a lease, on any machine, is taken: the pass le
 Closing reads each session's process and its start time, then releases the lane's lease, so no keeper restarts the lane (48.5). It then reads the folders and the sessions again. Only when every session is the same process and still meets the conditions above does it end them: TERM to the process, which must be gone within 10 seconds, then its tmux pane. The pane is asked of the session's own tmux server, named by `TMUX` in the process's environment, and closed only when the pane's process is the session's process or one of its ancestors: pane ids repeat across servers, and a process started from a pane but not in it inherits its starter's `TMUX_PANE`. A session that turned busy, a process that changed or does not end, or a folder with open work leaves the session running and the lease taken back, unless another machine took the lane meanwhile; the outcome says `not closed` and why. A lease that cannot be released leaves the session running, and a release whose second sync fails puts the lease back in the clone, so this machine still holds the lane it runs.
 
 **What is recorded.** Each action appends one line to `${XDG_STATE_HOME}/foremain/hunger/acted.jsonl`: the time, the card, and what happened (`placed on <machine>`, `closed`, or why it was not carried out). An action that fails is tried again on every pass and logged only when its outcome changes. Each start and each stop posts one line on the bus's `capacity` topic. Retention (39.10) trims this log as it does `goldilocks.jsonl`. The keeper's `hunger` log line says `acting` or `shadow mode`.
+
+### 46.8 Keeping focus lanes going
+
+A focus lane is one the people running the work want never to sit idle. `foremain hunger focus add <lane>...` names lanes, `focus remove <lane>...` drops them, and `foremain hunger focus` lists them. A lane is named by its lease's lane or by its tab, so a session started without a lease can be one. The list is part of the setting (46.3): every change keeps it, `hunger set` and `hunger act` included, and every machine reads the same one. It holds at every level, at `off` too, since a focus lane is a lane already running, and it needs neither acting (46.7) nor `fleet.repo`.
+
+On each pass, every machine's keeper looks at the focus lanes running on it. When every session of the lane has been idle for 10 minutes, it reads the lane's window and does one of these:
+
+| The window shows | The keeper |
+|---|---|
+| the harness's prompt, empty, or holding only the suggestion Claude Code draws dim in it | types the focus prompt and sends it |
+| the prompt with typed text, unchanged for 10 minutes | raises one ask that shows the text; it neither sends it nor types on top of it |
+| a question, a permission, any dialog or the usage-limit menu | leaves it |
+
+The same lane is prompted at most once in 18 minutes. A lane that is working is never typed into. In tmux the keeper reads the window with its styles (`capture-pane -e`) and drops what is drawn dim, the suggestion Claude Code shows in an empty line or after a typed start; in iTerm2 all text in the line counts as typed. After three prompts in a row with no progress, the keeper stops prompting the lane and raises one ask, with the answers to give it work or take it off focus. Progress is a change in the lane's checkout (its commit, changed files and diff size) or a new tool call in the session's transcript, so a lane that reviews or works in another folder counts as moving. The keeper prompts the lane again once either changes (F46 in `workgraph-failure-modes.md`). The focus prompt says to do the next step, to do other independent work while waiting on a review, CI or another lane, and to answer blocking reviews first; `hunger.focus_prompt` in the config replaces it with the deployment's own line. Acting never closes a focus lane as idle (46.7). Each prompt is a line in the keeper's log. The keeper reads Claude Code's prompt in tmux and iTerm2 windows; a focus lane in another harness or terminal is left alone.
 
 ## 48. Placement: where a lane starts and restarts
 

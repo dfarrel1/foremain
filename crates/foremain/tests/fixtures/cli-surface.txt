@@ -139,6 +139,9 @@ foremain fleet status  json:json  --json
 foremain hunger  json:json  --json --all
 foremain hunger set  json:-  <LEVEL> --max-machines= --max-lanes-per-account= --accounts= --burst= --spend-cap=
 foremain hunger act  json:-  <on|off>
+foremain hunger focus  json:-
+foremain hunger focus add  json:-  <LANE>...
+foremain hunger focus remove  json:-  <LANE>...
 foremain hunger history  json:json  --json
 foremain hunt  json:json  --json --kind=
 foremain lane  json:-

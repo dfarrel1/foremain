@@ -28,6 +28,7 @@ pub mod drive_cmd;
 pub mod fleet_cmd;
 pub mod fleet_failover;
 pub mod fleet_return;
+pub mod focus;
 pub mod forge_cmd;
 pub mod fun_cmd;
 pub mod git_hook;

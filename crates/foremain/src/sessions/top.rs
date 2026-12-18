@@ -1184,7 +1184,7 @@ pub fn drift_badge(matters: Option<usize>) -> Option<String> {
 }
 
 /// The terminal device of a process (`/dev/ttys003`), from `ps`.
-fn tty_of(pid: i64) -> Option<String> {
+pub(crate) fn tty_of(pid: i64) -> Option<String> {
     let o = foremain_git::run(
         "ps",
         ["-o", "tty=", "-p", &pid.to_string()],
