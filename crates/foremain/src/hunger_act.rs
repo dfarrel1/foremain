@@ -473,46 +473,67 @@ pub fn open_node(store: &Store, lane: &str) -> Option<String> {
 }
 
 /// Bring the node marks of leased lanes in line with the programs' last
-/// passes: a lane named for a node (`<program>.<node>`), or one the node's
-/// owner names (`lane:<lane>`), is marked while that node is not done; a
-/// mark whose node is done or gone from a pass read here is removed. A
-/// program whose pass was not read leaves its marks. The next sync pushes
-/// the change.
-pub fn mark_nodes(store: &Store, passes: &[Status]) -> Result<(), String> {
+/// passes. A lane owns a node named for it (`<program>.<node>`), one whose
+/// owner is `lane:<lane>`, and one whose owner is `session:` with the id,
+/// label or tab of a session carrying the lane in `sessions`, each
+/// machine's rows. A lane that owns an open node is marked with it; a mark
+/// is removed when every node the lane owns is done, or when its node is
+/// gone from a pass read here. A program whose pass was not read leaves
+/// its marks. The next sync pushes the change.
+pub fn mark_nodes(
+    store: &Store,
+    passes: &[Status],
+    sessions: &[(&str, &[Row])],
+) -> Result<(), String> {
     for l in store.leases() {
-        let owner = format!("lane:{}", l.lane);
-        let found = passes.iter().find_map(|s| {
-            s.nodes
+        let mut owners = vec![format!("lane:{}", l.lane)];
+        for (_, rows) in sessions.iter().filter(|(m, _)| *m == l.owner) {
+            for r in rows
                 .iter()
-                .find(|n| {
-                    n.owner == owner
-                        || Ready::named(&format!("{}/{}", s.program, n.id)).lane == l.lane
-                })
-                .map(|n| {
-                    (
-                        format!("{}/{}", s.program, n.id),
-                        n.outcome != Outcome::Done,
-                    )
-                })
-        });
+                .filter(|r| crate::fleet_cmd::lane_has_session(&l, std::slice::from_ref(*r)))
+            {
+                owners.push(format!("session:{}", r.session_id));
+                owners.push(format!("session:{}", r.label));
+                owners.extend(r.tab.as_ref().map(|t| format!("session:{t}")));
+            }
+        }
+        let owned: Vec<(String, bool)> = passes
+            .iter()
+            .flat_map(|s| {
+                s.nodes
+                    .iter()
+                    .filter(|n| {
+                        owners.contains(&n.owner)
+                            || Ready::named(&format!("{}/{}", s.program, n.id)).lane == l.lane
+                    })
+                    .map(|n| {
+                        (
+                            format!("{}/{}", s.program, n.id),
+                            n.outcome != Outcome::Done,
+                        )
+                    })
+            })
+            .collect();
         let path = store.lane_dir(&l.lane).join(NODE_MARK);
         let mark = open_node(store, &l.lane);
-        match found {
-            Some((id, true)) => {
-                if mark.as_deref() != Some(id.as_str()) {
-                    std::fs::write(&path, format!("{id}\n"))
-                        .map_err(|e| format!("{}: {e}", path.display()))?;
-                }
+        if let Some((id, _)) = owned
+            .iter()
+            .find(|(id, open)| *open && mark.as_deref() == Some(id.as_str()))
+            .or_else(|| owned.iter().find(|(_, open)| *open))
+        {
+            if mark.as_deref() != Some(id.as_str()) {
+                std::fs::write(&path, format!("{id}\n"))
+                    .map_err(|e| format!("{}: {e}", path.display()))?;
             }
-            Some((_, false)) => remove_mark(&path)?,
-            None => {
-                let read_here = mark
-                    .as_deref()
-                    .and_then(|m| m.split_once('/'))
-                    .is_some_and(|(prog, _)| passes.iter().any(|s| s.program == prog));
-                if read_here {
-                    remove_mark(&path)?;
-                }
+        } else if !owned.is_empty() {
+            remove_mark(&path)?;
+        } else {
+            let read_here = mark
+                .as_deref()
+                .and_then(|m| m.split_once('/'))
+                .is_some_and(|(prog, _)| passes.iter().any(|s| s.program == prog));
+            if read_here {
+                remove_mark(&path)?;
             }
         }
     }
@@ -878,7 +899,7 @@ mod tests {
                 ("own", "on_track", "lane:p.other"),
             ],
         );
-        mark_nodes(&store, std::slice::from_ref(&open)).unwrap();
+        mark_nodes(&store, std::slice::from_ref(&open), &[]).unwrap();
         assert_eq!(open_node(&store, "p.go").as_deref(), Some("p/go"));
         assert_eq!(open_node(&store, "p.other").as_deref(), Some("p/own"));
 
@@ -894,10 +915,10 @@ mod tests {
         assert_eq!(theirs[0].holds, None);
 
         // A program not read here leaves its marks.
-        mark_nodes(&store, &[status("q", &[])]).unwrap();
+        mark_nodes(&store, &[status("q", &[])], &[]).unwrap();
         assert_eq!(open_node(&store, "p.other").as_deref(), Some("p/own"));
         // Done, or gone from a pass read here: the marks go.
-        mark_nodes(&store, &[status("p", &[("go", "done", "unassigned")])]).unwrap();
+        mark_nodes(&store, &[status("p", &[("go", "done", "unassigned")])], &[]).unwrap();
         assert_eq!(open_node(&store, "p.go"), None);
         assert_eq!(open_node(&store, "p.other"), None);
         let mut rows = fresh();
@@ -909,6 +930,34 @@ mod tests {
                 .collect::<Vec<_>>(),
             ["p.go"]
         );
+    }
+
+    #[test]
+    fn a_node_a_lanes_session_owns_marks_the_lane() {
+        let t = tempfile::tempdir().unwrap();
+        let store = store_in(t.path());
+        store.ensure().unwrap();
+        store.write_lease(&lease("p.s")).unwrap();
+        let mut r = row("p.s", View::Idle, 3 * 3600, None);
+        r.session_id = "abc".into();
+        r.tab = Some("tab-s".into());
+        let rows = [r];
+        for owner in ["session:abc", "session:p.s", "session:tab-s"] {
+            let open = status("p", &[("work", "silent", owner)]);
+            mark_nodes(&store, std::slice::from_ref(&open), &[("host-a", &rows)]).unwrap();
+            assert_eq!(
+                open_node(&store, "p.s").as_deref(),
+                Some("p/work"),
+                "{owner}"
+            );
+            let done = status("p", &[("work", "done", owner)]);
+            mark_nodes(&store, std::slice::from_ref(&done), &[("host-a", &rows)]).unwrap();
+            assert_eq!(open_node(&store, "p.s"), None, "{owner}");
+        }
+        // The same session on a machine that does not hold the lane.
+        let open = status("p", &[("work", "silent", "session:abc")]);
+        mark_nodes(&store, std::slice::from_ref(&open), &[("host-b", &rows)]).unwrap();
+        assert_eq!(open_node(&store, "p.s"), None);
     }
 
     #[test]
