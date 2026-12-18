@@ -1,0 +1,629 @@
+# Orchestration failure catalog: one entry per failure mode.
+# Human-readable copy and the rules for using it: docs/failure-catalog.md.
+# Rows of the detailed occurrence list: docs/workgraph-failure-modes.md (F-numbers in `related`).
+#
+# Fields:
+#   id            stable identifier, FM-NN
+#   mechanism     the foremAIn mechanism that owns detection and prevention
+#   status        that mechanism's status for this mode, in design.md's words:
+#                 built | written | designed
+#   detection     signal: what a model-free script measures
+#                 threshold: when it fires (defaults; every value is configurable)
+#                 source: the artifact it reads
+#   prevention    the structural change that removes the cause
+#   seen_count    distinct occurrences in the window; `recurring` marks a daily habit
+#   first_seen, last_seen   bounded by the window
+window:
+  start: 2026-11-18
+  end: 2026-12-18
+version: 1
+modes:
+  # ---------------------------------------------------------------- placement
+  - id: FM-01
+    name: "Sessions pile onto the default machine"
+    mechanism: placement
+    design_ref: "design.md 31.4, 30.8"
+    status: designed
+    detection:
+      signal: "1-minute load divided by cores on one machine, while another machine in the fleet is under a quarter loaded"
+      threshold: "load/cores > 2 for 15 min and another machine < 0.25"
+      source: "machine resources (30.8) from each machine's heartbeat"
+    prevention: "Launchers and restart scripts take no default machine; every start and restart asks the placement step, which picks the machine and account with the most room from the fleet heartbeats."
+    seen_count: 6
+    recurring: true
+    first_seen: 2026-12-04
+    last_seen: 2026-12-18
+    related: [F107, F110]
+  - id: FM-02
+    name: "New capacity sits empty"
+    mechanism: placement
+    design_ref: "design.md 31.4, 45.3"
+    status: designed
+    detection:
+      signal: "a machine with a live heartbeat, no sessions and near-zero load while another machine is overloaded or ready nodes have no owner"
+      threshold: "load < 0.1 and 0 sessions for 60 min while any FM-01 or FM-03 signal holds"
+      source: "fleet heartbeats (45.3), work graph status"
+    prevention: "A machine that joins the fleet becomes a placement target by its heartbeat alone; provisioning it is a work-graph node whose done-predicate is \"accepts a session\", so an unprovisioned machine shows as open work with an owner."
+    seen_count: 1
+    first_seen: 2026-12-17
+    last_seen: 2026-12-18
+    related: [F12]
+  - id: FM-03
+    name: "Idle capacity while ready work waits"
+    mechanism: hunger
+    design_ref: "design.md 31.4; zombies.md (hunger)"
+    status: designed
+    detection:
+      signal: "idle sessions or free runner slots while ready nodes have no live owner"
+      threshold: "idle sessions > 5, or slots in use < 25 percent, while ready unowned nodes > 0 for 15 min"
+      source: "session view (idle since last turn), relay slots, work graph ready set"
+    prevention: "Each pass hands every ready unowned node to an idle session or slot, critical path first; a serial critical path with idle capacity gets a probe lane on its longest-failing step."
+    seen_count: 9
+    first_seen: 2026-11-18
+    last_seen: 2026-12-12
+    related: [F12, F97, F118]
+  - id: FM-04
+    name: "Usage burned on one account while others sit unused"
+    mechanism: keeper
+    design_ref: "design.md 31.3, 31.5"
+    status: written
+    detection:
+      signal: "per-account burn rate projected to the window's reset against the room left"
+      threshold: "projected exhaustion before reset on one account while another account has > 50 percent room"
+      source: "account usage reader (31.2)"
+    prevention: "Balance-accounts moves lanes before the limit, and refuses a move whose target would exhaust before its own reset."
+    seen_count: 5
+    first_seen: 2026-11-18
+    last_seen: 2026-12-13
+    related: [F109, F110]
+  - id: FM-05
+    name: "Sessions stop at the usage-limit menu and stay there"
+    mechanism: keeper
+    design_ref: "design.md 31.3"
+    status: written
+    detection:
+      signal: "usage-limit text on screen, and the account's reset time has passed or another account has room"
+      threshold: "5 min at the menu"
+      source: "pane screen, account usage reader"
+    prevention: "Limit recovery resumes the session on an account with room, or at the reset, with no keystrokes from a person."
+    seen_count: 59
+    recurring: true
+    first_seen: 2026-11-18
+    last_seen: 2026-12-13
+    related: [F25]
+  - id: FM-06
+    name: "An account move kills or strands the session it moves"
+    mechanism: keeper
+    design_ref: "design.md 31.3.1"
+    status: written
+    detection:
+      signal: "a session exits, or no turn starts, within minutes of a move; a successor started on an account at its limit"
+      threshold: "no turn within 2 min of the move"
+      source: "keeper move record, session view, account usage reader"
+    prevention: "A move is a checked transaction: copy the transcript and background state, start, confirm a turn began, otherwise roll back; the target account is passed explicitly to every launcher and never inherited from the environment."
+    seen_count: 6
+    first_seen: 2026-12-08
+    last_seen: 2026-12-15
+    related: [F155, F187, F189]
+  - id: FM-07
+    name: "A usage or capacity reader fails and nobody knows"
+    mechanism: keeper
+    design_ref: "design.md 31.2"
+    status: written
+    detection:
+      signal: "a reader returns unknown for an account or machine"
+      threshold: "unknown on 2 consecutive passes"
+      source: "reader output in the keeper's log"
+    prevention: "Unknown is a state with one alert per state change; one cached reader per account replaces per-session probes."
+    seen_count: 4
+    recurring: true
+    first_seen: 2026-12-09
+    last_seen: 2026-12-18
+    related: [F201]
+  - id: FM-08
+    name: "Per-session pollers exhaust shared budgets"
+    mechanism: work graph
+    design_ref: "design.md 43.5"
+    status: written
+    detection:
+      signal: "forge API remaining calls; poller processes per machine; CPU held by status readers"
+      threshold: "API remaining < 10 percent of the hour; poller CPU > 1 core"
+      source: "forge rate-limit endpoint, process table"
+    prevention: "One reader per source per machine writes a cache that every session and tool reads; files the readers tail are trimmed on a schedule."
+    seen_count: 6
+    first_seen: 2026-12-10
+    last_seen: 2026-12-15
+    related: [F108]
+  - id: FM-09
+    name: "Waiting done inside model turns"
+    mechanism: work graph
+    design_ref: "design.md 43.3, 25.5"
+    status: written
+    detection:
+      signal: "tool calls that are sleep, until or polling loops; turns that only poll"
+      threshold: "a single call waiting > 60 s"
+      source: "transcripts (inchworm review collector)"
+    prevention: "Waits are predicates evaluated by the reconciler with no model; the owner is woken once on the transition."
+    seen_count: 11
+    recurring: true
+    first_seen: 2026-12-04
+    last_seen: 2026-12-18
+    related: [F111]
+  - id: FM-10
+    name: "Timed prompts that change nothing"
+    mechanism: work graph
+    design_ref: "design.md 43.3"
+    status: written
+    detection:
+      signal: "a scheduled prompt or alert injected into a session whose turn takes no action; an identical alert body repeated"
+      threshold: "3 no-action turns in a row; the same alert body twice with no state change"
+      source: "transcripts, alert logs"
+    prevention: "Prompts and alerts fire only on a state transition; the reconciler posts one line only when an outcome changes."
+    seen_count: 4
+    recurring: true
+    first_seen: 2026-12-13
+    last_seen: 2026-12-18
+    related: [F46]
+  - id: FM-11
+    name: "Sessions restart into a nearly full context"
+    mechanism: keeper
+    design_ref: "design.md 25.1, 36"
+    status: designed
+    detection:
+      signal: "context size at a session's first calls; size of the resume files it reads; calls above the context budget"
+      threshold: "context > 50 percent of the ceiling within 10 calls of start; resume file > 40 KB; any call > 200k"
+      source: "transcripts, resume files"
+    prevention: "A restart reads a bounded state file rendered from the work graph, never an appended notes file; the handoff at the context cap is enforced for every session, coordinators included."
+    seen_count: 6
+    recurring: true
+    first_seen: 2026-12-05
+    last_seen: 2026-12-18
+    related: [F26, F27]
+  # ---------------------------------------------------------- zombie hunter
+  - id: FM-12
+    name: "Processes outlive the session that started them"
+    mechanism: zombie hunter
+    design_ref: "zombies.md"
+    status: designed
+    detection:
+      signal: "listening sockets and processes whose starting session has ended"
+      threshold: "any, older than 30 min past the session's end"
+      source: "process table, session ledger"
+    prevention: "Every process a session starts runs in that session's process group or cgroup, which ends with the session; the hunter reaps the rest."
+    seen_count: 3
+    first_seen: 2026-12-08
+    last_seen: 2026-12-17
+    related: [F113]
+  - id: FM-13
+    name: "Runaway process burns cores after its run ended"
+    mechanism: zombie hunter
+    design_ref: "zombies.md"
+    status: designed
+    detection:
+      signal: "a process at near a full core whose job or session has ended, or many identical command lines at a core each"
+      threshold: "> 90 percent of a core for 30 min with no live parent run"
+      source: "process table, job and session records"
+    prevention: "Tests resolve real tools from fixed system paths, never from PATH, so stand-ins cannot call each other; every job has a CPU-time limit and ends its children when it stops."
+    seen_count: 2
+    first_seen: 2026-12-18
+    last_seen: 2026-12-18
+    related: [F99]
+  - id: FM-14
+    name: "A stopped service leaves its registration live"
+    mechanism: zombie hunter
+    design_ref: "zombies.md"
+    status: designed
+    detection:
+      signal: "a service unit inactive while its external registration (runner, lock, lease) still reads online"
+      threshold: "5 min"
+      source: "service manager state, the registry's own API"
+    prevention: "Retirement is judged by the external registry, not the unit; units kill their whole control group on stop."
+    seen_count: 1
+    first_seen: 2026-12-18
+    last_seen: 2026-12-18
+    related: []
+  - id: FM-15
+    name: "Claims and leases held by dead owners"
+    mechanism: zombie hunter
+    design_ref: "design.md 45.4, 21.5; drift.md owner_down"
+    status: written
+    detection:
+      signal: "a claim, lease or register row whose holder has no live session"
+      threshold: "holder down for 30 min"
+      source: "claims, leases, register files, session view"
+    prevention: "Claims are leases that expire unless renewed by a live holder; the hunter returns expired work to the graph for restaffing."
+    seen_count: 5
+    first_seen: 2026-11-18
+    last_seen: 2026-12-09
+    related: [F100, F117]
+  - id: FM-16
+    name: "One session's cleanup destroys other sessions' state"
+    mechanism: guards
+    design_ref: "design.md 13.3"
+    status: designed
+    detection:
+      signal: "a pattern kill, prune or glob delete on a host or remote shared by several sessions"
+      threshold: "any"
+      source: "guard hook on shell commands"
+    prevention: "Guards refuse pattern kills, prunes and glob deletes on shared hosts; a session stops only the process ids and objects it recorded when it created them."
+    seen_count: 4
+    first_seen: 2026-12-07
+    last_seen: 2026-12-11
+    related: [F122]
+  # ----------------------------------------------------------------- keeper
+  - id: FM-17
+    name: "The owner's agent has exited and nothing restarts it"
+    mechanism: keeper
+    design_ref: "drift.md owner_down, lead_down"
+    status: written
+    detection:
+      signal: "the pane of a node's owner (or the lead) has no agent process"
+      threshold: "1 min"
+      source: "pane foreground process, session view"
+    prevention: "Sessions run supervised: the keeper restarts the owner by role from durable state, and nothing types into a pane whose foreground process is not the agent."
+    seen_count: 40
+    recurring: true
+    first_seen: 2026-11-18
+    last_seen: 2026-12-17
+    related: [F1, F2, F28]
+  - id: FM-18
+    name: "A context-limit successor never starts, or starts twice"
+    mechanism: keeper
+    design_ref: "design.md 8.1 (sessions handoff), 45.4"
+    status: designed
+    detection:
+      signal: "a handoff record newer than its session's last turn with no live successor; two live sessions for one lane"
+      threshold: "5 min without a successor; any second holder"
+      source: "handoff files, session view, lane leases"
+    prevention: "The keeper starts exactly one successor, in place, from the lane's registered folder, after taking the lane's lease; a session at its context cap counts as ended whatever its background shells."
+    seen_count: 7
+    first_seen: 2026-12-15
+    last_seen: 2026-12-18
+    related: [F18, F54]
+  - id: FM-19
+    name: "Unattended sessions stop at dialogs and permission prompts"
+    mechanism: lens/asks
+    design_ref: "design.md 29.4"
+    status: designed
+    detection:
+      signal: "known dialog or permission text on screen and no output"
+      threshold: "5 min"
+      source: "pane screen"
+    prevention: "Folder trust is seeded per account and folder before launch; known-safe actions are pre-allowed; anything else becomes an ask to the named approver, never an answer typed blind."
+    seen_count: 27
+    first_seen: 2026-11-18
+    last_seen: 2026-12-18
+    related: [F3, F24]
+  # -------------------------------------------------------------------- bus
+  - id: FM-20
+    name: "Messages addressed to sessions that have ended"
+    mechanism: bus
+    design_ref: "design.md 12, 21"
+    status: designed
+    detection:
+      signal: "messages addressed to a session id with no live process"
+      threshold: "any; daily share above 5 percent"
+      source: "bus log, session ledger"
+    prevention: "Senders address a role or lane; the bus resolves it to the current holder at delivery and forwards anything pending to the successor."
+    seen_count: 31
+    recurring: true
+    first_seen: 2026-12-02
+    last_seen: 2026-12-18
+    related: [F18, F33, F43]
+  - id: FM-21
+    name: "Idle sessions never receive their messages"
+    mechanism: bus
+    design_ref: "design.md 9, 43.6 (wake)"
+    status: written
+    detection:
+      signal: "an unread addressed message to a session idle at its prompt"
+      threshold: "5 min"
+      source: "bus delivery cursor, session view"
+    prevention: "An addressed message to an idle agent wakes it through the wake path, after checking the pane runs the agent; delivery counts only when the recipient's turn starts."
+    seen_count: 12
+    recurring: true
+    first_seen: 2026-11-29
+    last_seen: 2026-12-18
+    related: [F4, F31, F32, F34]
+  - id: FM-22
+    name: "Text left unsent in a session's input line"
+    mechanism: bus
+    design_ref: "design.md 9"
+    status: designed
+    detection:
+      signal: "a non-empty input line with no turn started"
+      threshold: "10 min"
+      source: "pane screen read with color, so suggested-prompt text is not counted"
+    prevention: "Nothing types into agent panes; messages go through the bus and the wake path. Where typing remains, a send is checked for a turn start, Enter is resent once, then raised."
+    seen_count: 18
+    recurring: true
+    first_seen: 2026-11-18
+    last_seen: 2026-12-18
+    related: [F35, F15]
+  - id: FM-23
+    name: "Delivery or success claimed without a receipt"
+    mechanism: bus
+    design_ref: "design.md 9; drift.md order_unacked"
+    status: written
+    detection:
+      signal: "a delivery or action reported as done with no recipient turn, read receipt or observed state change"
+      threshold: "any"
+      source: "bus receipts, session view, the target's state"
+    prevention: "Delivery counts only on a receipt or a recipient turn; tools report a move or send as done only after observing its effect."
+    seen_count: 4
+    first_seen: 2026-12-02
+    last_seen: 2026-12-08
+    related: [F36]
+  - id: FM-24
+    name: "Bus transport loses, duplicates or refuses messages"
+    mechanism: bus
+    design_ref: "design.md 12.1"
+    status: written
+    detection:
+      signal: "one-direction event lag between peers; duplicate event ids; non-zero send exit; addresses that resolve to no recipient"
+      threshold: "lag > 300 s; any duplicate; any failed send"
+      source: "link health file (health.v2), bus logs, send exit codes"
+    prevention: "Link health by real event lag, not canaries; dedupe by event id; a failed send is a failed action; long messages become a pointer to a file; unroutable addresses refused at send."
+    seen_count: 18
+    first_seen: 2026-12-01
+    last_seen: 2026-12-17
+    related: [F37, F38, F39, F40, F42, F144]
+  - id: FM-25
+    name: "A decision recorded where the enforcing tool does not read"
+    mechanism: shadow graph
+    design_ref: "drift.md (claims and orders)"
+    status: designed
+    detection:
+      signal: "a hold, merge order or handover found only in a file or bus post, while the tool that must obey it reads another channel"
+      threshold: "any open pull request with a hold or order that is not on the forge"
+      source: "bus, lane files, forge labels and draft state"
+    prevention: "One channel of record per decision kind, the one the enforcing tool reads; holds and merge order are forge state (draft or a do-not-merge label) that every queuer reads."
+    seen_count: 9
+    first_seen: 2026-11-25
+    last_seen: 2026-12-16
+    related: [F45, F60]
+  # ------------------------------------------------------------ work graph
+  - id: FM-26
+    name: "Orders that never take effect"
+    mechanism: work graph
+    design_ref: "drift.md order_unacked, untracked_order"
+    status: written
+    detection:
+      signal: "an order with no matching artifact or state change from its owner"
+      threshold: "no acknowledgement within 2 min; no artifact within 30 min"
+      source: "claims.jsonl, bus, forge, relay, session view"
+    prevention: "Every order, change order or withdrawal is a graph edit with a done-predicate; the reconciler re-delivers once, then raises; a withdrawn node stops its owner's runs."
+    seen_count: 10
+    recurring: true
+    first_seen: 2026-12-04
+    last_seen: 2026-12-18
+    related: [F126, F34]
+  - id: FM-27
+    name: "Coordinators relay claims as fact without checking"
+    mechanism: shadow graph
+    design_ref: "drift.md claimed_not_verified"
+    status: written
+    detection:
+      signal: "a reported state (merged, pushed, done, stalled, absent) that the artifact contradicts"
+      threshold: "any"
+      source: "forge, git remotes, relay exit files, claims.jsonl"
+    prevention: "Status is rendered from predicates only; a relayed claim carries its evidence reference and is checked against the artifact before it reaches a person."
+    seen_count: 9
+    first_seen: 2026-11-18
+    last_seen: 2026-12-10
+    related: [F14, F115, F133]
+  - id: FM-28
+    name: "Hand-written status drifts from reality"
+    mechanism: work graph
+    design_ref: "design.md 43.3 (status.json)"
+    status: written
+    detection:
+      signal: "a status page older than its refresh interval, or its counts differ from the graph's evaluation"
+      threshold: "age > 2 refresh intervals; any count mismatch"
+      source: "status page as-of time, work graph status"
+    prevention: "Status pages are generated from the graph's state on every pass, carry their as-of time, and nobody edits them by hand."
+    seen_count: 6
+    first_seen: 2026-11-25
+    last_seen: 2026-12-18
+    related: [F131, F14]
+  - id: FM-29
+    name: "Work outside the graph is silently dropped"
+    mechanism: work graph
+    design_ref: "drift.md untracked_order; design.md 43.5 (discovery)"
+    status: written
+    detection:
+      signal: "briefs, handoff notes, staged commits, pushed branches and open pull requests that map to no node"
+      threshold: "30 min without a node"
+      source: "brief and handoff folders, git remotes, forge"
+    prevention: "Writing a brief, a handoff or a branch registers a node with an owner; each pass lists unregistered artifacts until they are added or dropped."
+    seen_count: 7
+    first_seen: 2026-12-04
+    last_seen: 2026-12-18
+    related: [F126, F130]
+  - id: FM-30
+    name: "Two actors on one piece of work"
+    mechanism: fleet failover
+    design_ref: "design.md 45.4"
+    status: written
+    detection:
+      signal: "two live sessions, pull requests or jobs for one node or lane; directives to one lane from more than one sender"
+      threshold: "any"
+      source: "leases, forge, relay, bus"
+    prevention: "Single-holder leases per node and lane; directives accepted only from the node's escalation owner, others become information."
+    seen_count: 12
+    first_seen: 2026-11-18
+    last_seen: 2026-12-18
+    related: [F9, F20, F116, F136]
+  - id: FM-31
+    name: "Detectors raise false or flapping stalls"
+    mechanism: shadow graph
+    design_ref: "drift.md (classes, calibration)"
+    status: written
+    detection:
+      signal: "alerts cleared without action; alerts alternating with clears for one node; stalls raised on cancelled jobs or on nodes waiting on an outside party"
+      threshold: "precision below 80 percent per rule per week"
+      source: "alert log joined to outcome log"
+    prevention: "Detectors read typed states: exit codes classified (cancel, timeout, failure), a waiting-on-outside state, idle measured from the last turn, never from window activity; a detector's own posts never reset its timers."
+    seen_count: 8
+    first_seen: 2026-11-25
+    last_seen: 2026-12-17
+    related: [F11, F142, F143]
+  - id: FM-32
+    name: "Blockers reported only where nobody reads"
+    mechanism: work graph
+    design_ref: "design.md 43.9 (dag claim)"
+    status: written
+    detection:
+      signal: "a lane's own status file or window says blocked, with no claim or ask on the bus; pushed branches with no pull request"
+      threshold: "30 min"
+      source: "lane files, forge branches and pull requests"
+    prevention: "Blocked is a claim on the node; the reconciler raises it as a card to the escalation owner."
+    seen_count: 3
+    first_seen: 2026-12-08
+    last_seen: 2026-12-10
+    related: [F149]
+  # ----------------------------------------------------- review and merge
+  - id: FM-33
+    name: "Approved, green work does not merge"
+    mechanism: shadow graph
+    design_ref: "drift.md (merge-queue entry); design.md 43.7"
+    status: designed
+    detection:
+      signal: "a pull request with every required verdict and check at its head that is not queued; merges per hour at zero while ready pull requests exist; an ejection whose cause has cleared"
+      threshold: "5 min unqueued; 0 merges in 60 min with ready > 3"
+      source: "forge pull requests, merge queue, ruleset"
+    prevention: "One supervised queuer, granted by the graph, reads the ruleset's required checks only, pages every check, requeues ejections whose cause has cleared, and keeps no state in a session."
+    seen_count: 14
+    recurring: true
+    first_seen: 2026-11-18
+    last_seen: 2026-12-16
+    related: [F7, F75, F57, F69]
+  - id: FM-34
+    name: "Merges over red checks, blocks or a stale verdict"
+    mechanism: shadow graph
+    design_ref: "drift.md merged_over_block, ready_but_red"
+    status: written
+    detection:
+      signal: "merged while a BLOCK named the head, with a PASS for another head, with fewer than the required verdicts, or with an expected check red or missing"
+      threshold: "any"
+      source: "forge verdicts, checks, merge events"
+    prevention: "One merge rule in one shared function used by every queuer, waiter and admin merge; verdicts bind to a commit; the required set is the expected checks for the changed paths."
+    seen_count: 16
+    first_seen: 2026-11-18
+    last_seen: 2026-12-17
+    related: [F58, F59, F67]
+  - id: FM-35
+    name: "Review is the bottleneck"
+    mechanism: placement
+    design_ref: "design.md 31.4 (constraint)"
+    status: designed
+    detection:
+      signal: "pull requests ready for review with no verdict; open asks per reviewer"
+      threshold: "30 min without a verdict on the critical path; > 3 open asks per reviewer"
+      source: "forge review requests and verdicts"
+    prevention: "Review is a node per pull request claimed by one reviewer from a pool, reassigned after 30 min; when review is the constraint, the planner proposes another reviewer lane, not more builders."
+    seen_count: 6
+    first_seen: 2026-12-03
+    last_seen: 2026-12-16
+    related: [F8, F74]
+  - id: FM-36
+    name: "The author's identity makes the required approval impossible"
+    mechanism: lens/asks
+    design_ref: "design.md 29.4"
+    status: designed
+    detection:
+      signal: "pull request author equals the only eligible code-owner approver; reviews posted from the author's account"
+      threshold: "any"
+      source: "forge author, CODEOWNERS, reviews"
+    prevention: "Agents author under a bot identity distinct from every person who must approve; a review ask names a person who is not the author."
+    seen_count: 3
+    first_seen: 2026-12-04
+    last_seen: 2026-12-18
+    related: [F150]
+  - id: FM-37
+    name: "A broken base is chased in every pull request"
+    mechanism: work graph
+    design_ref: "design.md 43"
+    status: designed
+    detection:
+      signal: "the same check failing on main and on many pull requests at once"
+      threshold: "1 check red on main and on > 3 pull requests"
+      source: "forge checks"
+    prevention: "The reconciler opens one base-broken node with one owner, tells pull request owners not to chase it, and pauses queueing until it closes."
+    seen_count: 6
+    first_seen: 2026-12-08
+    last_seen: 2026-12-13
+    related: [F86]
+  # -------------------------------------------------------------- inchworm
+  - id: FM-38
+    name: "Long runs repeated to find one defect per run"
+    mechanism: inchworm
+    design_ref: "design.md 38, 15.10"
+    status: written
+    detection:
+      signal: "one job class failing twice or more, each time at a different step, with no passing probe of the failed step between runs"
+      threshold: "second long run after a failure with no probe pass"
+      source: "relay done records, inchworm fixes and probes records"
+    prevention: "The inchworm gate holds the next long run until each failed step has a named fix and a passing seconds-long probe; a read-only preflight covers every step before the first run."
+    seen_count: 12
+    recurring: true
+    first_seen: 2026-12-08
+    last_seen: 2026-12-18
+    related: [F96, F181]
+  - id: FM-39
+    name: "Held runs and probes that do not match the run"
+    mechanism: inchworm
+    design_ref: "design.md 38.2"
+    status: written
+    detection:
+      signal: "a held run whose probe passed under another class name or commit; a held run nobody reads"
+      threshold: "held > 10 min"
+      source: "relay held records, probe records"
+    prevention: "Probes are matched to the run by step and commit, not by name; a held run is pushed to its submitter and appears in status as held."
+    seen_count: 5
+    first_seen: 2026-12-08
+    last_seen: 2026-12-11
+    related: [F98, F176]
+  # --------------------------------------------------------- remote workers
+  - id: FM-40
+    name: "A runner pool judged by load, not by results"
+    mechanism: remote workers
+    design_ref: "design.md 23.7, 23.10"
+    status: designed
+    detection:
+      signal: "job failure rate on a pool against the hosted baseline for the same workflows; queued jobs against the pool's cap"
+      threshold: "failure rate > baseline + 10 points over 10 jobs; queue > 2x cap"
+      source: "forge job results by runner label"
+    prevention: "A pool goes live only after a worker check and a canary that compares pull request results, and rolling it back drains what it queued."
+    seen_count: 3
+    first_seen: 2026-12-11
+    last_seen: 2026-12-17
+    related: [F94]
+  - id: FM-41
+    name: "Work placed where the credentials cannot finish it"
+    mechanism: placement
+    design_ref: "design.md 23.4, 45.7"
+    status: designed
+    detection:
+      signal: "permission refusals by machine and token; pushed branches with no pull request; unsigned commits"
+      threshold: "1 refusal per action kind per machine"
+      source: "command exit text, forge"
+    prevention: "Each machine declares its capabilities (push, sign, open pull requests, cloud access); placement sends work only where every needed capability is present, and a refusal is a blocked claim, not a retry."
+    seen_count: 10
+    first_seen: 2026-11-18
+    last_seen: 2026-12-15
+    related: [F149, F151, F152, F156]
+  - id: FM-42
+    name: "Secrets printed into agent sessions"
+    mechanism: guards
+    design_ref: "design.md 13.3, 39.6"
+    status: designed
+    detection:
+      signal: "commands that print process environments or container environments; secret-shaped values in tool output"
+      threshold: "any"
+      source: "guard hook on shell commands, redaction on tool output"
+    prevention: "Guards refuse environment dumps (full process listings with environments, container inspect of env, env files) and launches from directories that export secrets; redaction runs on tool output."
+    seen_count: 3
+    first_seen: 2026-12-07
+    last_seen: 2026-12-08
+    related: [F159]

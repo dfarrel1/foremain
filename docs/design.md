@@ -4046,6 +4046,8 @@ The work graph moves that memory out of the agents. A program's expected work is
 
 Section 41 keeps the practice of working one program with many sessions by agreement; the work graph checks one of its hourly questions by itself, that every open piece of work has an owner and something moving, and raises the rest to a person. It enforces none of 41's other rules.
 
+The actual layer over the same nodes, the shadow graph of what really happens, is described in [drift.md](drift.md). The failure modes it and the zombie hunter are built to detect and prevent, each with its signal, threshold and owning mechanism, are in [failure-catalog.md](failure-catalog.md), with a machine-readable copy in [failure-catalog.yaml](failure-catalog.yaml).
+
 ### 43.1 The graph file
 
 One file per program, YAML (or JSON), schema `work-graph.v1` (`schemas/work-graph.v1.json`, generated from the Rust types by `cargo xtask schemas` as the other schemas are). It is data a person or a lead edits; the reconciler never writes it.
