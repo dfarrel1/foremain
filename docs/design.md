@@ -4436,6 +4436,9 @@ Each row replaces a kind of hand-built piece. A row's unit is installed only whe
 | `metadata-root-only.service` (system) | Only root reaches the cloud metadata service, so no user process gets the instance role's credentials | An iptables unit written in place | `work_host_metadata_root_only` |
 | Harness managed settings and a pre-tool guard | Refuse model routes the deployment forbids (for example a cloud provider's model endpoint) above every user setting | A managed settings file and a guard script installed by hand | `work_host_harness_guards` |
 | Forge wrapper | Picks the forge sign-in per repository owner | A `gh` wrapper script | `work_host_forge_owners` |
+| Scheduled reviews (user timers) | Daily inchworm review started by the keeper (15.10); other review timers the deployment lists | Review timers written in place | `work_host_reviews` |
+| `abus sync-ssh` timer (user) | Copies missing bus lines over SSH when a link is down | A sync timer written in place | `work_host_bus.sync_ssh` |
+| None: cron lines | Every scheduled job is a systemd timer the role declares, so `host check` sees it | Cron lines added by hand | none |
 
 The stall detector, restart and hand-off are the keeper's (31, 45), not separate units: the role turns the keeper on and writes its config; it does not install a watchdog script.
 
@@ -4453,13 +4456,13 @@ The role and the module never hold, template or copy a credential. A credential'
 
 ### 47.6 Inventory and retirement of hand-built pieces
 
-`foremain host check` reads the role's declared state and the machine and prints three lists: declared and present, declared and missing, present and not declared. The third list is the hand-built inventory. It reads names, unit files, timer schedules, cron lines and the first comment line of each script; it never reads a file under a credential path. The deployment keeps its first inventory beside its instance of the role, with each item's purpose and the row of 47.4 that replaces it.
+`foremain host check` reads the role's declared state and the machine and prints three lists: declared and present, declared and missing, present and not declared. The third list is the hand-built inventory. It reads names, unit files, timer schedules, cron lines and the first comment line of each script, and follows every unit's `ExecStart` and every cron line to the script it runs, wherever that script lives; it never reads a file under a credential path. The deployment keeps its first inventory beside its instance of the role, with each item's purpose and the row of 47.4 that replaces it.
 
 A hand-built piece retires in this order, one pull request in the deployment repository each:
 
 1. The role is applied to a throwaway container or virtual machine and `host check` reports no missing item.
 2. The role is applied to a new cloud work host built from the module; its first inventory is empty.
-3. On each existing host, a piece retires when its row is applied: the role installs the unit, the hand-built file is moved aside (not deleted) for one week, then removed. Account rotation retires last, after the keeper's cut-over (31.8, CA6).
+3. On each existing host, a piece retires when its row is applied: the role installs the unit, the hand-built file is moved aside (not deleted) for one week, then removed. Account rotation retires last, after the keeper's cut-over (31.8, CA6). Merge-queue and pull-request scripts retire after `foremain forge queue` and `foremain watch` (25) are built. Services of the deployment's own project that happen to run on a work host are not the role's: they move to the deployment's own code.
 4. A runner installed by hand on a work host retires when the runner pool is applied and has taken one job of each workflow that used the hand-built runner.
 
 ### 47.7 Inputs a deployment supplies
@@ -4481,7 +4484,7 @@ A hand-built piece retires in this order, one pull request in the deployment rep
 
 `runner-pool` module: `forge_owner`, `runner_group`, `repositories` (private only), `labels`, `instance_types`, `min_runners`, `max_runners`, `minter_permission`, `image`, `retire_after`. The goldilocks bounds interface (46) writes `min_runners` and `max_runners` into the deployment's variables file; nothing else.
 
-`work_host` role: `work_host_user`, `work_host_accounts` (names only), `work_host_harnesses` (name, version, SHA-256), `work_host_tools` (name, URL, version, SHA-256), `work_host_repos` (forge, owner, name), `work_host_bus` (buses, listen address, peers), `work_host_lane_session`, `work_host_build_slots`, `work_host_sweep`, `work_host_shared_dir`, `work_host_metadata_root_only`, `work_host_harness_guards`, `work_host_forge_owners`, `work_host_converge_repo`. No variable has a default that names a deployment; a missing required one stops the play with the variable's name.
+`work_host` role: `work_host_user`, `work_host_accounts` (names only), `work_host_harnesses` (name, version, SHA-256), `work_host_tools` (name, URL, version, SHA-256), `work_host_repos` (forge, owner, name), `work_host_bus` (buses, listen address, peers), `work_host_lane_session`, `work_host_build_slots`, `work_host_sweep`, `work_host_shared_dir`, `work_host_metadata_root_only`, `work_host_harness_guards`, `work_host_forge_owners`, `work_host_reviews`, `work_host_converge_repo`. No variable has a default that names a deployment; a missing required one stops the play with the variable's name.
 
 ### 47.8 Tests
 
