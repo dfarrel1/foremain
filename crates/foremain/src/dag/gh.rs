@@ -737,7 +737,7 @@ impl<'a> Gh<'a> {
 /// Whether `checks[i]` was run again: a later run has its name and workflow.
 /// GitHub keeps listing the old run, often as cancelled. An unfinished run
 /// counts as the newest: while queued it may have no start time.
-fn replaced(checks: &[Value], i: usize) -> bool {
+pub(crate) fn replaced(checks: &[Value], i: usize) -> bool {
     let id = |c: &Value| (s(c, "name"), s(c, "context"), s(c, "workflowName"));
     let order = |c: &Value| {
         let unfinished = s(c, "conclusion").is_empty() && s(c, "state").is_empty();

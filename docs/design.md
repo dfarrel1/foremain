@@ -4718,7 +4718,7 @@ A program run by many lanes keeps a list of its efforts. A person needs to see, 
 - **Bus posts**: the recent posts of `status.bus`, else `sessions.bus`. Every post that names a row is shown with it; only posts from the row's owner lane move it, so a stall alert or a question naming a quiet row leaves it stale (failure mode F142).
 - **Pull requests**: of each repository in `status.repos`, the newest 100 open ones and the newest 100 in any state (an open list that comes back full is named under the board), through the work graph's GitHub reader (43) with its cache (two minutes) and a budget of 20 calls a read, as `gh` is logged in or with the token `status.token_env` names.
 
-A pull request belongs to a row when the row's pattern finds its title, its head branch, or `owner/name#<n>` ending at the number's last digit, so `#10` never names 101. A pattern that leaves the repository out (`#101`) names a pull request only when `status.repos` holds one repository; with more, it is written with the repository (`app#101`), so the same number in two repositories is never mistaken.
+A pull request belongs to a row when the row's pattern finds its title, its head branch, or `owner/name#<n>` ending at the number's last digit, so `#10` never names 101. A pattern that leaves the repository out (`#101`) names a pull request only when `status.repos` holds one repository; with more, it is written with the repository (`app#101`), so the same number in two repositories is never mistaken. Its checks read as one word, `pass`, `fail`, `pending` or `no checks`; a check that ran again is judged by its newest run, as in the work graph's reader.
 
 A source that cannot be read is named under the board; the board is still built from the others.
 
@@ -4753,6 +4753,7 @@ The board has four groups, each left out when empty: **focus** (the focus effort
 | S2 | The page at `/status` in `foremain serve`, pushed updates, ages that count up |
 | S3 | `foremain ask` and the page's ask box |
 | S4 | Links to and from the work graph, the zombie hunter, hunger and placement |
+
 ## 51. Coordination: predicting, learning and reducing it
 
 **Status:** designed. No part of this section has code. It reads the work graph (43), its duration model and forecast ([workgraph.md](workgraph.md)), the actual layer ([drift.md](drift.md)), hunger (46) and placement (48). The duration model (`crates/workgraph/src/dist.rs`), the forecast and the readers for the bus, pull requests and the merge queue are written.

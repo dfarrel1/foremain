@@ -91,7 +91,13 @@ pub fn rollup_word(v: &Value) -> String {
         return "no checks".into();
     }
     let mut pending = false;
-    for c in items {
+    // A check that ran again is judged by its newest run, as in the work
+    // graph's reader.
+    for (_, c) in items
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| !crate::dag::gh::replaced(items, *i))
+    {
         // A check run has status and conclusion; a status context has state.
         let word = c
             .get("conclusion")
@@ -276,19 +282,33 @@ mod tests {
         assert_eq!(rollup_word(&v(r#"{"statusCheckRollup":[]}"#)), "no checks");
         assert_eq!(
             rollup_word(&v(
-                r#"{"statusCheckRollup":[{"conclusion":"SUCCESS"},{"state":"SUCCESS"},{"conclusion":"SKIPPED"}]}"#
+                r#"{"statusCheckRollup":[{"name":"a","conclusion":"SUCCESS"},{"context":"b","state":"SUCCESS"},{"name":"c","conclusion":"SKIPPED"}]}"#
             )),
             "pass"
         );
         assert_eq!(
             rollup_word(&v(
-                r#"{"statusCheckRollup":[{"conclusion":"SUCCESS"},{"status":"IN_PROGRESS","conclusion":""}]}"#
+                r#"{"statusCheckRollup":[{"name":"a","conclusion":"SUCCESS"},{"name":"b","status":"IN_PROGRESS","conclusion":""}]}"#
             )),
             "pending"
         );
         assert_eq!(
             rollup_word(&v(
-                r#"{"statusCheckRollup":[{"status":"IN_PROGRESS"},{"state":"FAILURE"}]}"#
+                r#"{"statusCheckRollup":[{"name":"a","status":"IN_PROGRESS"},{"context":"b","state":"FAILURE"}]}"#
+            )),
+            "fail"
+        );
+        // A cancelled run that a newer run of the same check replaced is
+        // not a failure; a newer failure is.
+        assert_eq!(
+            rollup_word(&v(
+                r#"{"statusCheckRollup":[{"name":"ci","workflowName":"w","conclusion":"CANCELLED","startedAt":"2026-12-18T10:00:00Z"},{"name":"ci","workflowName":"w","conclusion":"SUCCESS","startedAt":"2026-12-18T10:05:00Z"}]}"#
+            )),
+            "pass"
+        );
+        assert_eq!(
+            rollup_word(&v(
+                r#"{"statusCheckRollup":[{"name":"ci","workflowName":"w","conclusion":"SUCCESS","startedAt":"2026-12-18T10:00:00Z"},{"name":"ci","workflowName":"w","conclusion":"FAILURE","startedAt":"2026-12-18T10:05:00Z"}]}"#
             )),
             "fail"
         );
