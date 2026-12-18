@@ -141,6 +141,9 @@ pub struct PrView {
     pub commits: Vec<String>,
 }
 
+/// Pages of 100 changed files read of one pull request at most.
+const FILE_PAGES: usize = 10;
+
 /// The GraphQL query for a pull request's merge-queue entry.
 pub const QUEUE_QUERY: &str = "query($owner:String!,$name:String!,$n:Int!){repository(owner:$owner,name:$name){pullRequest(number:$n){mergeQueueEntry{position state enqueuedAt}}}}";
 
@@ -549,6 +552,31 @@ impl<'a> Gh<'a> {
                 })
                 .collect()
         }))
+    }
+
+    /// The files a pull request changes: all of them, or an error. One call
+    /// reads 100, and a pull request over [`FILE_PAGES`] pages is refused.
+    pub fn files(&mut self, repo: &str, number: u64) -> Result<Vec<String>, String> {
+        let mut out = Vec::new();
+        for page in 1..=FILE_PAGES {
+            let args = vec![
+                "api".to_owned(),
+                format!("repos/{repo}/pulls/{number}/files?per_page=100&page={page}"),
+                "--jq".to_owned(),
+                "[.[].filename]".to_owned(),
+            ];
+            let body = self
+                .get(&args, |_| false)?
+                .ok_or_else(|| "not found, or the token cannot read it".to_owned())?;
+            let files: Vec<String> =
+                serde_json::from_str(&body).map_err(|e| format!("its file list: {e}"))?;
+            let last = files.len() < 100;
+            out.extend(files);
+            if last {
+                return Ok(out);
+            }
+        }
+        Err(format!("it changes {} files or more", FILE_PAGES * 100))
     }
 
     /// Recent runs of a workflow, newest first.

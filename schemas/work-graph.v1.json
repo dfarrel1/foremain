@@ -116,6 +116,13 @@
         }
       ]
     },
+    "substrates": {
+      "description": "Queue substrates (design 51.2) by `<kind>:<name>`, with how many\nmay hold one at once.",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/SubstrateOpts"
+      }
+    },
     "title": {
       "description": "One-line title.",
       "type": "string",
@@ -481,6 +488,13 @@
           "type": "string",
           "default": ""
         },
+        "uses": {
+          "description": "What it shares with other work (design 51.2), `<kind>:<name>`:\n`path`, `component`, `schema`, `lock`, `signer`, `record`, `branch`\nor `reviewers`.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "watch": {
           "description": "Extra places activity for this node shows.",
           "$ref": "#/$defs/Watch"
@@ -779,6 +793,22 @@
             "null"
           ],
           "format": "double"
+        }
+      },
+      "additionalProperties": false
+    },
+    "SubstrateOpts": {
+      "description": "A queue substrate's settings.",
+      "type": "object",
+      "properties": {
+        "capacity": {
+          "description": "How many nodes may hold it at once (default 1); only for `lock`,\n`signer` and `record`.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
         }
       },
       "additionalProperties": false

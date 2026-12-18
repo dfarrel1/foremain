@@ -402,7 +402,7 @@ pub struct AuditLine {
 }
 
 /// One node in the status.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct NodeStatus {
     /// Node id.
     pub id: String,
@@ -489,7 +489,7 @@ pub struct KindStatus {
 }
 
 /// `work-graph-status.v1`: one pass's status of a program.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Status {
     /// Always [`STATE_SCHEMA_VERSION`].
     pub schema_version: u32,
