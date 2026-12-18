@@ -4476,7 +4476,7 @@ Acting keeps every rule of 46.4: a session holding open work is handed off befor
 
 ## 48. Placement: where a lane starts and restarts
 
-**Status:** designed, not built. It is built as part of HUNGER step 2 (48.7).
+**Status:** PL1 and PL2 written (48.7): the rule, the placements register, `lane place`, `lane start --place|--on`, `lane restart`, and the keeper starting a lane placed on its machine. PL3, the simulated fleet test, is designed, not built. `lane start --place` needs `fleet.repo`; the single-machine case of 48.5 is designed, not built.
 
 Every lane start and restart goes to the machine and account with the most measured headroom that the hunger setting (46) allows. One rule makes that choice for every path that starts a lane: a person's `lane start`, goldilocks' start cards (46.4), the failover plan (45.5) and a lane restarted after a hand-off. The rule reads only the fleet store, so placing a lane never waits on another machine over SSH, and the target machine starts the lane itself through its lease (45.4). It replaces interim scripts that score each host over SSH as (cores − load) / cores − 0.01 per session and start the lane there in tmux.
 
@@ -4494,10 +4494,10 @@ Every lane start and restart goes to the machine and account with the most measu
 
 | Caller | What is placed | Status |
 |---|---|---|
-| `foremain lane start <lane> --place` | a new lane, or a restart of a lane this machine holds | designed |
-| `foremain lane restart <lane>` | a restart: the lane's session has ended, and the lane may go to another machine | designed |
-| goldilocks (46.4) | each `start` card's machine and account | written as proposals in shadow mode, with its own ordering; moves to this rule |
-| the failover plan (45.5) | each lane of a severed machine | written with the ordering of 45.7; moves to this rule |
+| `foremain lane start <lane> --place` | a new lane, or a restart of a lane this machine holds | written |
+| `foremain lane restart <lane>` | a restart: the lane's session has ended, and the lane may go to another machine | written |
+| goldilocks (46.4) | each `start` card's machine and account | written: proposals in shadow mode, placed by this rule |
+| the failover plan (45.5) | each lane of a severed machine | written: placed by this rule as restarts |
 | limit recovery (31.3) | the account only: a stopped session resumes on its own machine | written; unchanged |
 | session restore at boot (36.3) | nothing: restore brings back this machine's own sessions | written; unchanged |
 
@@ -4506,12 +4506,12 @@ Lanes are placed only on fleet machines (45.1). A remote worker (23) runs no age
 ### 48.3 Inputs
 
 - **Machines:** each live machine's heartbeat in the fleet store (45.3, 45.7): its five-minute load per core, cores, slots and lanes held, free disk, whether any headroom item is critical, its busy sessions, and each account's room. A heartbeat older than two `fleet.heartbeat` periods is not read for placement; the machine is named with its age.
-- **Pending placements:** `registers/placements/<machine>.jsonl` (45.2), one line per placement written by the machine that placed it: the time, the lane, the target, the account and whether it was a restart. A lane counts as pending on its target until its session has run there for 5 minutes, the time the five-minute load average takes to show most of it: a placement whose session the target's heartbeat does not show yet, or a session that heartbeat shows started less than 5 minutes ago. A placement whose session has not appeared after three heartbeats stops counting and is named as not started.
+- **Pending placements:** `registers/placements/<machine>.jsonl` (45.2), one line per placement written by the machine that placed it: the time, the lane, the target, the account and whether it was a restart. A placement counts as pending on its target for its first 5 minutes, the time the five-minute load average takes to show most of a new session, and after that until a heartbeat of the target newer than the placement shows the lane's session. A placement whose session has not appeared after three `fleet.heartbeat` periods stops counting, and for 24 hours `lane place` and `foremain hunger` name it as not started. Only the newest placement of each lane counts, and a voided one (48.5) never does.
 - **The hunger setting:** what is allowed (46.3): the level, how many machines take lanes, lanes per account, the usage ceiling, the accounts new lanes may use, and whether bursts are on.
 
 ### 48.4 The rule
 
-**Candidates.** A machine is a candidate when it is live, no headroom item is critical, it has `fleet.min_disk_gib` free, it has a free slot after its pending placements, its load per core is under its band's `high`, and one of its accounts has room. When the setting allows fewer machines than are up, only the allowed number take lanes, the ones already carrying the most lanes (46.4).
+**Candidates.** A machine is a candidate when it is live, no headroom item is critical, it has `fleet.min_disk_gib` free, it has a free slot after its pending placements, its load per core with its pending placements (the headroom below) is under its band's `high`, and one of its accounts has room. A machine whose heartbeat lists no account read nothing about its accounts: it takes a restart, which starts on the account the target finds, and no new lane. When the setting allows fewer machines than are up, only the allowed number take lanes, the ones already carrying the most lanes (46.4).
 
 **Headroom.** For a candidate, headroom = `high` − load per core − pending × lane load ÷ cores. Lane load is the machine's own measure: its load per core times its cores (the five-minute load average), divided by its busy sessions; with no busy session, one core. Counting pending placements keeps two placements in one minute from both choosing the machine whose load has not risen yet.
 
@@ -4527,10 +4527,10 @@ A placement starts a lane by writing its lease, never by reaching into the targe
 
 1. The placing machine syncs the fleet store, places the lane, and writes the lease with the target as `owner` and the placement line to its register, in one sync. A new lane's lease starts at generation 1. A restart raises the generation and sets `moved_from`; it is refused, naming the holder, when another machine holds an unexpired lease on the lane, as `lane take` refuses (45.4).
 2. After the sync the placing machine reads the lease again, as `lane take` does. Two machines placing one lane in the same minute both write its lease, and the sync keeps the version pushed first. The machine whose lease is not the one kept appends a line to its register voiding its placement, so it never counts as pending, and reports that the lane was placed by the other machine, naming the target.
-3. The target's keeper, on its next sync, sees a lease it holds with no live session and starts the lane once per generation, as it starts a moved lane (45.5): the checkout, the harness in a tab named after the lane, the brief as the first prompt. It uses the account the placement named while that account still has room, and otherwise picks one by the rule of 48.4 on its own machine.
+3. The target's keeper, on its next sync, sees a lease it holds with no live session and starts the lane once per generation, as it starts a moved lane (45.5): the checkout, the harness in a tab named after the lane, the brief as the first prompt. It starts a lease only when its machine's placement line for that lane stands at the lease's generation, so the lease format is unchanged. It uses the account the placement named while that account still has room, and otherwise the account on its machine with the most room.
 4. When the lane ran on another live machine before, that machine reads on its next sync that it no longer holds the lane and stands down (45.6): it ends the lane's local session if one still runs and pushes the lane's unpushed work to a rescue branch for the new holder.
 
-A lane reaches its target within two fleet syncs, about two minutes at the default 60-second sync. Without `fleet.repo` the fleet is this machine alone: `lane start --place` checks this machine against the rule and the setting and starts the lane here or refuses.
+A lane reaches its target within two fleet syncs, about two minutes at the default 60-second sync. Without `fleet.repo` the fleet is this machine alone: `lane start --place` is designed to check this machine against the rule and the setting and start the lane here or refuse; as written it refuses and names `fleet.repo`.
 
 ### 48.6 Commands and what a person sees
 

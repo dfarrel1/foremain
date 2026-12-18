@@ -141,7 +141,9 @@ foremain hunger set  json:-  <LEVEL> --max-machines= --max-lanes-per-account= --
 foremain hunger history  json:json  --json
 foremain lane  json:-
 foremain lane take  json:-  <LANE> --repo= --branch= --pr= --session=
-foremain lane start  json:-  <LANE> --harness= --no-launch
+foremain lane start  json:-  <LANE> --repo= --branch= --place --on= --harness= --no-launch
+foremain lane place  json:json  <LANE> --restart --json
+foremain lane restart  json:-  <LANE> --here --harness= --no-launch
 foremain lane release  json:-  <LANE>
 foremain lane fold  json:-  <LANE>
 foremain lane show  json:-  <LANE>

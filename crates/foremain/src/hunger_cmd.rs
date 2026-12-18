@@ -136,14 +136,14 @@ impl Place {
 
 /// The `hunger` section of the user config, checked; none is every
 /// default, which adds no machine and spends nothing.
-fn limits_of(user: &foremain_core::user_config::UserConfig) -> Result<Limits, String> {
+pub(crate) fn limits_of(user: &foremain_core::user_config::UserConfig) -> Result<Limits, String> {
     let l = user.parse_section::<Limits>("hunger")?.unwrap_or_default();
     l.check()?;
     Ok(l)
 }
 
 /// The register folder: in the fleet store when there is one.
-fn registers(store: Option<&Store>, state: &Path) -> PathBuf {
+pub(crate) fn registers(store: Option<&Store>, state: &Path) -> PathBuf {
     store
         .map_or_else(|| state.join("hunger"), |s| s.dir.clone())
         .join("registers")
@@ -153,7 +153,7 @@ fn registers(store: Option<&Store>, state: &Path) -> PathBuf {
 /// Every entry of every register file, oldest first. A file that does not
 /// parse is an error naming it: skipping it could bring an older setting
 /// back in force.
-fn entries(dir: &Path) -> Result<Vec<Entry>, String> {
+pub(crate) fn entries(dir: &Path) -> Result<Vec<Entry>, String> {
     let Ok(rd) = std::fs::read_dir(dir) else {
         return Ok(Vec::new());
     };
@@ -181,14 +181,25 @@ fn show(m: &ArgMatches, ctx: &Ctx, io: &mut Io<'_>) -> Result<(), String> {
     let up = u32::try_from(machines.len()).unwrap_or(u32::MAX);
     let allowed = hunger::allowed(current, &p.limits, up, now);
     let (ready, unread) = ready_work(&p.sctx);
+    let heartbeat = p.fleet.durations()?.heartbeat;
+    let register =
+        crate::place::register(&crate::place::register_dir(p.store.as_ref(), &p.sctx.state))?;
     let report = goldilocks::pass(
         &machines,
         ready.as_deref(),
+        &register,
         &allowed,
         &p.limits,
         p.fleet.min_disk_gib,
+        heartbeat,
         now,
     );
+    let placed = crate::place::Inputs {
+        rules: allowed.rules(&p.limits, p.fleet.min_disk_gib, heartbeat),
+        machines,
+        register,
+    };
+    let pending = crate::place::pending_lines(&placed, now);
     if m.get_flag("json") {
         crate::output::write_json(
             io.out,
@@ -207,6 +218,12 @@ fn show(m: &ArgMatches, ctx: &Ctx, io: &mut Io<'_>) -> Result<(), String> {
     let limit = if m.get_flag("all") { usize::MAX } else { SHOWN };
     for l in show_lines(current, &allowed, &report, &unread, up, limit, now) {
         say!(io.out, "{l}");
+    }
+    if !pending.is_empty() {
+        say!(io.out, "\nplacements (design 48)");
+        for l in pending {
+            say!(io.out, "{l}");
+        }
     }
     Ok(())
 }
@@ -366,7 +383,7 @@ fn live_machines(
 }
 
 /// The heartbeats of the other live machines in the fleet store.
-fn live_others(
+pub(crate) fn live_others(
     sctx: &SCtx,
     config: &FleetConfig,
     store: Option<&Store>,
@@ -389,7 +406,7 @@ fn live_others(
 }
 
 /// `others` and this machine's heartbeat, taken now, by machine name.
-fn with_own(
+pub(crate) fn with_own(
     sctx: &SCtx,
     config: &FleetConfig,
     store: Option<&Store>,
@@ -566,12 +583,16 @@ pub fn keeper_pass(sctx: &SCtx) -> Option<String> {
         let up = u32::try_from(machines.len()).unwrap_or(u32::MAX);
         let allowed = hunger::allowed(all.last(), &limits, up, sctx.now);
         let (ready, _) = ready_work(sctx);
+        let register =
+            crate::place::register(&crate::place::register_dir(store.as_ref(), &sctx.state))?;
         let report = goldilocks::pass(
             &machines,
             ready.as_deref(),
+            &register,
             &allowed,
             &limits,
             fleet.min_disk_gib,
+            fleet.durations()?.heartbeat,
             sctx.now,
         );
         let log = sctx.state.join("hunger").join("goldilocks.jsonl");
@@ -649,7 +670,7 @@ mod tests {
             Vec::<Entry>::new()
         );
         let a = hunger::allowed(None, &Limits::default(), 1, 0);
-        let r = goldilocks::pass(&[], None, &a, &Limits::default(), 20, 0);
+        let r = goldilocks::pass(&[], None, &[], &a, &Limits::default(), 20, 300, 0);
         let text = show_lines(None, &a, &r, &[], 1, SHOWN, 0).join("\n");
         assert!(
             text.starts_with("hunger  [off]  low  medium  high  max"),
@@ -666,7 +687,7 @@ mod tests {
         let log = t.path().join("goldilocks.jsonl");
         assert!(last_report(&log).is_none());
         let a = hunger::allowed(None, &Limits::default(), 0, 0);
-        let r = goldilocks::pass(&[], None, &a, &Limits::default(), 20, 5);
+        let r = goldilocks::pass(&[], None, &[], &a, &Limits::default(), 20, 300, 5);
         foremain_sys::fsx::append_line(&log, &serde_json::to_string(&r).unwrap(), LOG_CAP).unwrap();
         let back = last_report(&log).unwrap();
         assert!(back.same_cards(&r));

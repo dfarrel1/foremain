@@ -9,6 +9,8 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+use foremain_core::placement::Rules;
+
 use crate::goldilocks::Band;
 
 /// The version of [`Entry`].
@@ -367,6 +369,32 @@ impl Allowed {
         self.accounts
             .as_ref()
             .is_none_or(|a| a.iter().any(|x| x == name))
+    }
+
+    /// The placement rules (design 48.4) this allows under `limits`, with
+    /// `min_disk_gib` free disk needed and heartbeats written every
+    /// `heartbeat_secs`: a heartbeat older than two is not read, and a
+    /// placement whose session has not appeared after three stops counting.
+    pub fn rules(&self, limits: &Limits, min_disk_gib: u64, heartbeat_secs: i64) -> Rules {
+        Rules {
+            level: self.level.name().to_owned(),
+            starts_new: self.level != Level::Off,
+            machines: Some(self.machines),
+            lanes_per_account: self.lanes_per_account,
+            max_lanes_per_account: limits.max_lanes_per_account,
+            ceiling: self.ceiling,
+            accounts: self.accounts.clone(),
+            burst: self.burst,
+            min_disk_gib,
+            high: limits.band.high,
+            machine_high: limits
+                .machine_bands
+                .iter()
+                .map(|(m, b)| (m.clone(), b.high))
+                .collect(),
+            fresh_secs: heartbeat_secs.saturating_mul(2),
+            start_secs: heartbeat_secs.saturating_mul(3),
+        }
     }
 }
 

@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use foremain_core::fleet::{self, Capacity, FleetConfig, Lease, Liveness, Move, MoveState};
+use foremain_core::fleet::{self, FleetConfig, Lease, Liveness, MachineFile, Move, MoveState};
 use foremain_core::session_view::Row;
 
 use crate::fleet_cmd::Store;
@@ -19,10 +19,6 @@ const GIT_TIMEOUT: Duration = Duration::from_secs(300);
 
 /// The answer that approves a move's ask.
 pub const APPROVE: &str = "approve";
-
-fn ceiling() -> f64 {
-    foremain_core::capacity::Policy::default().ceiling
-}
 
 fn id_ok(id: &str) -> bool {
     fleet::lane_name_ok(id)
@@ -91,24 +87,15 @@ impl Store {
     }
 }
 
-/// The live machines with a capacity, by name, as this clone sees them.
-fn live_capacity(store: &Store, now: i64, severed_after: i64) -> Vec<(String, Capacity)> {
-    store
-        .machines()
-        .into_iter()
-        .filter(|f| matches!(fleet::liveness(f.at, now, severed_after), Liveness::Live(_)))
-        .filter_map(|f| Some((f.machine, f.capacity?)))
-        .collect()
-}
-
 /// The plan for `machine` from this clone (design 45.5). Refused when the
 /// machine is this one, has no heartbeat, or is not severed.
 pub fn propose(
+    ctx: &crate::sessions::ctx::Ctx,
     store: &Store,
     config: &FleetConfig,
     machine: &str,
-    now: i64,
 ) -> Result<Move, String> {
+    let now = ctx.now;
     let d = config.durations()?;
     if machine == store.machine {
         return Err(format!(
@@ -127,9 +114,18 @@ pub fn propose(
             foremain_core::session_view::ago(now, now - age)
         ));
     }
-    let live: Vec<(String, Capacity)> = live_capacity(store, now, d.severed_after)
-        .into_iter()
-        .filter(|(m, _)| m != machine)
+    let inputs = crate::place::inputs(ctx, config, Some(store))?;
+    let live: Vec<MachineFile> = inputs
+        .machines
+        .iter()
+        .filter(|f| f.machine != machine)
+        .filter(|f| {
+            matches!(
+                fleet::liveness(f.at, now, d.severed_after),
+                Liveness::Live(_)
+            )
+        })
+        .cloned()
         .collect();
     let leases = store.leases();
     if !leases.iter().any(|l| l.owner == machine) {
@@ -146,11 +142,11 @@ pub fn propose(
         severed,
         &leases,
         &live,
+        &inputs.register,
+        &inputs.rules,
         &tails,
         &store.machine,
         now,
-        config.min_disk_gib,
-        ceiling(),
     );
     for ml in &mut m.lanes {
         let brief =
@@ -442,15 +438,16 @@ pub struct Started {
 
 /// Prepare a lane to run here (design 45.5): its checkout, fetched from the
 /// lane's repository, on its first branch; its first prompt, the brief with
-/// where the lane came from; its launcher script on the account with the
-/// most room. Opens it in a terminal tab named after the lane when
-/// `launch` is set.
+/// where the lane came from; its launcher script on the account `prefer`
+/// names while it has room, otherwise on the account with the most room.
+/// Opens it in a terminal tab named after the lane when `launch` is set.
 pub fn start_lane(
     ctx: &crate::sessions::ctx::Ctx,
     store: &Store,
     lease: &Lease,
     harness: &str,
     launch: bool,
+    prefer: Option<&str>,
 ) -> Result<Started, String> {
     let Some((_, program)) = HARNESSES.iter().find(|(h, _)| *h == harness) else {
         return Err(format!(
@@ -502,7 +499,14 @@ pub fn start_lane(
         .flatten()
         .and_then(|cache| {
             let rooms = crate::sessions::limits::rooms(&cache, &[]);
-            foremain_core::capacity::most_room(&rooms, &foremain_core::capacity::Policy::default())
+            let policy = foremain_core::capacity::Policy::default();
+            prefer
+                .and_then(|p| {
+                    rooms
+                        .iter()
+                        .find(|r| r.name == p && foremain_core::capacity::has_room(r, &policy))
+                })
+                .or_else(|| foremain_core::capacity::most_room(&rooms, &policy))
                 .map(|r| r.dir.clone())
         });
     let script = foremain_core::recover::launcher_script(
@@ -639,7 +643,7 @@ fn propose_and_offer(
     store: &Store,
     machine: &str,
 ) -> Result<Vec<String>, String> {
-    let mut m = propose(store, config, machine, ctx.now)?;
+    let mut m = propose(ctx, store, config, machine)?;
     let mut log = vec![format!(
         "fleet failover: proposed move {} for {machine}",
         m.id
@@ -659,8 +663,19 @@ fn propose_and_offer(
     Ok(log)
 }
 
-/// Start each lane leased here by a move that has no session here yet,
-/// once per lease generation.
+/// Record that `lease`'s generation started here, so the keeper does not
+/// start it a second time.
+pub fn mark_started(ctx: &crate::sessions::ctx::Ctx, lease: &Lease) {
+    let marks = ctx.keeper_dir().join("fleet-started");
+    let _ = foremain_sys::fsx::ensure_private_dir(&marks);
+    let _ = std::fs::write(
+        marks.join(format!("{}-{}", lease.lane, lease.generation)),
+        b"",
+    );
+}
+
+/// Start each lane leased here by a move or a placement (design 48.5) that
+/// has no session here yet, once per lease generation.
 fn start_moved_lanes(
     ctx: &crate::sessions::ctx::Ctx,
     store: &Store,
@@ -669,11 +684,17 @@ fn start_moved_lanes(
 ) -> Vec<String> {
     let mut log = Vec::new();
     let marks = ctx.keeper_dir().join("fleet-started");
+    let register = crate::place::register(&crate::place::register_dir(Some(store), &ctx.state))
+        .unwrap_or_else(|e| {
+            log.push(format!("fleet: placements register: {e}"));
+            Vec::new()
+        });
     for l in store.leases() {
-        if l.owner != store.machine
-            || l.move_id.is_none()
-            || crate::fleet_cmd::lane_has_session(&l, rows)
-        {
+        if l.owner != store.machine || crate::fleet_cmd::lane_has_session(&l, rows) {
+            continue;
+        }
+        let placed = crate::place::placed_here(&register, &store.machine, &l);
+        if l.move_id.is_none() && placed.is_none() {
             continue;
         }
         let mark = marks.join(format!("{}-{}", l.lane, l.generation));
@@ -681,7 +702,8 @@ fn start_moved_lanes(
             continue;
         }
         let _ = foremain_sys::fsx::ensure_private_dir(&marks);
-        match start_lane(ctx, store, &l, "claude-code", launch) {
+        let account = placed.and_then(|p| p.account.as_deref());
+        match start_lane(ctx, store, &l, "claude-code", launch, account) {
             Ok(s) => {
                 let _ = std::fs::write(&mark, b"");
                 log.push(format!(
