@@ -169,18 +169,31 @@ fn fleet(tmp: &tempfile::TempDir) -> (Machine, Machine, Machine, PathBuf) {
     (a, b, c, project)
 }
 
+/// host-b judges liveness with 60s, so a slow pass of host-a's never makes
+/// host-a look severed to host-b, and host-b, never the first live name,
+/// never proposes. host-b is there to take a lane, which needs no judging.
+fn host_b_never_proposes(b: &Machine) {
+    b.reconfigure("severed_after: 3s", "severed_after: 60s");
+}
+
 #[test]
 fn a_silent_machines_lanes_move_start_elsewhere_and_its_work_is_rescued_on_return() {
     let tmp = tempfile::tempdir().unwrap();
     let (a, b, c, project) = fleet(&tmp);
+    host_b_never_proposes(&b);
 
-    // Every machine's keeper writes its heartbeat.
+    // Every machine's keeper writes its heartbeat. On a loaded runner one
+    // pass takes seconds, so host-c's heartbeat is older than the 3s
+    // severed_after by the time host-a reads status: host-a judges liveness
+    // with 60s for this check only, then goes back to 3s.
     for m in [&c, &a, &b] {
         m.keeper();
     }
+    a.reconfigure("severed_after: 3s", "severed_after: 60s");
     assert_eq!(a.run(&["fleet", "sync"]).0, 0);
     let (_, out, _) = a.run(&["fleet", "status"]);
     assert_eq!(out.matches(" live ").count(), 3, "{out}");
+    a.reconfigure("severed_after: 60s", "severed_after: 3s");
 
     // host-c goes silent. The others' keepers carry on each second: once
     // host-c has been silent past failover_after, host-a, the first live
@@ -270,6 +283,7 @@ fn a_silent_machines_lanes_move_start_elsewhere_and_its_work_is_rescued_on_retur
 fn a_lane_with_no_room_at_the_move_is_placed_when_a_machine_has_room() {
     let tmp = tempfile::tempdir().unwrap();
     let (a, b, c, _) = fleet(&tmp);
+    host_b_never_proposes(&b);
     for m in [&c, &a, &b] {
         m.keeper();
     }
