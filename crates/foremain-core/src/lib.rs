@@ -22,6 +22,7 @@ pub mod converge;
 pub mod converge_peripheral;
 pub mod doctor;
 pub mod drive;
+pub mod effort_board;
 pub mod event;
 pub mod fleet;
 pub mod fun;

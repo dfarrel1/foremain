@@ -147,6 +147,9 @@ pub const QUEUE_QUERY: &str = "query($owner:String!,$name:String!,$n:Int!){repos
 /// The fields `pr` asks `gh pr view` for.
 pub const PR_FIELDS: &str = "state,mergedAt,reviewDecision,statusCheckRollup,commits,comments,reviews,createdAt,headRefOid,baseRefName,headRefName";
 
+/// The fields `pr_list` asks `gh pr list` for.
+pub const PR_LIST_FIELDS: &str = "number,title,headRefName,state,updatedAt,url,statusCheckRollup";
+
 /// A workflow run.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunView {
@@ -288,6 +291,36 @@ impl<'a> Gh<'a> {
         let mut view = parse_pr(&v, &pr.repo);
         view.checks_error = checks_error;
         Ok(Some(view))
+    }
+
+    /// The newest pull requests of `repo` in `state` (`open`, `all`, ...),
+    /// up to `limit`, as `gh pr list` gives them (`number`, `title`,
+    /// `headRefName`, `state`, `updatedAt`, `url`, `statusCheckRollup`). One
+    /// call, cached.
+    pub fn pr_list(&mut self, repo: &str, state: &str, limit: u32) -> Result<Vec<Value>, String> {
+        let args: Vec<String> = [
+            "pr",
+            "list",
+            "-R",
+            repo,
+            "--state",
+            state,
+            "--limit",
+            &limit.to_string(),
+            "--json",
+            PR_LIST_FIELDS,
+        ]
+        .iter()
+        .map(|s| (*s).to_owned())
+        .collect();
+        let Some(body) = self.get(&args, |_| false)? else {
+            return Ok(Vec::new());
+        };
+        match serde_json::from_str::<Value>(&body) {
+            Ok(Value::Array(v)) => Ok(v),
+            Ok(_) => Err(format!("gh pr list -R {repo}: not a list")),
+            Err(e) => Err(format!("gh pr list -R {repo}: {e}")),
+        }
     }
 
     /// The checks the base branch requires: its rulesets'
@@ -704,7 +737,7 @@ impl<'a> Gh<'a> {
 /// Whether `checks[i]` was run again: a later run has its name and workflow.
 /// GitHub keeps listing the old run, often as cancelled. An unfinished run
 /// counts as the newest: while queued it may have no start time.
-fn replaced(checks: &[Value], i: usize) -> bool {
+pub(crate) fn replaced(checks: &[Value], i: usize) -> bool {
     let id = |c: &Value| (s(c, "name"), s(c, "context"), s(c, "workflowName"));
     let order = |c: &Value| {
         let unfinished = s(c, "conclusion").is_empty() && s(c, "state").is_empty();

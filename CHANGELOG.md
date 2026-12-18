@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+`foremain status efforts` shows a program's efforts from its efforts file (`status.efforts` in the user config),
+grouped focus, open, parked and complete, by priority. Each row's status is derived from its owner lane's session, the
+bus posts and the pull requests its pattern names, never from notes in the file; each shows when it last moved and
+what moved it, and an open row that has not moved for an hour is marked stale. `--json` prints the `status-efforts`
+output (v1). At a terminal, `foremain status` shows the board above its lines when `status.efforts` is set (design 50).
+
 A malformed user config, `~/.config/foremain/config.yaml` (or under `$XDG_CONFIG_HOME`) that does not parse or cannot
 be read, now has one rule. A command that reads it refuses and exits 1 with one message naming the file, the parse
 error and the fix (fix the file, or move it aside to run on the defaults). `team join` and `bus service install

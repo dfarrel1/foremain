@@ -108,6 +108,8 @@ pub enum Output {
     ServeStatus,
     /// `foremain status --json`.
     Status,
+    /// `foremain status efforts --json`.
+    StatusEfforts,
     /// `foremain track status --json`.
     TrackStatus,
     /// `foremain usage --json`.
@@ -118,7 +120,7 @@ pub enum Output {
 
 impl Output {
     /// Every listed output.
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 19] = [
         Self::BusStatus,
         Self::CodeClaims,
         Self::Lens,
@@ -134,6 +136,7 @@ impl Output {
         Self::ScratchSweep,
         Self::ServeStatus,
         Self::Status,
+        Self::StatusEfforts,
         Self::TrackStatus,
         Self::Usage,
         Self::UsageScan,
@@ -157,6 +160,7 @@ impl Output {
             Self::ScratchSweep => "scratch-sweep",
             Self::ServeStatus => "serve-status",
             Self::Status => "status",
+            Self::StatusEfforts => "status-efforts",
             Self::TrackStatus => "track-status",
             Self::Usage => "usage",
             Self::UsageScan => "usage-scan",
@@ -181,6 +185,7 @@ impl Output {
             | Self::ScratchSweep
             | Self::ServeStatus
             | Self::Status
+            | Self::StatusEfforts
             | Self::TrackStatus
             | Self::Usage
             | Self::UsageScan => 1,
