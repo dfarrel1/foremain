@@ -402,20 +402,33 @@ fn waiting_card(
 ) -> Card {
     let account_room = accounts.iter().any(|a| a.no_room.is_none());
     let seat_free = seats.iter().any(|s| s.free > 0);
+    let seat_and_account = seats.iter().filter(|s| s.free > 0).any(|s| {
+        s.capacity.accounts.iter().any(|r| {
+            let key = account_key(s.machine, &r.name);
+            accounts
+                .iter()
+                .any(|a| a.no_room.is_none() && a.account == key)
+        })
+    });
     let (kind, why) = if !account_room {
         (Kind::Hold, "no account has room".to_owned())
-    } else if seat_free {
+    } else if seat_and_account {
         (
             Kind::Hold,
             "one start per account in a pass, to hold a steady pace".to_owned(),
         )
-    } else if up >= allowed.machines {
-        (Kind::Hold, "every allowed machine is full".to_owned())
-    } else if allowed.spend_cap_usd.is_none_or(|c| c <= 0.0) {
+    } else if seat_free {
+        (
+            Kind::Hold,
+            "no account with room is signed in on a machine with a free slot".to_owned(),
+        )
+    } else if allowed.needs_spend_cap {
         (
             Kind::Hold,
             "every machine is full, and no spend cap allows another".to_owned(),
         )
+    } else if up >= allowed.machines {
+        (Kind::Hold, "every allowed machine is full".to_owned())
     } else {
         (
             Kind::AddMachine,
@@ -734,6 +747,26 @@ mod tests {
         let r = run(&m, 3, Level::Medium, &limits);
         assert_eq!(starts(&r), []);
         assert_eq!(r.cards[0].why, "no account has room");
+    }
+
+    /// The account with room is signed in only on the full machine: the
+    /// wait is for a sign-in, not for the next pass.
+    #[test]
+    fn ready_work_names_a_missing_sign_in_not_the_pace() {
+        let mut full = machine("host-a", 8, 4.0, &[("work", 5.0, 0)]);
+        full.capacity.as_mut().unwrap().lanes = 2;
+        let m = [full, machine("host-b", 8, 4.0, &[("team", 95.0, 0)])];
+        let r = run(&m, 2, Level::Medium, &Limits::default());
+        assert_eq!(starts(&r), []);
+        assert_eq!(
+            r.cards[0].why,
+            "no account with room is signed in on a machine with a free slot"
+        );
+        // With `work` signed in there too, one starts and the rest wait a pass.
+        let m = [m[0].clone(), machine("host-b", 8, 4.0, &[("work", 5.0, 0)])];
+        let r = run(&m, 2, Level::Medium, &Limits::default());
+        assert_eq!(starts(&r), [("host-b", "work")]);
+        assert!(r.cards[1].why.starts_with("one start per account"));
     }
 
     #[test]

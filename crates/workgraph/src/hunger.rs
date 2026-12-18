@@ -107,6 +107,8 @@ pub struct Limits {
     /// added without it.
     pub spend_cap_usd: Option<f64>,
     /// UTC windows (`22:00-06:00`) in which `high` may start lanes in bursts.
+    /// They shape that level only and are no limit: `max` and a burst set on
+    /// its own hold at any hour.
     pub burst_windows: Vec<String>,
     /// How long a session is idle before it is proposed for closing.
     pub idle_after: String,
@@ -351,6 +353,10 @@ pub struct Allowed {
     pub burst: bool,
     /// Monthly spend on all work machines, US dollars.
     pub spend_cap_usd: Option<f64>,
+    /// More machines than are up were asked for and `max_machines` permits
+    /// them, but no spend cap does.
+    #[serde(skip)]
+    pub needs_spend_cap: bool,
     /// Each value the deployment's limits lowered, in words.
     pub held: Vec<String>,
 }
@@ -419,9 +425,16 @@ pub fn allowed(entry: Option<&Entry>, limits: &Limits, up: u32, now: i64) -> All
         (Some(a), Some(_)) => Some(a),
         (None, l) => l,
     };
+    // No machine is added unless the limits set both (46.2).
+    let needs_spend_cap = machines > up && spend_cap_usd.is_none_or(|c| c <= 0.0);
+    if needs_spend_cap {
+        held.push(format!(
+            "max-machines {machines} is held to the {up} up: no spend cap allows another"
+        ));
+    }
     Allowed {
         level,
-        machines,
+        machines: if needs_spend_cap { up } else { machines },
         lanes_per_account: if level == Level::Off { 0 } else { lanes },
         ceiling: level.ceiling(),
         accounts,
@@ -432,6 +445,7 @@ pub fn allowed(entry: Option<&Entry>, limits: &Limits, up: u32, now: i64) -> All
                 _ => false,
             }),
         spend_cap_usd,
+        needs_spend_cap,
         held,
     }
 }
@@ -490,6 +504,7 @@ mod tests {
     fn each_level_allows_at_least_what_the_one_below_does() {
         let limits = Limits {
             max_machines: Some(6),
+            spend_cap_usd: Some(100.0),
             ..Limits::default()
         };
         let all: Vec<Allowed> = Level::ALL
@@ -553,6 +568,43 @@ mod tests {
     }
 
     #[test]
+    fn machines_stay_at_those_up_without_a_spend_cap_and_the_note_says_why() {
+        let with = |cap| Limits {
+            max_machines: Some(6),
+            spend_cap_usd: cap,
+            ..Limits::default()
+        };
+        let own = Overrides {
+            max_machines: Some(4),
+            ..Overrides::default()
+        };
+        for (l, o) in [
+            (Level::High, Overrides::default()),
+            (Level::Max, Overrides::default()),
+            (Level::Low, own),
+        ] {
+            let e = entry(l, o);
+            for cap in [None, Some(0.0)] {
+                let a = allowed(Some(&e), &with(cap), 2, 0);
+                assert_eq!((a.machines, a.needs_spend_cap), (2, true), "{l:?} {cap:?}");
+                assert_eq!(a.held.len(), 1, "{:?}", a.held);
+                assert!(a.held[0].contains("held to the 2 up"), "{:?}", a.held);
+            }
+            let a = allowed(Some(&e), &with(Some(100.0)), 2, 0);
+            assert!(a.machines > 2 && !a.needs_spend_cap, "{l:?}");
+            assert!(a.held.is_empty(), "{:?}", a.held);
+        }
+        // A level that asks for none beyond those up needs no cap.
+        let a = allowed(
+            Some(&entry(Level::Medium, Overrides::default())),
+            &with(None),
+            2,
+            0,
+        );
+        assert!(!a.needs_spend_cap && a.held.is_empty(), "{:?}", a.held);
+    }
+
+    #[test]
     fn bursts_follow_the_window_at_high_only() {
         let limits = Limits {
             burst_windows: vec!["22:00-06:00".into()],
@@ -563,6 +615,12 @@ mod tests {
         assert!(at(Level::High, 23) && at(Level::High, 5));
         assert!(!at(Level::High, 6) && !at(Level::High, 12));
         assert!(!at(Level::Medium, 23) && at(Level::Max, 12));
+        // The windows are no limit: a burst set on its own holds at any hour.
+        let on = Overrides {
+            burst: Some(true),
+            ..Overrides::default()
+        };
+        assert!(allowed(Some(&entry(Level::High, on)), &limits, 1, 12 * 3600).burst);
     }
 
     #[test]

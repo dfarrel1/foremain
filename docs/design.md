@@ -4410,13 +4410,13 @@ foremAIn ships no deployment values. Each deployment states its own limits in th
 
 A new install has no setting, which is `off`. `hunger set <level>` starts from that level's values and drops any value set on its own; `hunger set --max-lanes-per-account 3` with no level changes that one value and keeps the level. `0` is refused as a value: `off` is what stops new lanes.
 
-**Limits win.** For every value, the smaller of what is allowed and the limit is used, `max` included, and `foremain hunger` lists each value the limits lowered. No level adds a machine unless the limits set both `max_machines` and `spend_cap_usd`, and no level or value raises the spend cap past the limit.
+**Limits win.** For every value, the smaller of what is allowed and the limit is used, `max` included, and `foremain hunger` lists each value the limits lowered. No level or value adds a machine unless the limits set both `max_machines` and `spend_cap_usd`: without a spend cap the machines allowed stay at those up, and `foremain hunger` says so. No level or value raises the spend cap past the limit.
 
 **Without bursts**, a pass proposes at most one start per account, so work ramps up one lane per account per minute rather than all at once.
 
 ### 46.3 The setting and the limits
 
-**The setting** is one JSON line per change in `registers/hunger/<machine>.jsonl` of the fleet store (45.2): the time, the machine that set it, the level, and the values set on their own. The setting in force is the newest line of all machines' files. Each machine writes only its own file, so two machines setting it at once never conflict; the later one is in force. A change's time is always after the current setting's, so a machine with a slow clock still takes effect. A file with a line that does not parse is an error naming the file and line, since skipping it could bring an older setting back. Without `fleet.repo`, the same files live under `${XDG_STATE_HOME}/foremain/hunger/`.
+**The setting** is one JSON line per change in `registers/hunger/<machine>.jsonl` of the fleet store (45.2): the time, the machine that set it, the level, and the values set on their own. The setting in force is the newest line of all machines' files. Each machine writes only its own file, so two machines setting it at once never conflict; the later one is in force. A change's time is always after the current setting's, so a machine with a slow clock still takes effect. Two machines that each set it before seeing the other's line are ordered by their clocks, so the one whose clock is ahead wins. A file with a line that does not parse is an error naming the file and line, since skipping it could bring an older setting back. Without `fleet.repo`, the file is `${XDG_STATE_HOME}/foremain/hunger/registers/hunger/<machine>.jsonl`.
 
 `hunger set` syncs the fleet store before it reads the current setting and after it writes. When the remote cannot be reached it says so, writes the line locally, and the keeper's next sync shares it.
 
@@ -4428,7 +4428,7 @@ A new install has no setting, which is `off`. `hunger set <level>` starts from t
 | `max_lanes_per_account` | most live sessions on one account | none: the level's value |
 | `accounts` | the accounts new lanes may use | empty: every signed-in account |
 | `spend_cap_usd` | monthly spend on all work machines, US dollars (below) | none: no machine is added |
-| `burst_windows` | UTC windows such as `22:00-06:00` in which `high` starts lanes in bursts | none |
+| `burst_windows` | UTC windows such as `22:00-06:00` in which `high` starts lanes in bursts. They shape that level only and are not a limit: `max` and `hunger set --burst on` start in bursts at any hour | none |
 | `idle_after` | how long a session is idle before a hand-off or stop is proposed | `2h` |
 | `band` | `low` and `high` load per core | `0.4` and `0.9` |
 | `machine_bands` | a machine's own band, by name | none |
@@ -4448,7 +4448,7 @@ A value that cannot be used (a window that is not `HH:MM-HH:MM`, a negative cap,
 
 1. **Machines.** A machine over its band's `high`, critical, or under `fleet.min_disk_gib` free gets no new lane (`hold`, with the reason). Its free slots are its slots minus its lanes or busy sessions, whichever is more, since a session started by hand holds no lease and still takes a slot. Only the allowed number of machines take lanes; under fewer than are up, lanes stay where most already run.
 2. **Starts.** Each ready item, most urgent first (the critical path, then least slack), gets a `start` card on the machine with the most free slots and an account with room: allowed, under its usage ceiling, under its lane count, and without a used-up limit. Placement (48, designed) moves this choice to the rule every lane start uses.
-3. **Ready work left over** gets one card saying why it waits: no account has room, one start per account per pass, every allowed machine is full, or no spend cap allows another machine. When adding a machine is all that stands in its way and the limits permit one, the card is `add machine`.
+3. **Ready work left over** gets one card saying why it waits: no account has room, one start per account per pass, no account with room is signed in on a machine with a free slot, every allowed machine is full, or no spend cap allows another machine. When adding a machine is all that stands in its way and the limits permit one, the card is `add machine`.
 4. **Idle sessions.** A session idle past `idle_after` that holds nothing gets `stop`. One that holds open work (uncommitted or unpushed changes, an open branch) gets `hand off`: push or pass the work on first, never close it. One waiting on something still alive, working, or recently active is left alone.
 
 ### 46.5 Shadow mode and what a person sees

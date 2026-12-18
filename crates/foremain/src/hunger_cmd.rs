@@ -361,15 +361,21 @@ fn live_machines(
     config: &FleetConfig,
     store: Option<&Store>,
 ) -> Result<Vec<MachineFile>, String> {
+    let others = live_others(sctx, config, store)?;
+    Ok(with_own(sctx, config, store, others))
+}
+
+/// The heartbeats of the other live machines in the fleet store.
+fn live_others(
+    sctx: &SCtx,
+    config: &FleetConfig,
+    store: Option<&Store>,
+) -> Result<Vec<MachineFile>, String> {
     let Some(store) = store else {
-        return Ok(vec![crate::fleet_cmd::heartbeat_with(
-            sctx,
-            config.slots,
-            0,
-        )]);
+        return Ok(Vec::new());
     };
     let severed_after = config.durations()?.severed_after;
-    let mut out: Vec<MachineFile> = store
+    Ok(store
         .machines()
         .into_iter()
         .filter(|f| f.machine != sctx.machine)
@@ -379,10 +385,23 @@ fn live_machines(
                 Liveness::Live(_)
             )
         })
-        .collect();
-    out.push(crate::fleet_cmd::heartbeat_of(sctx, config, store));
+        .collect())
+}
+
+/// `others` and this machine's heartbeat, taken now, by machine name.
+fn with_own(
+    sctx: &SCtx,
+    config: &FleetConfig,
+    store: Option<&Store>,
+    others: Vec<MachineFile>,
+) -> Vec<MachineFile> {
+    let mut out = others;
+    out.push(match store {
+        Some(s) => crate::fleet_cmd::heartbeat_of(sctx, config, s),
+        None => crate::fleet_cmd::heartbeat_with(sctx, config.slots, 0),
+    });
     out.sort_by(|a, b| a.machine.cmp(&b.machine));
-    Ok(out)
+    out
 }
 
 /// The ready work of every `dag.graphs` program's last pass, most urgent
@@ -531,11 +550,18 @@ pub fn keeper_pass(sctx: &SCtx) -> Option<String> {
             .unwrap_or_default();
         let limits = limits_of(&user)?;
         let store = Store::from_config(&fleet, sctx.env.vars(), &sctx.machine)?;
-        let machines = live_machines(sctx, &fleet, store.as_ref())?;
-        let names: Vec<&str> = machines.iter().map(|m| m.machine.as_str()).collect();
-        if store.is_some() && fleet::proposer(&names).as_deref() != Some(sctx.machine.as_str()) {
+        let others = live_others(sctx, &fleet, store.as_ref())?;
+        // Decided by name first: a machine that will not propose takes no
+        // heartbeat of its own here.
+        let names: Vec<&str> = others
+            .iter()
+            .map(|m| m.machine.as_str())
+            .chain([sctx.machine.as_str()])
+            .collect();
+        if fleet::proposer(&names).as_deref() != Some(sctx.machine.as_str()) {
             return Ok(());
         }
+        let machines = with_own(sctx, &fleet, store.as_ref(), others);
         let all = entries(&registers(store.as_ref(), &sctx.state))?;
         let up = u32::try_from(machines.len()).unwrap_or(u32::MAX);
         let allowed = hunger::allowed(all.last(), &limits, up, sctx.now);
