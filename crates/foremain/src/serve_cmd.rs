@@ -657,6 +657,34 @@ impl Local {
 }
 
 impl Backend for Local {
+    fn efforts(&self) -> Value {
+        let ctx = match Self::ctx() {
+            Ok(c) => c,
+            Err(e) => return json!({ "error": e }),
+        };
+        let board = crate::status_efforts::load_config(&ctx)
+            .and_then(|cfg| crate::status_efforts::read(&ctx, &cfg));
+        match board {
+            Ok(b) => json!({
+                "digest": foremain_core::effort_html::digest(&b),
+                "html": foremain_core::effort_html::html(&b),
+                "at": b.at,
+            }),
+            Err(e) => json!({ "error": e }),
+        }
+    }
+
+    fn ask(&self, question: &str) -> Value {
+        let ctx = match Self::ctx() {
+            Ok(c) => c,
+            Err(e) => return json!({ "error": e }),
+        };
+        match crate::ask_cmd::ask(&ctx, question) {
+            Ok(a) => json!({ "html": foremain_core::effort_ask::html(&a) }),
+            Err(e) => json!({ "error": e }),
+        }
+    }
+
     fn state(&self) -> Value {
         let ctx = match Self::ctx() {
             Ok(c) => c,
