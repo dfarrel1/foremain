@@ -758,3 +758,34 @@ async fn the_status_stream_sends_the_board_as_its_first_event() {
     assert!(text.contains("event: board"), "{text}");
     assert!(text.contains(r#""digest":"d1""#), "{text}");
 }
+
+#[tokio::test(start_paused = true)]
+async fn the_status_stream_ends_when_its_device_is_revoked() {
+    let t = T::new();
+    let key = t.paired().await;
+    let r = t
+        .app
+        .clone()
+        .oneshot(get("/api/status/stream", &key))
+        .await
+        .unwrap();
+    let mut body = r.into_body();
+    let first = body.frame().await.unwrap().unwrap();
+    assert!(
+        String::from_utf8_lossy(&first.into_data().unwrap()).contains("event: board"),
+        "the first event is the board"
+    );
+    Store::new(&t.dir).revoke("phone a", now()).unwrap();
+    // The next check, one refresh period on, ends the stream instead of
+    // keeping it open for the rest of its half hour.
+    let at = tokio::time::Instant::now();
+    assert!(
+        body.frame().await.is_none(),
+        "a revoked device's stream ends"
+    );
+    assert!(
+        at.elapsed() <= std::time::Duration::from_secs(20),
+        "ended after {:?}",
+        at.elapsed()
+    );
+}
