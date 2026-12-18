@@ -639,17 +639,8 @@ pub fn keeper_pass(
         }
     }
     log.extend(start_moved_lanes(ctx, store, rows, config.launch));
-    log.extend(check_started_lanes(ctx, store, rows, &terminals()));
+    log.extend(check_started_lanes(ctx, store, rows, &limits::terminals()));
     log
-}
-
-/// The terminals whose panes the keeper can read and type into here.
-fn terminals() -> Vec<Box<dyn Panes>> {
-    if cfg!(target_os = "macos") {
-        vec![Box::new(limits::Iterm), Box::new(limits::Tmux)]
-    } else {
-        vec![Box::new(limits::Tmux)]
-    }
 }
 
 /// Where a lane's launcher records its window: `<tty> <pid>`.

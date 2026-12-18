@@ -94,10 +94,32 @@ pub fn command() -> Command {
                 ),
         )
         .subcommand(
+            Command::new("focus")
+                .about("The lanes the keeper keeps going when they sit idle at their prompt (design 46.8)")
+                .subcommand(
+                    Command::new("add")
+                        .about("Keep these lanes going")
+                        .arg(focus_lanes()),
+                )
+                .subcommand(
+                    Command::new("remove")
+                        .about("Leave these lanes alone again")
+                        .arg(focus_lanes()),
+                ),
+        )
+        .subcommand(
             Command::new("history")
                 .about("Every change to the setting, oldest first")
                 .arg(crate::output::json_flag()),
         )
+}
+
+fn focus_lanes() -> Arg {
+    Arg::new("lanes")
+        .value_name("LANE")
+        .required(true)
+        .num_args(1..)
+        .help("A lane, or a session by its tab name")
 }
 
 /// Run `foremain hunger`.
@@ -105,6 +127,7 @@ pub fn run(m: &ArgMatches, ctx: &Ctx, io: &mut Io<'_>) -> u8 {
     let (verb, r) = match m.subcommand() {
         Some(("set", sm)) => ("hunger set", set(sm, ctx, io)),
         Some(("act", sm)) => ("hunger act", act(sm, ctx, io)),
+        Some(("focus", sm)) => ("hunger focus", focus(sm, ctx, io)),
         Some(("history", sm)) => ("hunger history", history(sm, ctx, io)),
         _ => ("hunger", show(m, ctx, io)),
     };
@@ -294,6 +317,9 @@ fn show_lines(
             "shadow mode: proposes and acts on nothing (`foremain hunger act on` to act)".to_owned()
         }
     });
+    if let Some(e) = current.filter(|e| !e.focus.is_empty()) {
+        out.push(focus_line(&e.focus));
+    }
     let spend = a
         .spend_cap_usd
         .map_or_else(|| "none".to_owned(), |c| format!("${c:.0} a month"));
@@ -616,6 +642,59 @@ fn act(m: &ArgMatches, ctx: &Ctx, io: &mut Io<'_>) -> Result<(), String> {
     Ok(())
 }
 
+/// `hunger focus [add|remove <lane>...]` (design 46.8): keeps the level,
+/// the values and acting.
+fn focus(m: &ArgMatches, ctx: &Ctx, io: &mut Io<'_>) -> Result<(), String> {
+    let p = Place::of(ctx)?;
+    let Some((verb, sm)) = m.subcommand() else {
+        let all = entries(&p.registers())?;
+        let lanes = all.last().map_or_default(|e| e.focus.clone());
+        if lanes.is_empty() {
+            say!(
+                io.out,
+                "no focus lanes: foremain hunger focus add <lane> names one"
+            );
+        }
+        for l in lanes {
+            say!(io.out, "{l}");
+        }
+        return Ok(());
+    };
+    let lanes: Vec<String> = sm
+        .get_many::<String>("lanes")
+        .map_or_default(|v| v.map(|l| l.trim().to_owned()).collect());
+    if let Some(bad) = lanes
+        .iter()
+        .find(|l| l.is_empty() || l.contains(char::is_control))
+    {
+        return Err(format!(
+            "{bad:?} is not a lane name\nfix: foremain hunger focus add <lane>"
+        ));
+    }
+    let e = write_setting(&p, "focus", io, |cur, machine, now| {
+        let (add, remove) = if verb == "add" {
+            (lanes.as_slice(), &[][..])
+        } else {
+            (&[][..], lanes.as_slice())
+        };
+        hunger::with_focus(cur, add, remove, machine, now)
+    })?;
+    say!(io.out, "{}", focus_line(&e.focus));
+    Ok(())
+}
+
+/// The focus lanes in one line.
+fn focus_line(lanes: &[String]) -> String {
+    if lanes.is_empty() {
+        "focus lanes  none".to_owned()
+    } else {
+        format!(
+            "focus lanes  {}: each is told to keep going when it sits idle at its prompt",
+            lanes.join(", ")
+        )
+    }
+}
+
 fn history(m: &ArgMatches, ctx: &Ctx, io: &mut Io<'_>) -> Result<(), String> {
     let p = Place::of(ctx)?;
     let all = entries(&p.registers())?;
@@ -627,11 +706,20 @@ fn history(m: &ArgMatches, ctx: &Ctx, io: &mut Io<'_>) -> Result<(), String> {
         say!(io.out, "hunger has never been set: it is off");
     }
     let mut acting = false;
+    let mut focus: &[String] = &[];
     for e in &all {
         let mut own = e.overrides.words();
         if e.act != acting {
             own.push(format!("act {}", if e.act { "on" } else { "off" }));
             acting = e.act;
+        }
+        if e.focus != focus {
+            own.push(if e.focus.is_empty() {
+                "focus none".to_owned()
+            } else {
+                format!("focus {}", e.focus.join(","))
+            });
+            focus = &e.focus;
         }
         say!(
             io.out,
@@ -656,7 +744,8 @@ fn history(m: &ArgMatches, ctx: &Ctx, io: &mut Io<'_>) -> Result<(), String> {
 /// mode nothing starts, stops or posts. When acting (46.7), every machine
 /// closes its own idle lanes that hold nothing, and the proposer places a
 /// lane for each granted start card on every pass; each action is a line
-/// of `${state}/hunger/acted.jsonl`. Returns a line for the keeper's log
+/// of `${state}/hunger/acted.jsonl`. Every machine also keeps its own focus
+/// lanes going (46.8), acting or not. Returns a line for the keeper's log
 /// when something failed.
 pub fn keeper_pass(sctx: &SCtx) -> Option<String> {
     let r = (|| -> Result<(), String> {
@@ -668,17 +757,8 @@ pub fn keeper_pass(sctx: &SCtx) -> Option<String> {
         let store = Store::from_config(&fleet, sctx.env.vars(), &sctx.machine)?;
         let all = entries(&registers(store.as_ref(), &sctx.state))?;
         let acting = all.last().is_some_and(|e| e.act);
-        // Only the machine a session runs on can close it.
-        if acting && let Some(s) = &store {
-            let rows = || {
-                let cache = crate::sessions::accounts::read(sctx);
-                let mut rows = crate::sessions::top::local_rows(sctx, cache.as_ref());
-                crate::hunger_act::hold_open_nodes(s, &sctx.machine, &mut rows);
-                rows
-            };
-            let stopped = crate::hunger_act::stops(sctx, s, &rows(), limits.idle_secs()?, &rows);
-            crate::hunger_act::record(&sctx.state, &stopped)?;
-        }
+        let focus = all.last().map_or(&[][..], |e| e.focus.as_slice());
+        own_sessions(sctx, store.as_ref(), acting, focus, &limits)?;
         let others = live_others(sctx, &fleet, store.as_ref())?;
         // Decided by name first: a machine that will not propose takes no
         // heartbeat of its own here.
@@ -751,6 +831,53 @@ pub fn keeper_pass(sctx: &SCtx) -> Option<String> {
         Ok(())
     })();
     r.err().map(|e| format!("hunger: {e}"))
+}
+
+/// This machine's part of a keeper pass on its own sessions: focus lanes
+/// kept going (46.8), and idle lanes closed when acting (46.7). Only the
+/// machine a session runs on can close it or type into it.
+fn own_sessions(
+    sctx: &SCtx,
+    store: Option<&Store>,
+    acting: bool,
+    focus: &[String],
+    limits: &Limits,
+) -> Result<(), String> {
+    let closing = store.filter(|_| acting);
+    if closing.is_some() || !focus.is_empty() {
+        let rows = || {
+            let cache = crate::sessions::accounts::read(sctx);
+            let mut rows = crate::sessions::top::local_rows(sctx, cache.as_ref());
+            if let Some(s) = store {
+                crate::hunger_act::hold_open_nodes(s, &sctx.machine, &mut rows);
+            }
+            rows
+        };
+        let now_rows = rows();
+        if !focus.is_empty() {
+            let told = crate::focus::keep_going(
+                sctx,
+                focus,
+                &store.map_or_default(Store::leases),
+                &now_rows,
+                &crate::sessions::limits::terminals(),
+                &crate::sessions::top::tty_of,
+                limits
+                    .focus_prompt
+                    .as_deref()
+                    .unwrap_or(hunger::FOCUS_PROMPT),
+            )?;
+            for l in told {
+                eprintln!("keeper: {l}");
+            }
+        }
+        if let Some(s) = closing {
+            let stopped =
+                crate::hunger_act::stops(sctx, s, &now_rows, focus, limits.idle_secs()?, &rows);
+            crate::hunger_act::record(&sctx.state, &stopped)?;
+        }
+    }
+    Ok(())
 }
 
 /// The newest report in the log; none when it is empty or its last line

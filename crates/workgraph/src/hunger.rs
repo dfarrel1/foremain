@@ -118,7 +118,13 @@ pub struct Limits {
     pub band: Band,
     /// A machine's own band, by name.
     pub machine_bands: BTreeMap<String, Band>,
+    /// What an idle focus lane is told (design 46.8); [`FOCUS_PROMPT`] when
+    /// absent.
+    pub focus_prompt: Option<String>,
 }
+
+/// What an idle focus lane is told when the config gives no text.
+pub const FOCUS_PROMPT: &str = "Keep going: do the next step of your work now. If you wait on a review, CI or another lane, do the next independent piece of work meanwhile. Answer any review that blocks your own pull requests first.";
 
 impl Default for Limits {
     fn default() -> Self {
@@ -131,6 +137,7 @@ impl Default for Limits {
             idle_after: "2h".into(),
             band: Band::default(),
             machine_bands: BTreeMap::new(),
+            focus_prompt: None,
         }
     }
 }
@@ -157,6 +164,13 @@ impl Limits {
             ));
         }
         self.idle_secs()?;
+        if self
+            .focus_prompt
+            .as_ref()
+            .is_some_and(|p| p.trim().is_empty() || p.contains(char::is_control))
+        {
+            return Err("hunger.focus_prompt: must be one line of text".into());
+        }
         check_cap("hunger.spend_cap_usd", self.spend_cap_usd)?;
         self.band.check("hunger.band")?;
         self.machine_bands
@@ -286,6 +300,10 @@ pub struct Entry {
     /// 46.7); off, it only proposes.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub act: bool,
+    /// The focus lanes, sorted: the keeper tells each to go on when it sits
+    /// idle at its prompt (design 46.8).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub focus: Vec<String>,
 }
 
 /// The entries of one register file. A line that does not parse is an
@@ -339,7 +357,25 @@ pub fn next(
         level: level.or(current.map(|c| c.level)).unwrap_or_default(),
         overrides: base.with(over),
         act: current.is_some_and(|c| c.act),
+        focus: current.map_or_default(|c| c.focus.clone()),
     }
+}
+
+/// The entry `hunger focus add|remove` writes: the current setting with
+/// `add` in its focus lanes and `remove` out of them.
+pub fn with_focus(
+    current: Option<&Entry>,
+    add: &[String],
+    remove: &[String],
+    machine: &str,
+    now: i64,
+) -> Entry {
+    let mut e = next(current, None, &Overrides::default(), machine, now);
+    e.focus.extend_from_slice(add);
+    e.focus.retain(|l| !remove.contains(l));
+    e.focus.sort();
+    e.focus.dedup();
+    e
 }
 
 /// The entry `hunger act on|off` writes: the current level and values,
@@ -536,7 +572,25 @@ mod tests {
             level,
             overrides,
             act: false,
+            focus: Vec::new(),
         }
+    }
+
+    #[test]
+    fn focus_lanes_stay_through_every_other_change() {
+        let names = |v: &[&str]| v.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        let a = with_focus(None, &names(&["b", "a", "b"]), &[], "host-a", 100);
+        assert_eq!((a.focus.clone(), a.level), (names(&["a", "b"]), Level::Off));
+        let set = next(
+            Some(&a),
+            Some(Level::High),
+            &Overrides::default(),
+            "host-b",
+            200,
+        );
+        assert_eq!(with_act(Some(&set), true, "host-b", 300).focus, a.focus);
+        let less = with_focus(Some(&set), &[], &names(&["a", "not-there"]), "host-a", 400);
+        assert_eq!((less.focus, less.level), (names(&["b"]), Level::High));
     }
 
     #[test]
