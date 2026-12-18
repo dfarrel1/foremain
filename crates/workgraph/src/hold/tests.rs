@@ -289,7 +289,7 @@ fn ready() -> Vec<Ready> {
 #[test]
 fn in_shadow_mode_a_held_item_still_starts_and_its_cards_say_would() {
     let b = block(false);
-    let (left, cards) = cards(&[&b], ready(), T0 + H);
+    let (left, cards) = cards(&[&b], ready(), &BTreeSet::new(), T0 + H);
     assert_eq!(left.len(), 2);
     assert_eq!(
         cards.iter().map(|c| c.kind).collect::<Vec<_>>(),
@@ -311,7 +311,7 @@ fn in_shadow_mode_a_held_item_still_starts_and_its_cards_say_would() {
 #[test]
 fn with_hold_on_a_held_item_gets_no_start_and_one_no_longer_ready_no_card() {
     let b = block(true);
-    let (left, cards) = cards(&[&b], ready(), T0);
+    let (left, cards) = cards(&[&b], ready(), &BTreeSet::new(), T0);
     assert_eq!(
         left.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(),
         ["p/free"]
@@ -324,7 +324,7 @@ fn with_hold_on_a_held_item_gets_no_start_and_one_no_longer_ready_no_card() {
 }
 
 fn cards_of(b: &Block, r: Vec<Ready>) -> (Vec<Ready>, Vec<Card>) {
-    cards(&[b], r, T0)
+    cards(&[b], r, &BTreeSet::new(), T0)
 }
 
 #[test]
@@ -341,6 +341,7 @@ fn the_block_shows_the_programs_edges_worst_first_with_their_moves() {
             goals: &BTreeMap::new(),
             changes: &BTreeMap::new(),
         })
+        .unwrap()
         .moves,
         not_tried: 0,
     };

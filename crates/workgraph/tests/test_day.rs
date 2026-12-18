@@ -286,7 +286,8 @@ fn recommended(nodes: &[String], m: &Model) -> (Prediction, Proposals) {
             .collect(),
         goals: &BTreeMap::new(),
         changes: &BTreeMap::new(),
-    });
+    })
+    .unwrap();
     (p, found)
 }
 

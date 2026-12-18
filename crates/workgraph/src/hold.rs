@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use super::WorkGraph;
 use super::coupling::{Prediction, SubKind, Wait};
-use super::goldilocks::{Card, Kind, Ready};
+use super::goldilocks::{Card, Kind, Ready, Report};
 use super::moves::{Length, Proposals};
 use super::observe::Model;
 use super::reconcile::Status;
@@ -428,9 +428,19 @@ pub fn edges(
 /// Hunger's cards for the items the blocks hold, and the ready work left
 /// to start: with `hold` on, a held item is taken off it; in shadow mode it
 /// stays, and its cards say `would`. An item no longer ready, such as one
-/// whose lane started since, gets no card.
-pub fn cards(blocks: &[&Block], ready: Vec<Ready>, now: i64) -> (Vec<Ready>, Vec<Card>) {
-    let ids: BTreeSet<&str> = ready.iter().map(|r| r.id.as_str()).collect();
+/// whose lane started since, gets no card, and neither does one of
+/// `released` ([`unstarted`]).
+pub fn cards(
+    blocks: &[&Block],
+    ready: Vec<Ready>,
+    released: &BTreeSet<String>,
+    now: i64,
+) -> (Vec<Ready>, Vec<Card>) {
+    let ids: BTreeSet<&str> = ready
+        .iter()
+        .map(|r| r.id.as_str())
+        .filter(|id| !released.contains(*id))
+        .collect();
     let mut cards = Vec::new();
     let mut taken = BTreeSet::new();
     for b in blocks {
@@ -475,6 +485,35 @@ pub fn cards(blocks: &[&Block], ready: Vec<Ready>, now: i64) -> (Vec<Ready>, Vec
         .filter(|r| !taken.contains(&r.id))
         .collect();
     (left, cards)
+}
+
+/// The held items that wait on a ready item `report` does not start: its
+/// program does not grant `start`, the level is off, or nothing has room.
+/// Nobody uses what they wait for, so hunger releases them and runs its
+/// pass again (51.8).
+pub fn unstarted(
+    blocks: &[&Block],
+    ready: &[Ready],
+    released: &BTreeSet<String>,
+    report: &Report,
+) -> BTreeSet<String> {
+    let starts = |r: &Ready| {
+        let card = |c: &Card| c.kind == Kind::Start && c.subject == r.id;
+        r.granted && report.cards.iter().any(card)
+    };
+    let idle: BTreeSet<&str> = ready
+        .iter()
+        .filter(|r| !starts(r))
+        .map(|r| r.id.as_str())
+        .collect();
+    blocks
+        .iter()
+        .flat_map(|b| &b.held)
+        .filter(|h| ready.iter().any(|r| r.id == h.node))
+        .filter(|h| !released.contains(&h.node))
+        .filter(|h| h.waits_on.iter().any(|w| idle.contains(w.as_str())))
+        .map(|h| h.node.clone())
+        .collect()
 }
 
 #[cfg(test)]

@@ -226,8 +226,9 @@ struct Knot<'a> {
     critical: bool,
 }
 
-/// One proposal per coupled thing (51.7).
-pub fn propose(input: &Input<'_>) -> Proposals {
+/// One proposal per coupled thing (51.7). An error when the nodes have no
+/// order to run in.
+pub fn propose(input: &Input<'_>) -> Result<Proposals, String> {
     let at: BTreeMap<&str, &NodeStatus> = input
         .status
         .nodes
@@ -243,21 +244,21 @@ pub fn propose(input: &Input<'_>) -> Proposals {
             .then(a.on.cmp(&b.on))
     });
     if knots.is_empty() {
-        return Proposals::default();
+        return Ok(Proposals::default());
     }
     let t = Table {
         input,
         at,
-        sim: Sim::new(input),
+        sim: Sim::new(input)?,
     };
-    Proposals {
+    Ok(Proposals {
         not_tried: knots.len().saturating_sub(PROPOSALS),
         moves: knots
             .iter()
             .take(PROPOSALS)
             .map(|k| t.proposal(k))
-            .collect(),
-    }
+            .collect::<Result<_, _>>()?,
+    })
 }
 
 fn is_critical(at: &BTreeMap<&str, &NodeStatus>, id: &str) -> bool {
@@ -325,7 +326,7 @@ struct Table<'a> {
 }
 
 impl Table<'_> {
-    fn proposal(&self, k: &Knot<'_>) -> Proposal {
+    fn proposal(&self, k: &Knot<'_>) -> Result<Proposal, String> {
         let mut ruled_out = Vec::new();
         let mut tried: Vec<Move> = k.kinds.iter().flat_map(|s| Move::of(*s)).copied().collect();
         tried.push(Move::Serialize);
@@ -338,7 +339,7 @@ impl Table<'_> {
                     continue;
                 }
             };
-            let delivery = self.sim.compare(&self.variant(mv, k, &order), &k.nodes);
+            let delivery = self.sim.compare(&self.variant(mv, k, &order), &k.nodes)?;
             let conditions = self.conditions(mv, k, &delivery);
             let failed = conditions.iter().find(|c| c.holds == Holds::No);
             // The fallback is proposed with its forecast, later or not.
@@ -349,7 +350,7 @@ impl Table<'_> {
                 });
                 continue;
             }
-            return Proposal {
+            return Ok(Proposal {
                 on: k.on.clone(),
                 critical: k.critical,
                 wait_h: k.wait_h,
@@ -361,9 +362,9 @@ impl Table<'_> {
                 conditions,
                 delivery,
                 ruled_out,
-            };
+            });
         }
-        unreachable!("serialize always fits and is never ruled out")
+        Err(format!("{}: no move fits, not even to serialize", k.on))
     }
 
     /// The nodes in the order the move puts them, or why it does not fit.

@@ -54,7 +54,7 @@ pub fn write(dir: &Path, cfg: &Config, f: &From<'_>) -> Result<Vec<String>, Stri
         programs: &m.programs,
         goals: &m.goals,
         changes: f.changes,
-    });
+    })?;
     let ready: Vec<String> = f
         .passes
         .iter()

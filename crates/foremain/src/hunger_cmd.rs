@@ -245,20 +245,20 @@ fn reading(
     let up = u32::try_from(machines.len()).unwrap_or(u32::MAX);
     let allowed = hunger::allowed(entries.last(), limits, up, now);
     let (passes, unread) = last_passes(sctx);
-    let (ready, held) = ready_work(passes.as_deref(), store, now);
     let heartbeat = fleet.durations()?.heartbeat;
     let register = crate::place::register(&crate::place::register_dir(store, &sctx.state))?;
-    let mut report = goldilocks::pass(
-        &machines,
-        ready.as_deref(),
-        &register,
-        &allowed,
-        limits,
-        fleet.min_disk_gib,
-        heartbeat,
-        now,
-    );
-    with_held(&mut report, held);
+    let (_, report) = pass_with_holds(passes.as_deref(), store, now, |ready| {
+        goldilocks::pass(
+            &machines,
+            ready,
+            &register,
+            &allowed,
+            limits,
+            fleet.min_disk_gib,
+            heartbeat,
+            now,
+        )
+    });
     let placed = crate::place::Inputs {
         rules: allowed.rules(limits, fleet.min_disk_gib, heartbeat),
         machines,
@@ -569,22 +569,39 @@ pub(crate) fn with_own(
     out
 }
 
-/// The ready work that may start, and the cards of the items coordination
-/// holds (design 51.8): in shadow mode they stay in the ready work.
-fn ready_work(
+/// Hunger's pass over the ready work, `run`, with the items coordination
+/// holds (design 51.8) left out of it and their cards added; in shadow
+/// mode they stay in the ready work. A hold behind a ready item the pass
+/// does not start is dropped and the pass run again, so nothing waits for
+/// a substrate nobody is about to use. Returns the ready work that may
+/// start, and the report.
+fn pass_with_holds(
     passes: Option<&[(WorkGraph, Status)]>,
     store: Option<&Store>,
     now: i64,
-) -> (Option<Vec<Ready>>, Vec<Card>) {
+    run: impl Fn(Option<&[Ready]>) -> Report,
+) -> (Option<Vec<Ready>>, Report) {
+    use foremain_workgraph::hold;
     let Some(passes) = passes else {
-        return (None, Vec::new());
+        return (None, run(None));
     };
-    let blocks: Vec<&foremain_workgraph::hold::Block> = passes
+    let blocks: Vec<&hold::Block> = passes
         .iter()
         .filter_map(|(_, s)| s.coupling.as_ref())
         .collect();
-    let (ready, held) = foremain_workgraph::hold::cards(&blocks, unheld(passes, store), now);
-    (Some(ready), held)
+    let all = unheld(passes, store);
+    let mut released = std::collections::BTreeSet::new();
+    // Each round releases at least one more held item, so it ends.
+    loop {
+        let (ready, held) = hold::cards(&blocks, all.clone(), &released, now);
+        let mut report = run(Some(&ready));
+        let more = hold::unstarted(&blocks, &all, &released, &report);
+        if more.is_empty() {
+            with_held(&mut report, held);
+            return (Some(ready), report);
+        }
+        released.extend(more);
+    }
 }
 
 /// Cards for held items, after the starts.
@@ -907,20 +924,22 @@ pub fn keeper_pass(sctx: &SCtx) -> Option<String> {
         hold_nodes(store.as_ref(), &mut machines);
         let up = u32::try_from(machines.len()).unwrap_or(u32::MAX);
         let allowed = hunger::allowed(all.last(), &limits, up, sctx.now);
-        let (ready, held) = ready_work(passes.as_deref(), store.as_ref(), sctx.now);
         let register =
             crate::place::register(&crate::place::register_dir(store.as_ref(), &sctx.state))?;
-        let mut report = goldilocks::pass(
-            &machines,
-            ready.as_deref(),
-            &register,
-            &allowed,
-            &limits,
-            fleet.min_disk_gib,
-            fleet.durations()?.heartbeat,
-            sctx.now,
-        );
-        with_held(&mut report, held);
+        let heartbeat = fleet.durations()?.heartbeat;
+        let (ready, report) =
+            pass_with_holds(passes.as_deref(), store.as_ref(), sctx.now, |ready| {
+                goldilocks::pass(
+                    &machines,
+                    ready,
+                    &register,
+                    &allowed,
+                    &limits,
+                    fleet.min_disk_gib,
+                    heartbeat,
+                    sctx.now,
+                )
+            });
         // Acting places on every pass, not only when the cards changed: a
         // placed lane's lease takes its work off the next pass's list.
         if acting && let Some(s) = &store {
@@ -1117,13 +1136,114 @@ mod tests {
             };
             vec![(g.clone(), s)]
         };
+        let report = |starts: &[Ready]| {
+            let a = hunger::allowed(None, &Limits::default(), 1, 0);
+            let mut r = goldilocks::pass(&[], None, &[], &a, &Limits::default(), 20, 300, 0);
+            r.cards = starts
+                .iter()
+                .map(|r| Card {
+                    kind: Kind::Start,
+                    subject: r.id.clone(),
+                    machine: None,
+                    account: None,
+                    why: String::new(),
+                })
+                .collect();
+            r
+        };
         for (hold, left) in [(false, 1), (true, 0)] {
-            let (ready, cards) = ready_work(Some(&pass(hold)), None, 60);
+            let run = |r: Option<&[Ready]>| report(r.unwrap());
+            let (ready, r) = pass_with_holds(Some(&pass(hold)), None, 60, run);
             assert_eq!(ready.unwrap().len(), left, "hold {hold}");
-            assert_eq!(cards.len(), 1, "{cards:?}");
-            assert_eq!(cards[0].why.starts_with("would "), !hold, "{cards:?}");
+            let c = r.cards.iter().find(|c| c.kind == Kind::Hold).unwrap();
+            assert_eq!(c.why.starts_with("would "), !hold, "{c:?}");
         }
-        assert_eq!(ready_work(None, None, 60), (None, Vec::new()));
+        let (ready, r) = pass_with_holds(None, None, 60, |r| {
+            assert!(r.is_none());
+            report(&[])
+        });
+        assert!(ready.is_none() && r.cards.is_empty());
+    }
+
+    #[test]
+    fn an_item_is_not_held_behind_a_ready_one_that_hunger_does_not_start() {
+        use foremain_workgraph::coupling::SubKind;
+        use foremain_workgraph::hold::{Block, Held};
+        // `a` and `b` are ready on one free lock and `b` is held behind `a`.
+        let pass = |grants: &str, hold: bool| {
+            let g = WorkGraph::parse(&format!(
+                "schema_version: 1\nprogram: app\nrepo: https://github.com/acme/app\ngrants: [{grants}]\nnodes:\n  - {{id: a}}\n  - {{id: b}}\n"
+            ))
+            .unwrap();
+            let node = |id: &str| foremain_workgraph::reconcile::NodeStatus {
+                id: id.into(),
+                owner: "unassigned".into(),
+                outcome: foremain_workgraph::reconcile::Outcome::OnTrack,
+                ..Default::default()
+            };
+            let s = Status {
+                program: "app".into(),
+                nodes: vec![node("a"), node("b")],
+                coupling: Some(Block {
+                    hold,
+                    held: vec![Held {
+                        node: "app/b".into(),
+                        on: "lock:deploy".into(),
+                        kind: SubKind::Lock,
+                        waits_on: vec!["app/a".into()],
+                        expected_h: 2.0,
+                        remaining_h: 3.0,
+                        since: 0,
+                        until: 7200,
+                        offer_to: None,
+                        offer_after: None,
+                    }],
+                    ..Block::default()
+                }),
+                ..Status::default()
+            };
+            vec![(g, s)]
+        };
+        // A pass that starts every ready item but those it has no room for.
+        let cards = |grants: &str, hold: bool, no_room: &[&str]| {
+            let a = hunger::allowed(None, &Limits::default(), 1, 0);
+            let (_, r) = pass_with_holds(Some(&pass(grants, hold)), None, 60, |ready| {
+                let mut r = goldilocks::pass(&[], None, &[], &a, &Limits::default(), 20, 300, 0);
+                r.cards = ready
+                    .unwrap()
+                    .iter()
+                    .filter(|x| !no_room.contains(&x.id.as_str()))
+                    .map(|x| Card {
+                        kind: Kind::Start,
+                        subject: x.id.clone(),
+                        machine: None,
+                        account: None,
+                        why: String::new(),
+                    })
+                    .collect();
+                r
+            });
+            r.cards
+                .iter()
+                .map(|c| format!("{} {}", c.kind.word(), c.subject))
+                .collect::<Vec<_>>()
+        };
+        // The first starts, so the second waits for it.
+        assert_eq!(cards("start", true, &[]), ["start app/a", "hold app/b"]);
+        assert_eq!(
+            cards("start", false, &[]),
+            ["start app/a", "start app/b", "hold app/b"]
+        );
+        // No machine or account takes the first: the second starts.
+        assert_eq!(cards("start", true, &["app/a"]), ["start app/b"]);
+        assert_eq!(cards("start", false, &["app/a"]), ["start app/b"]);
+        // The program does not grant `start`: its card starts nothing.
+        assert_eq!(cards("", true, &[]), ["start app/a", "start app/b"]);
+        // Nothing starts at all: nothing is held.
+        assert_eq!(
+            cards("start", true, &["app/a", "app/b"]),
+            Vec::<String>::new()
+        );
     }
 
     #[test]
