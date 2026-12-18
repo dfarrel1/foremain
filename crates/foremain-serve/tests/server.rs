@@ -26,6 +26,10 @@ impl Backend for Fake {
         self.calls.lock().unwrap().push("efforts".into());
         json!({"digest": "d1", "html": "<nav class=\"rail\"></nav>", "at": now()})
     }
+    fn ask(&self, question: &str) -> Value {
+        self.calls.lock().unwrap().push(format!("ask {question}"));
+        json!({"html": "<section class=\"topic\"></section>"})
+    }
     fn state(&self) -> Value {
         json!({"sessions": [], "asks": [{"id": "a1", "title": "Ship it?"}], "bus": {"lines": []}, "status": {}})
     }
@@ -733,6 +737,24 @@ async fn the_status_page_is_served_and_the_board_needs_a_device_key() {
     // A second read within the refresh period is served from the last read.
     let _ = t.send(get("/api/status", &key)).await;
     assert_eq!(t.calls().iter().filter(|c| *c == "efforts").count(), 1);
+}
+
+#[tokio::test]
+async fn the_ask_box_needs_a_device_key_and_a_question() {
+    let t = T::new();
+    let (s, _, _) = t.send(get("/api/status/ask?q=RMF-CA", "")).await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED);
+    let key = t.paired().await;
+    for q in ["", "?q=", "?q=%20%20", &format!("?q={}", "x".repeat(201))] {
+        let (s, _, _) = t.send(get(&format!("/api/status/ask{q}"), &key)).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST, "{q}");
+    }
+    let (s, v, _) = t
+        .send(get("/api/status/ask?q=what+about%20%2312%3F", &key))
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    assert!(v["html"].as_str().unwrap().contains("topic"));
+    assert!(t.calls().contains(&"ask what about #12?".to_owned()));
 }
 
 #[tokio::test]

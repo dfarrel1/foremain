@@ -11,6 +11,7 @@ foremain bus read  exit:0  empty  schema_version:no
 foremain bus status  exit:1  json  schema_version:yes
 foremain status  exit:0  json  schema_version:yes
 foremain status efforts  exit:1  empty  schema_version:no
+foremain ask  needs <question>
 foremain top  exit:0  json  schema_version:yes
 foremain lens  exit:0  json  schema_version:yes
 foremain asks list  exit:0  json  schema_version:no

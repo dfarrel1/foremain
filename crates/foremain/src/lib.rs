@@ -11,6 +11,7 @@ use clap::{Arg, ArgAction, ArgMatches, Command};
 
 pub mod adapter_cmd;
 pub mod ascii_art;
+pub mod ask_cmd;
 pub mod audit;
 pub mod automerge;
 pub mod bus;
@@ -246,6 +247,14 @@ pub const COMMANDS: &[CommandSpec] = &[
         verbs: &["efforts"],
         command: |_| status_cmd::command(),
         run: |m, ctx, io| Code::Injected(status_cmd::run(m, ctx, io)),
+    },
+    CommandSpec {
+        name: "ask",
+        area: Area::Sessions,
+        about: "Ask about an effort, a pull request, a lane or a machine: the board's facts, each with its source",
+        verbs: &[],
+        command: |_| ask_cmd::command(),
+        run: |m, ctx, io| Code::Injected(ask_cmd::run(m, ctx, io)),
     },
     CommandSpec {
         name: "top",

@@ -5,7 +5,7 @@
 //! budgeted reader. The decisions are `foremain_core::effort_board`'s.
 
 use clap::{ArgMatches, Command};
-use foremain_core::effort_board::{self, Board, Evidence, Focus, Lane, Post, Pr};
+use foremain_core::effort_board::{self, Board, EffortRow, Evidence, Focus, Lane, Post, Pr};
 use foremain_core::session_view::{self, Row, View};
 use serde::Deserialize;
 use serde_json::Value;
@@ -135,9 +135,29 @@ pub fn pr_of(repo: &str, v: &Value) -> Option<Pr> {
     })
 }
 
+/// What the board is built from: the efforts file's rows, the evidence, and
+/// the sources that could not be read.
+#[derive(Debug, Default)]
+pub struct Gathered {
+    /// The efforts file's rows.
+    pub rows: Vec<EffortRow>,
+    /// Sources that could not be read, and lines that could not be parsed.
+    pub problems: Vec<String>,
+    /// Lanes, bus posts and pull requests, uncut.
+    pub ev: Evidence,
+}
+
 /// Read every source and build the board. Sources that cannot be read are
 /// named in the board's problems; the rest still count.
 pub fn read(ctx: &Ctx, cfg: &Config) -> Result<Board, String> {
+    let g = gather(ctx, cfg)?;
+    Ok(effort_board::board(
+        &g.rows, g.problems, &cfg.focus, &g.ev, ctx.now,
+    ))
+}
+
+/// Read every source the board reads.
+pub fn gather(ctx: &Ctx, cfg: &Config) -> Result<Gathered, String> {
     let Some(path) = cfg.efforts.as_deref() else {
         return Err(
             "status.efforts is not set in the user config: name the efforts file (design 50)"
@@ -221,9 +241,7 @@ pub fn read(ctx: &Ctx, cfg: &Config) -> Result<Board, String> {
             let _ = state::write_private(&cache_path, &t);
         }
     }
-    Ok(effort_board::board(
-        &rows, problems, &cfg.focus, &ev, ctx.now,
-    ))
+    Ok(Gathered { rows, problems, ev })
 }
 
 /// The board as text, ages from `now`.

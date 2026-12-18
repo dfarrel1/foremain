@@ -41,3 +41,7 @@ table.rows th,table.rows td{text-align:left;padding:3px 8px 3px 0;border-top:1px
 td.title{color:var(--mute);max-width:60ch;overflow-wrap:anywhere}
 h4{margin:10px 0 2px;font-size:13px}
 ul.prs,ul.posts{margin:0;padding-left:18px;font-size:13px}ul.posts li{overflow-wrap:anywhere}
+.ask{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0}.ask label{flex-basis:100%;font-size:13px;color:var(--mute)}
+.ask input{flex:1;min-width:16ch;font:inherit;padding:4px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:inherit}
+#answer{flex-basis:100%}.topic h3{margin:8px 0 2px;font-size:15px}.topic ul{margin:0;padding-left:18px;font-size:13px}
+.topic li{overflow-wrap:anywhere}.src{color:var(--mute);font-size:12px}.src a{color:inherit}

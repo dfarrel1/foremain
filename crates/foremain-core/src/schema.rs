@@ -78,6 +78,8 @@ versioned! {
 /// shape.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Output {
+    /// `foremain ask --json`.
+    EffortAsk,
     /// `foremain bus status --json`.
     BusStatus,
     /// `foremain code-claims check --json`.
@@ -120,9 +122,10 @@ pub enum Output {
 
 impl Output {
     /// Every listed output.
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 20] = [
         Self::BusStatus,
         Self::CodeClaims,
+        Self::EffortAsk,
         Self::Lens,
         Self::NextId,
         Self::NoPersonal,
@@ -147,6 +150,7 @@ impl Output {
         match self {
             Self::BusStatus => "bus-status",
             Self::CodeClaims => "code-claims",
+            Self::EffortAsk => "effort-ask",
             Self::Lens => "lens",
             Self::NextId => "next-id",
             Self::NoPersonal => "no-personal-report",
@@ -172,6 +176,7 @@ impl Output {
         match self {
             Self::BusStatus
             | Self::CodeClaims
+            | Self::EffortAsk
             | Self::Lens
             | Self::NextId
             | Self::NoPersonal

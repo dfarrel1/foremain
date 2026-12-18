@@ -12,6 +12,11 @@ output (v1). At a terminal, `foremain status` shows the board above its lines wh
 server-sent event (`/api/status/stream`), read at most every 10 seconds; ages count up in the page and an open row
 turns stale at an hour without a reload (design 50.5).
 
+`foremain ask <question>` answers a question about an effort, a pull request, a lane or a machine from the effort
+board's sources and the work graphs' last passes: status, what moved it last, the owner lane, newest pull requests and
+bus posts, what it waits on, and the work graph's claim, verified or contradicted. Each fact names its source. No model
+is called. `--json` prints the `effort-ask` output (v1); the `/status` page has the same ask box (design 50.5).
+
 A malformed user config, `~/.config/foremain/config.yaml` (or under `$XDG_CONFIG_HOME`) that does not parse or cannot
 be read, now has one rule. A command that reads it refuses and exits 1 with one message naming the file, the parse
 error and the fix (fix the file, or move it aside to run on the defaults). `team join` and `bus service install
