@@ -19,6 +19,9 @@
     "fun": {
       "description": "Fun: the highest tier shown."
     },
+    "hunger": {
+      "description": "Hunger: the most machines, lanes and spend any level may use."
+    },
     "inchworm": {
       "description": "Hook: where the inchworm gate keeps its records."
     },

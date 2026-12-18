@@ -24,6 +24,10 @@ pub const SECTIONS: &[(&str, &str)] = &[
     ("fleet", "fleet: the store, heartbeats and failover"),
     ("fun", "fun: the highest tier shown"),
     (
+        "hunger",
+        "hunger: the most machines, lanes and spend any level may use",
+    ),
+    (
         "inchworm",
         "hook: where the inchworm gate keeps its records",
     ),
@@ -70,6 +74,9 @@ pub struct UserConfigFile {
     /// Fun: the highest tier shown.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fun: Option<serde_json::Value>,
+    /// Hunger: the most machines, lanes and spend any level may use.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hunger: Option<serde_json::Value>,
     /// Hook: where the inchworm gate keeps its records.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub inchworm: Option<serde_json::Value>,

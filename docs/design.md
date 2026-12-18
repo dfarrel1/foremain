@@ -1,6 +1,6 @@
 # foremAIn: design
 
-**Status:** partly built. Status words in this document: **built** = code, tests, and measured against the real harness or tool; **written** = code and tests on recorded or fixture input, not yet measured against the real harness; **designed** = decided, no code. Built today: phases 0 to 6 of section 17 (workspace, tracks, guards and the hook dispatcher, the Codex CLI adapter and the git fallback, the tools, the bus and `abusd`, sessions, `top`, `lens`, asks and maps), T0 (team data model), P0 (`foremain converge`) and F0 (`foremain forge`). In phase 9 the pi adapter is built: `cargo xtask harness-check pi` passes against the real pi on a local model (17). The Hermes adapter and the Gemini CLI and Antigravity adapters are written: each stays written until the harness check passes against that harness. Phase 11 (launch) is partly built: the release workflow, cargo-dist archives, `SHA256SUMS`, `install.sh`, the marketplace entry pinned to the tag, the install-paths CI job and the project page in `site/` are built; v0.1.0 is the first release, with build attestations, and crates.io publishing and the `foremain.wasm` in the tag's tree are designed. Phase 10 (phone) is partly written: `foremain serve` with pairing, device revoke, request checks, the app shell and its offline cache, and notifications of new asks by ntfy and by Web Push (VAPID, RFC 8291 encryption) are written; the real-device gate has not run. T1 (team mode) is partly written ahead of launch: `abusd` takes the team space, members, trusted keys and team link from the applied team directory and reloads it without a restart (20.8). Designed: phases 7, 8, 12, the rest of 10 and T1, T2, F1, remote workers (23), the token economy (24), observability (26) autonomy by model capability (29), and peripheral awareness (30) apart from `foremain peripheral fingerprint`, `diff`, `fleet`, its OpenTelemetry export, the `top` drift badge, the keeper's daily check, machine resources in `top` (30.8) and the converge entries, which are written, specialist routing (40), and capacity awareness (31) apart from limit recovery in the keeper and the re-login fix in the accounts view, which are written. Link health and repair for the bus are written (12.1): two-way canaries, the repair ladder, `foremain bus status` and `foremain bus repair`. Deterministic rewrites and review gates (33), the adoption-ranked adapters (34), and links and files per session (37) are designed. The daily inchworm review (15.10) is written. The inchworm gate for long runs (38) is written apart from its callers. The runtime priors catalog and its canaries (44) are partly built. The account-holding drive (42) is designed, with its decision written. The work graph and its reconciler (43) are written. Fleet failover (45) is written, with a simulated three-machine fleet test. Security and privacy for more than one person (39) is designed, with its first slice written: the redaction corpus, redaction of bus messages, phone output and push, and the fresh-install test, and the evidence page. Each section below marks what it describes when that differs from this line.
+**Status:** partly built. Status words in this document: **built** = code, tests, and measured against the real harness or tool; **written** = code and tests on recorded or fixture input, not yet measured against the real harness; **designed** = decided, no code. Built today: phases 0 to 6 of section 17 (workspace, tracks, guards and the hook dispatcher, the Codex CLI adapter and the git fallback, the tools, the bus and `abusd`, sessions, `top`, `lens`, asks and maps), T0 (team data model), P0 (`foremain converge`) and F0 (`foremain forge`). In phase 9 the pi adapter is built: `cargo xtask harness-check pi` passes against the real pi on a local model (17). The Hermes adapter and the Gemini CLI and Antigravity adapters are written: each stays written until the harness check passes against that harness. Phase 11 (launch) is partly built: the release workflow, cargo-dist archives, `SHA256SUMS`, `install.sh`, the marketplace entry pinned to the tag, the install-paths CI job and the project page in `site/` are built; v0.1.0 is the first release, with build attestations, and crates.io publishing and the `foremain.wasm` in the tag's tree are designed. Phase 10 (phone) is partly written: `foremain serve` with pairing, device revoke, request checks, the app shell and its offline cache, and notifications of new asks by ntfy and by Web Push (VAPID, RFC 8291 encryption) are written; the real-device gate has not run. T1 (team mode) is partly written ahead of launch: `abusd` takes the team space, members, trusted keys and team link from the applied team directory and reloads it without a restart (20.8). Designed: phases 7, 8, 12, the rest of 10 and T1, T2, F1, remote workers (23), the token economy (24), observability (26) autonomy by model capability (29), and peripheral awareness (30) apart from `foremain peripheral fingerprint`, `diff`, `fleet`, its OpenTelemetry export, the `top` drift badge, the keeper's daily check, machine resources in `top` (30.8) and the converge entries, which are written, specialist routing (40), and capacity awareness (31) apart from limit recovery in the keeper and the re-login fix in the accounts view, which are written. Link health and repair for the bus are written (12.1): two-way canaries, the repair ladder, `foremain bus status` and `foremain bus repair`. Deterministic rewrites and review gates (33), the adoption-ranked adapters (34), and links and files per session (37) are designed. The daily inchworm review (15.10) is written. The inchworm gate for long runs (38) is written apart from its callers. The runtime priors catalog and its canaries (44) are partly built. The account-holding drive (42) is designed, with its decision written. The work graph and its reconciler (43) are written. Fleet failover (45) is written, with a simulated three-machine fleet test. Hunger and goldilocks (46) are written in shadow mode, proposing and acting on nothing; acting on lanes, machines and CI runner bounds is designed. Security and privacy for more than one person (39) is designed, with its first slice written: the redaction corpus, redaction of bus messages, phone output and push, and the fresh-install test, and the evidence page. Each section below marks what it describes when that differs from this line.
 
 **Repository:** `github.com/dfarrel1/foremain`.
 
@@ -4377,3 +4377,99 @@ Each step is one pull request with its tests.
 | FL5 | The failover offer: `fleet-move.v1`, the plan, the ask, approval and auto-approval, applying the move, and targets starting lanes with `lane start` |
 | FL6 | Return: `fleet-rescue.v1`, the lease check before resuming, standing down, rescue branches and records, and folding a rescue in |
 | FL7 | A simulated fleet test: three machines on one local remote, each driven only by `foremain sessions keeper run --once`, with durations in seconds; one stops writing its heartbeat, the plan is proposed once by the first live name and applied by policy, the leases move, each lane starts on a machine with a free slot, and the silent machine returns, stands down and rescues its unpushed work |
+
+## 46. Hunger and goldilocks: how hard the capacity is used
+
+**Status:** written: the setting, `foremain hunger`, `hunger set` and `hunger history` (46.2, 46.3, 46.5), and the goldilocks pass in shadow mode (46.4), which proposes and logs and acts on nothing; unit tests in `crates/workgraph/src/hunger.rs`, `crates/workgraph/src/goldilocks.rs` and `crates/foremain/src/hunger_cmd.rs`. Designed: acting on lanes, adding and removing work machines, CI runner pool bounds, teams, and the page (46.6).
+
+A team running many sessions on several machines and accounts has to decide, all day, how much work to run at once. Too little leaves machines and paid usage idle while ready work waits. Too much throttles machines until every session on them slows down, or spends an account's usage window in an hour and leaves it empty for the rest of the day. **Hunger** is the one setting that says how hard foremAIn uses what it has. **Goldilocks** reads that setting, the machines' heartbeats and the work graph's ready work, and proposes what to start, hold, add, hand off or stop, so that each machine and account carries a steady load: neither idle nor overloaded, and no bursts unless the setting allows them.
+
+foremAIn ships no deployment values. Each deployment states its own limits in the `hunger:` section of its config: how many machines, which accounts, what spend. Every level stays under those limits.
+
+### 46.1 Terms
+
+| Term | Meaning |
+|---|---|
+| level | one of `off`, `low`, `medium`, `high`, `max`: a preset of the values below |
+| value set on its own | one value of a level replaced by `hunger set --<value>`; the level's other values stay |
+| limits | the `hunger:` section of the deployment's config: the most any level may use |
+| allowed | what the level and the values set on their own permit, each held under the limits |
+| band | the load per core (5-minute load average) a machine is held within; below `low` it has room, above `high` it gets no new lane |
+| ready work | a work graph node (43) whose dependencies are met and that no live session or person holds |
+| card | one proposal: start, add machine, hold, hand off, stop |
+
+### 46.2 Levels
+
+| Level | New lanes | Work machines | Live sessions per account | No new lane on an account past | Bursts |
+|---|---|---|---|---|---|
+| `off` | none; running lanes finish | none added | 0 | - | no |
+| `low` | yes | 1 | 2 | 50% of its fullest usage window | no |
+| `medium` | yes | those already up | 4 | 70% | no |
+| `high` | yes | one more than are up | 8 | 85% | in `burst_windows` |
+| `max` | yes | up to `max_machines` | 12 | 90% | yes |
+
+A new install has no setting, which is `off`. `hunger set <level>` starts from that level's values and drops any value set on its own; `hunger set --max-lanes-per-account 3` with no level changes that one value and keeps the level. `0` is refused as a value: `off` is what stops new lanes.
+
+**Limits win.** For every value, the smaller of what is allowed and the limit is used, `max` included, and `foremain hunger` lists each value the limits lowered. No level adds a machine unless the limits set both `max_machines` and `spend_cap_usd`, and no level or value raises the spend cap past the limit.
+
+**Without bursts**, a pass proposes at most one start per account, so work ramps up one lane per account per minute rather than all at once.
+
+### 46.3 The setting and the limits
+
+**The setting** is one JSON line per change in `registers/hunger/<machine>.jsonl` of the fleet store (45.2): the time, the machine that set it, the level, and the values set on their own. The setting in force is the newest line of all machines' files. Each machine writes only its own file, so two machines setting it at once never conflict; the later one is in force. A change's time is always after the current setting's, so a machine with a slow clock still takes effect. A file with a line that does not parse is an error naming the file and line, since skipping it could bring an older setting back. Without `fleet.repo`, the same files live under `${XDG_STATE_HOME}/foremain/hunger/`.
+
+`hunger set` syncs the fleet store before it reads the current setting and after it writes. When the remote cannot be reached it says so, writes the line locally, and the keeper's next sync shares it.
+
+**The limits** are the `hunger:` section of `config.yaml`:
+
+| Key | Meaning | Default |
+|---|---|---|
+| `max_machines` | most work machines, counting every one that is up, not only those goldilocks added | none: no machine is added beyond those up |
+| `max_lanes_per_account` | most live sessions on one account | none: the level's value |
+| `accounts` | the accounts new lanes may use | empty: every signed-in account |
+| `spend_cap_usd` | monthly spend on all work machines, US dollars (below) | none: no machine is added |
+| `burst_windows` | UTC windows such as `22:00-06:00` in which `high` starts lanes in bursts | none |
+| `idle_after` | how long a session is idle before a hand-off or stop is proposed | `2h` |
+| `band` | `low` and `high` load per core | `0.4` and `0.9` |
+| `machine_bands` | a machine's own band, by name | none |
+
+**Spend** is read from what each work machine declares: its instance type's hourly price in the deployment's work-host module, times the hours it has been up this month, summed over all work machines. In shadow mode a pass proposes `add machine` only when a cap is set; comparing that spend with the cap comes with acting (46.6).
+
+A value that cannot be used (a window that is not `HH:MM-HH:MM`, a negative cap, a band whose `low` is not under its `high`) is refused with its key named.
+
+### 46.4 One goldilocks pass
+
+**Inputs.**
+- Machines: every live machine's heartbeat in the fleet store (45.3), this machine's taken fresh. Each carries its cores' load, free disk, whether any headroom item is critical, its slots and leased lanes, its session rows (busy or idle, idle since when, what each holds or waits on), and the accounts signed in on it with their usage.
+- Accounts: summed over machines by name. `default` is each machine's own account, so it is counted per machine (`default@host-a`). An account whose usage is not read has no room: foremAIn does not start work on usage it cannot see.
+- Ready work: the last pass's `status.json` of each `dag.graphs` program (43). A node is ready when its outcome is open (on track, diverged or silent), its predicate was read, and nothing holds it: it is unassigned, or it has gone silent with no live session on it. Work a person owns is theirs and is never proposed. A status over an hour old is not read and is named. With no program configured, ready work is shown as not known.
+
+**Decisions**, in this order:
+
+1. **Machines.** A machine over its band's `high`, critical, or under `fleet.min_disk_gib` free gets no new lane (`hold`, with the reason). Its free slots are its slots minus its lanes or busy sessions, whichever is more, since a session started by hand holds no lease and still takes a slot. Only the allowed number of machines take lanes; under fewer than are up, lanes stay where most already run.
+2. **Starts.** Each ready item, most urgent first (the critical path, then least slack), gets a `start` card on the machine with the most free slots and an account with room: allowed, under its usage ceiling, under its lane count, and without a used-up limit.
+3. **Ready work left over** gets one card saying why it waits: no account has room, one start per account per pass, every allowed machine is full, or no spend cap allows another machine. When adding a machine is all that stands in its way and the limits permit one, the card is `add machine`.
+4. **Idle sessions.** A session idle past `idle_after` that holds nothing gets `stop`. One that holds open work (uncommitted or unpushed changes, an open branch) gets `hand off`: push or pass the work on first, never close it. One waiting on something still alive, working, or recently active is left alone.
+
+### 46.5 Shadow mode and what a person sees
+
+The keeper runs a pass every minute, after the fleet store's sync, on one machine only: the proposer of 45.5, or the single machine when there is no fleet store. It appends the pass to `${XDG_STATE_HOME}/foremain/hunger/goldilocks.jsonl` when its proposals differ from the last line (the loads and ages in the reasons change every pass and do not count). Retention (39.10) keeps that log trimmed; it never trims the setting's register. In this mode nothing starts, stops or posts.
+
+`foremain hunger` shows, in order: the level ladder with the current level marked; who set it and when, with any value set on its own; what is allowed (machines with how many are up, lanes per account, the usage ceiling, bursts, the spend cap) and each value the limits lowered; the accounts table (sessions, usage, and room or why not); the machines table (standing against the band, load per core, band, busy, idle, free); the ready work and anything not read; and the proposals, the first 12, or all with `--all`. `--json` prints the same as the `hunger` output (v1). `hunger history` lists every change, oldest first.
+
+Goldilocks moves from proposing to acting (46.6) when a week of its logged proposals matches what the people running the work did by hand.
+
+### 46.6 Acting, machines, CI runners and teams (designed)
+
+Each kind of capacity is changed through one provider interface, so the decision stays in foremAIn and the deployment supplies the means:
+
+| Capacity | Provider | What goldilocks sets |
+|---|---|---|
+| lanes on machines that are up | `foremain lane start` (45.4) and a matching stop on every machine | which ready item starts on which machine and account; which idle session is handed off or stopped |
+| work machines | a Terraform module and an Ansible role that the deployment vendors from a foremAIn release, with its own values | how many work machines run, between none added and `max_machines`, under `spend_cap_usd`, by opening a change in the deployment's repository (below) |
+| CI runners | the deployment's runner pool, which scales itself on its queue length | the pool's floor and ceiling only |
+| teams | the team directory (20) | which teams' accounts new lanes may use |
+
+**Work machines are changed through the deployment's repository.** Goldilocks holds no cloud credentials. To add or remove a machine it opens a change in the deployment's repository that adds or removes one work-host instance, and stops there: a person reviews and applies it. Every machine it adds sets `retire_after`. To remove a machine it first proposes stopping it with its disk kept; it proposes destroying the machine only once `retire_after` has passed or a person says to.
+
+Acting keeps every rule of 46.4: a session holding open work is handed off before it is stopped and is never closed with work on it; an added machine needs both limits set; bursts only as the level allows. Each action is recorded with the card it carried out. The page is one status view with the level as a single control and the limits it implies beside it, in the house style, light and dark.

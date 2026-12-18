@@ -1,0 +1,649 @@
+//! `foremain hunger` (design 46): how hard foremAIn uses the capacity it
+//! has. `hunger` shows the setting, what it allows under the deployment's
+//! limits, every machine and account, and what goldilocks proposes;
+//! `hunger set` changes the setting; `hunger history` lists every change.
+//!
+//! The setting is the newest line of `registers/hunger/<machine>.jsonl` in
+//! the fleet store, or under `${state}/hunger/` without one. The keeper
+//! runs goldilocks in shadow mode: it logs what it would do to
+//! `${state}/hunger/goldilocks.jsonl` and starts, stops and posts nothing.
+
+use std::path::{Path, PathBuf};
+
+use clap::{Arg, ArgAction, ArgMatches, Command};
+use foremain_core::fleet::{self, FleetConfig, Liveness, MachineFile};
+use foremain_core::session_view::ago;
+use foremain_workgraph::goldilocks::{self, Kind, Ready, Report};
+use foremain_workgraph::hunger::{self, Allowed, Entry, Level, Limits, Overrides};
+
+use crate::fleet_cmd::Store;
+use crate::repo::{Ctx, Io};
+use crate::say;
+use crate::sessions::ctx::Ctx as SCtx;
+
+/// Proposals shown without `--all`.
+const SHOWN: usize = 12;
+/// A program's status older than this is not read as ready work.
+const STATUS_FRESH_SECS: i64 = 3600;
+/// Where a register line or a log line is cut back.
+const LOG_CAP: u64 = 8 << 20;
+
+/// `foremain hunger`.
+pub fn command() -> Command {
+    Command::new("hunger")
+        .about("How hard foremAIn uses the machines and accounts it has, within this deployment's limits (design 46)")
+        .args_conflicts_with_subcommands(true)
+        .arg(crate::output::json_flag())
+        .arg(
+            Arg::new("all")
+                .long("all")
+                .action(ArgAction::SetTrue)
+                .help("Every proposal, not the first 12"),
+        )
+        .subcommand(
+            Command::new("set")
+                .about("Set the level, or one value on its own; the deployment's limits still hold")
+                .arg(
+                    Arg::new("level")
+                        .value_name("LEVEL")
+                        .value_parser(Level::ALL.map(Level::name))
+                        .help("Start from this level's values: off, low, medium, high or max"),
+                )
+                .arg(
+                    Arg::new("max-machines")
+                        .long("max-machines")
+                        .value_name("N")
+                        .value_parser(clap::value_parser!(u32)),
+                )
+                .arg(
+                    Arg::new("max-lanes-per-account")
+                        .long("max-lanes-per-account")
+                        .value_name("N")
+                        .value_parser(clap::value_parser!(u32)),
+                )
+                .arg(
+                    Arg::new("accounts")
+                        .long("accounts")
+                        .value_name("A,B")
+                        .help("The accounts new lanes may use"),
+                )
+                .arg(
+                    Arg::new("burst")
+                        .long("burst")
+                        .value_name("on|off")
+                        .value_parser(["on", "off"]),
+                )
+                .arg(
+                    Arg::new("spend-cap")
+                        .long("spend-cap")
+                        .value_name("USD")
+                        .value_parser(clap::value_parser!(f64))
+                        .help("Monthly spend on all work machines, under the deployment's cap"),
+                ),
+        )
+        .subcommand(
+            Command::new("history")
+                .about("Every change to the setting, oldest first")
+                .arg(crate::output::json_flag()),
+        )
+}
+
+/// Run `foremain hunger`.
+pub fn run(m: &ArgMatches, ctx: &Ctx, io: &mut Io<'_>) -> u8 {
+    let (verb, r) = match m.subcommand() {
+        Some(("set", sm)) => ("hunger set", set(sm, ctx, io)),
+        Some(("history", sm)) => ("hunger history", history(sm, ctx, io)),
+        _ => ("hunger", show(m, ctx, io)),
+    };
+    match r {
+        Ok(()) => 0,
+        Err(e) => {
+            say!(io.err, "foremain {verb}: {e}");
+            1
+        }
+    }
+}
+
+/// Where the setting and the limits come from.
+struct Place {
+    sctx: SCtx,
+    fleet: FleetConfig,
+    store: Option<Store>,
+    limits: Limits,
+}
+
+impl Place {
+    fn of(ctx: &Ctx) -> Result<Place, String> {
+        let user = ctx.user_config().required()?;
+        let fleet = user
+            .parse_section::<FleetConfig>("fleet")?
+            .unwrap_or_default();
+        let limits = limits_of(&user)?;
+        let sctx = SCtx::from_repo(ctx)?;
+        let store = Store::from_config(&fleet, sctx.env.vars(), &sctx.machine)?;
+        Ok(Place {
+            sctx,
+            fleet,
+            store,
+            limits,
+        })
+    }
+
+    fn registers(&self) -> PathBuf {
+        registers(self.store.as_ref(), &self.sctx.state)
+    }
+}
+
+/// The `hunger` section of the user config, checked; none is every
+/// default, which adds no machine and spends nothing.
+fn limits_of(user: &foremain_core::user_config::UserConfig) -> Result<Limits, String> {
+    let l = user.parse_section::<Limits>("hunger")?.unwrap_or_default();
+    l.check()?;
+    Ok(l)
+}
+
+/// The register folder: in the fleet store when there is one.
+fn registers(store: Option<&Store>, state: &Path) -> PathBuf {
+    store
+        .map_or_else(|| state.join("hunger"), |s| s.dir.clone())
+        .join("registers")
+        .join("hunger")
+}
+
+/// Every entry of every register file, oldest first. A file that does not
+/// parse is an error naming it: skipping it could bring an older setting
+/// back in force.
+fn entries(dir: &Path) -> Result<Vec<Entry>, String> {
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return Ok(Vec::new());
+    };
+    let mut files: Vec<PathBuf> = rd
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "jsonl"))
+        .collect();
+    files.sort();
+    let mut out = Vec::new();
+    for f in files {
+        let text = std::fs::read_to_string(&f).map_err(|e| format!("{}: {e}", f.display()))?;
+        out.extend(hunger::parse(&text).map_err(|e| format!("{}: {e}", f.display()))?);
+    }
+    hunger::sort(&mut out);
+    Ok(out)
+}
+
+fn show(m: &ArgMatches, ctx: &Ctx, io: &mut Io<'_>) -> Result<(), String> {
+    let p = Place::of(ctx)?;
+    let all = entries(&p.registers())?;
+    let current = all.last();
+    let now = p.sctx.now;
+    let machines = live_machines(&p.sctx, &p.fleet, p.store.as_ref())?;
+    let up = u32::try_from(machines.len()).unwrap_or(u32::MAX);
+    let allowed = hunger::allowed(current, &p.limits, up, now);
+    let (ready, unread) = ready_work(&p.sctx);
+    let report = goldilocks::pass(
+        &machines,
+        ready.as_deref(),
+        &allowed,
+        &p.limits,
+        p.fleet.min_disk_gib,
+        now,
+    );
+    if m.get_flag("json") {
+        crate::output::write_json(
+            io.out,
+            &crate::output::stamped(
+                foremain_core::schema::Output::Hunger,
+                &serde_json::json!({
+                    "setting": current,
+                    "allowed": allowed,
+                    "report": report,
+                    "not_read": unread,
+                }),
+            ),
+        );
+        return Ok(());
+    }
+    let limit = if m.get_flag("all") { usize::MAX } else { SHOWN };
+    for l in show_lines(current, &allowed, &report, &unread, up, limit, now) {
+        say!(io.out, "{l}");
+    }
+    Ok(())
+}
+
+/// The text of `foremain hunger`.
+fn show_lines(
+    current: Option<&Entry>,
+    a: &Allowed,
+    r: &Report,
+    unread: &[String],
+    up: u32,
+    limit: usize,
+    now: i64,
+) -> Vec<String> {
+    let mut out = Vec::new();
+    let ladder: Vec<String> = Level::ALL
+        .iter()
+        .map(|l| {
+            if *l == a.level {
+                format!("[{}]", l.name())
+            } else {
+                l.name().to_owned()
+            }
+        })
+        .collect();
+    out.push(format!("hunger  {}", ladder.join("  ")));
+    out.push(match current {
+        Some(e) => {
+            let own = e.overrides.words();
+            format!(
+                "set on {} {} ago{}",
+                e.machine,
+                ago(now, e.at),
+                if own.is_empty() {
+                    String::new()
+                } else {
+                    format!(" · set on their own: {}", own.join(" · "))
+                }
+            )
+        }
+        None => "not set: off until `foremain hunger set <level>`".to_owned(),
+    });
+    let spend = a
+        .spend_cap_usd
+        .map_or_else(|| "none".to_owned(), |c| format!("${c:.0} a month"));
+    out.push(if a.level == Level::Off {
+        format!("allowed  no new lanes; running lanes finish · machines {} ({up} up) · spend cap {spend}", a.machines)
+    } else {
+        format!(
+            "allowed  machines {} ({up} up) · lanes per account {} · no new lane past {:.0}% used · burst {} · spend cap {spend}",
+            a.machines,
+            a.lanes_per_account,
+            a.ceiling,
+            if a.burst { "on" } else { "off" },
+        )
+    });
+    if let Some(acc) = &a.accounts {
+        out.push(format!("accounts allowed  {}", acc.join(", ")));
+    }
+    for h in &a.held {
+        out.push(format!("held by this deployment's limits: {h}"));
+    }
+    out.extend(table_lines(r));
+    out.extend(proposal_lines(r, unread, limit));
+    out
+}
+
+/// The accounts and machines tables.
+fn table_lines(r: &Report) -> Vec<String> {
+    let mut out = vec![String::new()];
+    let w = r
+        .accounts
+        .iter()
+        .map(|l| l.account.chars().count())
+        .max()
+        .unwrap_or(0)
+        .max(23);
+    out.push(format!(
+        "{:<w$} {:>8} {:>6}  {}",
+        "account", "sessions", "used", "new lane"
+    ));
+    for l in &r.accounts {
+        out.push(format!(
+            "{:<w$} {:>8} {:>6}  {}",
+            l.account,
+            l.sessions,
+            l.used_percent
+                .map_or_else(|| "-".to_owned(), |u| format!("{u:.0}%")),
+            l.no_room.as_deref().unwrap_or("room")
+        ));
+    }
+    out.push(String::new());
+    out.push(format!(
+        "{:<20} {:<8} {:>9} {:>11} {:>5} {:>5} {:>5}",
+        "machine", "load", "per core", "band", "busy", "idle", "free"
+    ));
+    for l in &r.machines {
+        out.push(format!(
+            "{:<20} {:<8} {:>9.2} {:>11} {:>5} {:>5} {:>5}",
+            l.machine,
+            l.standing.word(),
+            l.load_per_core,
+            format!("{:.2}-{:.2}", l.band.low, l.band.high),
+            l.busy,
+            l.idle,
+            l.free
+        ));
+    }
+    out
+}
+
+/// The ready work, what was not read, and the proposals.
+fn proposal_lines(r: &Report, unread: &[String], limit: usize) -> Vec<String> {
+    let mut out = vec![String::new()];
+    out.push(match r.ready {
+        Some(n) => format!("ready work: {n} item(s) no live session holds"),
+        None => "ready work: not known (no dag.graphs program is configured)".to_owned(),
+    });
+    for u in unread {
+        out.push(format!("not read: {u}"));
+    }
+    out.push(format!(
+        "proposals (shadow mode: shown and logged; nothing starts or stops): {}",
+        r.cards.len()
+    ));
+    for c in r.cards.iter().take(limit) {
+        let place = match (&c.machine, &c.account) {
+            (Some(m), Some(a)) => format!(" on {m} as {a}"),
+            (Some(m), None) => format!(" on {m}"),
+            _ => String::new(),
+        };
+        out.push(format!(
+            "  {:<11} {}{place} · {}",
+            c.kind.word(),
+            c.subject,
+            c.why
+        ));
+    }
+    if r.cards.len() > limit {
+        out.push(format!(
+            "  {} more: foremain hunger --all",
+            r.cards.len() - limit
+        ));
+    }
+    out
+}
+
+/// The heartbeats of the machines heard from within `fleet.severed_after`,
+/// this machine's taken fresh; without a fleet store, this machine alone.
+fn live_machines(
+    sctx: &SCtx,
+    config: &FleetConfig,
+    store: Option<&Store>,
+) -> Result<Vec<MachineFile>, String> {
+    let Some(store) = store else {
+        return Ok(vec![crate::fleet_cmd::heartbeat_with(
+            sctx,
+            config.slots,
+            0,
+        )]);
+    };
+    let severed_after = config.durations()?.severed_after;
+    let mut out: Vec<MachineFile> = store
+        .machines()
+        .into_iter()
+        .filter(|f| f.machine != sctx.machine)
+        .filter(|f| {
+            matches!(
+                fleet::liveness(f.at, sctx.now, severed_after),
+                Liveness::Live(_)
+            )
+        })
+        .collect();
+    out.push(crate::fleet_cmd::heartbeat_of(sctx, config, store));
+    out.sort_by(|a, b| a.machine.cmp(&b.machine));
+    Ok(out)
+}
+
+/// The ready work of every `dag.graphs` program's last pass, most urgent
+/// first within each; `None` when no program is configured. A program
+/// whose status cannot be read, or is over an hour old, is named in the
+/// second list and adds nothing.
+fn ready_work(sctx: &SCtx) -> (Option<Vec<Ready>>, Vec<String>) {
+    let graphs = match crate::dag::load_config(sctx) {
+        Ok(c) => c.graphs,
+        Err(e) => return (None, vec![e]),
+    };
+    if graphs.is_empty() {
+        return (None, Vec::new());
+    }
+    let mut ready = Vec::new();
+    let mut unread = Vec::new();
+    for g in &graphs {
+        let program = match crate::dag::load_graph(Path::new(g)) {
+            Ok(l) => l.graph.program,
+            Err(e) => {
+                unread.push(format!("{g}: {}", e.join("; ")));
+                continue;
+            }
+        };
+        let path = crate::dag::state_dir(&sctx.state, &program).join("status.json");
+        let status = std::fs::read_to_string(&path)
+            .map_err(|e| e.to_string())
+            .and_then(|t| {
+                serde_json::from_str::<foremain_workgraph::reconcile::Status>(&t)
+                    .map_err(|e| e.to_string())
+            });
+        match status {
+            Ok(s) if sctx.now - s.at <= STATUS_FRESH_SECS => {
+                ready.extend(goldilocks::ready_of(&s));
+            }
+            Ok(s) => unread.push(format!(
+                "{program}: its last pass is {} old",
+                ago(sctx.now, s.at)
+            )),
+            Err(e) => unread.push(format!("{program}: {}: {e}", path.display())),
+        }
+    }
+    (Some(ready), unread)
+}
+
+fn set(m: &ArgMatches, ctx: &Ctx, io: &mut Io<'_>) -> Result<(), String> {
+    let p = Place::of(ctx)?;
+    let level = m.get_one::<String>("level").and_then(|s| Level::parse(s));
+    let over = Overrides {
+        max_machines: m.get_one::<u32>("max-machines").copied(),
+        max_lanes_per_account: m.get_one::<u32>("max-lanes-per-account").copied(),
+        accounts: m
+            .get_one::<String>("accounts")
+            .map(|s| s.split(',').map(|x| x.trim().to_owned()).collect()),
+        burst: m.get_one::<String>("burst").map(|s| s == "on"),
+        spend_cap_usd: m.get_one::<f64>("spend-cap").copied(),
+    };
+    if level.is_none() && over.is_empty() {
+        return Err(
+            "nothing to set\nfix: foremain hunger set medium, or a value such as --max-lanes-per-account 3"
+                .into(),
+        );
+    }
+    hunger::check_overrides(&over)?;
+    // The newest setting may be on another machine: read it first.
+    if let Some(s) = &p.store
+        && let Err(e) = s.sync()
+    {
+        say!(
+            io.err,
+            "foremain hunger set: the fleet store did not sync ({e}); set here, and shared at the keeper's next sync"
+        );
+    }
+    let dir = p.registers();
+    let all = entries(&dir)?;
+    let e = hunger::next(all.last(), level, &over, &p.sctx.machine, p.sctx.now);
+    let line = serde_json::to_string(&e).map_err(|e| e.to_string())?;
+    let file = dir.join(format!("{}.jsonl", p.sctx.machine));
+    foremain_sys::fsx::append_line(&file, &line, LOG_CAP)
+        .map_err(|e| format!("{}: {e}", file.display()))?;
+    if let Some(s) = &p.store
+        && let Err(e) = s.sync()
+    {
+        say!(
+            io.err,
+            "foremain hunger set: written here; the fleet store did not sync ({e}), the keeper's next sync shares it"
+        );
+    }
+    let up =
+        u32::try_from(live_machines(&p.sctx, &p.fleet, p.store.as_ref()).map_or(1, |v| v.len()))
+            .unwrap_or(u32::MAX);
+    let a = hunger::allowed(Some(&e), &p.limits, up, p.sctx.now);
+    say!(
+        io.out,
+        "hunger {}: machines {} · lanes per account {} · burst {}",
+        e.level.name(),
+        a.machines,
+        a.lanes_per_account,
+        if a.burst { "on" } else { "off" }
+    );
+    for h in &a.held {
+        say!(io.out, "held by this deployment's limits: {h}");
+    }
+    Ok(())
+}
+
+fn history(m: &ArgMatches, ctx: &Ctx, io: &mut Io<'_>) -> Result<(), String> {
+    let p = Place::of(ctx)?;
+    let all = entries(&p.registers())?;
+    if m.get_flag("json") {
+        crate::output::write_json(io.out, &all);
+        return Ok(());
+    }
+    if all.is_empty() {
+        say!(io.out, "hunger has never been set: it is off");
+    }
+    for e in &all {
+        let own = e.overrides.words();
+        say!(
+            io.out,
+            "{}  {:<16} {:<6}{}",
+            foremain_core::time::utc_seconds(e.at),
+            e.machine,
+            e.level.name(),
+            if own.is_empty() {
+                String::new()
+            } else {
+                format!("  {}", own.join(" · "))
+            }
+        );
+    }
+    Ok(())
+}
+
+/// The keeper's goldilocks pass (design 46.4), with the fleet store's
+/// sync: on the proposer among the live machines, or on the one machine
+/// when there is no store. Appends the report to
+/// `${state}/hunger/goldilocks.jsonl` when its proposals changed. Shadow
+/// mode: nothing starts, stops or posts. Returns a line for the keeper's
+/// log when something failed.
+pub fn keeper_pass(sctx: &SCtx) -> Option<String> {
+    let r = (|| -> Result<(), String> {
+        let user = sctx.user_config().or_default();
+        let fleet = user
+            .parse_section::<FleetConfig>("fleet")?
+            .unwrap_or_default();
+        let limits = limits_of(&user)?;
+        let store = Store::from_config(&fleet, sctx.env.vars(), &sctx.machine)?;
+        let machines = live_machines(sctx, &fleet, store.as_ref())?;
+        let names: Vec<&str> = machines.iter().map(|m| m.machine.as_str()).collect();
+        if store.is_some() && fleet::proposer(&names).as_deref() != Some(sctx.machine.as_str()) {
+            return Ok(());
+        }
+        let all = entries(&registers(store.as_ref(), &sctx.state))?;
+        let up = u32::try_from(machines.len()).unwrap_or(u32::MAX);
+        let allowed = hunger::allowed(all.last(), &limits, up, sctx.now);
+        let (ready, _) = ready_work(sctx);
+        let report = goldilocks::pass(
+            &machines,
+            ready.as_deref(),
+            &allowed,
+            &limits,
+            fleet.min_disk_gib,
+            sctx.now,
+        );
+        let log = sctx.state.join("hunger").join("goldilocks.jsonl");
+        if last_report(&log).is_some_and(|l| l.same_cards(&report)) {
+            return Ok(());
+        }
+        let line = serde_json::to_string(&report).map_err(|e| e.to_string())?;
+        foremain_sys::fsx::append_line(&log, &line, LOG_CAP)
+            .map_err(|e| format!("{}: {e}", log.display()))?;
+        let starts = report
+            .cards
+            .iter()
+            .filter(|c| c.kind == Kind::Start)
+            .count();
+        eprintln!(
+            "keeper: hunger {}: {} proposal(s), {starts} start(s), shadow mode",
+            report.level.name(),
+            report.cards.len()
+        );
+        Ok(())
+    })();
+    r.err().map(|e| format!("hunger: {e}"))
+}
+
+/// The newest report in the log; none when it is empty or its last line
+/// does not parse.
+fn last_report(log: &Path) -> Option<Report> {
+    let text = std::fs::read_to_string(log).ok()?;
+    let last = text.lines().rev().find(|l| !l.trim().is_empty())?;
+    serde_json::from_str(last).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entry(at: i64, machine: &str, level: Level) -> Entry {
+        hunger::next(None, Some(level), &Overrides::default(), machine, at)
+    }
+
+    #[test]
+    fn the_setting_is_the_newest_line_of_every_machines_file() {
+        let t = tempfile::tempdir().unwrap();
+        let dir = registers(None, t.path());
+        std::fs::create_dir_all(&dir).unwrap();
+        let line = |e: &Entry| serde_json::to_string(e).unwrap() + "\n";
+        std::fs::write(
+            dir.join("host-a.jsonl"),
+            line(&entry(10, "host-a", Level::Low)) + &line(&entry(30, "host-a", Level::High)),
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("host-b.jsonl"),
+            line(&entry(20, "host-b", Level::Max)),
+        )
+        .unwrap();
+        let all = entries(&dir).unwrap();
+        assert_eq!(
+            all.iter().map(|e| e.level).collect::<Vec<_>>(),
+            [Level::Low, Level::Max, Level::High]
+        );
+        std::fs::write(dir.join("host-c.jsonl"), "not json\n").unwrap();
+        let err = entries(&dir).unwrap_err();
+        assert!(
+            err.contains("host-c.jsonl") && err.contains("line 1"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn no_register_is_off_and_says_how_to_set_it() {
+        let t = tempfile::tempdir().unwrap();
+        assert_eq!(
+            entries(&t.path().join("none")).unwrap(),
+            Vec::<Entry>::new()
+        );
+        let a = hunger::allowed(None, &Limits::default(), 1, 0);
+        let r = goldilocks::pass(&[], None, &a, &Limits::default(), 20, 0);
+        let text = show_lines(None, &a, &r, &[], 1, SHOWN, 0).join("\n");
+        assert!(
+            text.starts_with("hunger  [off]  low  medium  high  max"),
+            "{text}"
+        );
+        assert!(text.contains("foremain hunger set <level>"), "{text}");
+        assert!(text.contains("ready work: not known"), "{text}");
+        assert!(text.contains("shadow mode"), "{text}");
+    }
+
+    #[test]
+    fn the_keeper_logs_a_report_only_when_its_proposals_change() {
+        let t = tempfile::tempdir().unwrap();
+        let log = t.path().join("goldilocks.jsonl");
+        assert!(last_report(&log).is_none());
+        let a = hunger::allowed(None, &Limits::default(), 0, 0);
+        let r = goldilocks::pass(&[], None, &a, &Limits::default(), 20, 5);
+        foremain_sys::fsx::append_line(&log, &serde_json::to_string(&r).unwrap(), LOG_CAP).unwrap();
+        let back = last_report(&log).unwrap();
+        assert!(back.same_cards(&r));
+        assert_eq!(back.at, 5);
+    }
+}

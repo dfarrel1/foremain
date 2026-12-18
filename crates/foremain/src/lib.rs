@@ -32,6 +32,7 @@ pub mod forge_cmd;
 pub mod fun_cmd;
 pub mod git_hook;
 pub mod hook;
+pub mod hunger_cmd;
 pub mod inchworm_cmd;
 pub mod instructions;
 pub mod issue_cmd;
@@ -451,6 +452,14 @@ pub const COMMANDS: &[CommandSpec] = &[
         verbs: &["sync", "path", "status", "failover"],
         command: |_| fleet_cmd::command(),
         run: |m, ctx, io| Code::Injected(fleet_cmd::run(m, ctx, io)),
+    },
+    CommandSpec {
+        name: "hunger",
+        area: Area::Team,
+        about: "How hard foremAIn uses the machines and accounts it has, within this deployment's limits (design 46)",
+        verbs: &["set", "history"],
+        command: |_| hunger_cmd::command(),
+        run: |m, ctx, io| Code::Injected(hunger_cmd::run(m, ctx, io)),
     },
     CommandSpec {
         name: "lane",
