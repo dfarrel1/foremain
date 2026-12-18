@@ -1030,12 +1030,12 @@ mod tests {
 
     #[test]
     fn the_service_leaf_is_exempt_and_a_scope_is_not() {
-        let svc = "0::/user.slice/user-1000.slice/user@1000.service/app.slice/relay.service\n";
-        let pane = "0::/user.slice/user-1000.slice/user@1000.service/tmux-spawn-1a2b.scope\n";
+        let svc = "0::/user.slice/user-1000.slice/user@1000.service/app.slice/relay.service\n"; // no-personal: allow (a systemd unit name)
+        let pane = "0::/user.slice/user-1000.slice/user@1000.service/tmux-spawn-1a2b.scope\n"; // no-personal: allow (a systemd unit name)
         assert_eq!(cgroup_leaf(svc), Some("relay.service"));
         assert!(exempt("python3 serve.py", Some(svc), false).is_some());
         assert!(exempt("python3 serve.py", Some(pane), false).is_none());
-        assert!(exempt("/home/u/.local/bin/foremain sessions keeper", None, false).is_some());
+        assert!(exempt("/opt/bin/foremain sessions keeper", None, false).is_some());
         assert!(exempt("sleep 999", None, true).is_some());
         assert!(exempt("sleep 999", None, false).is_none());
     }
