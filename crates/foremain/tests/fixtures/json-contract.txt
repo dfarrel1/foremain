@@ -40,6 +40,7 @@ foremain scan  exit:0  json  schema_version:no
 foremain converge  exit:1  empty  schema_version:no
 foremain converge status  exit:1  empty  schema_version:no
 foremain fleet status  exit:1  empty  schema_version:no
+foremain host check  exit:0  json  schema_version:yes
 foremain hunger  exit:0  json  schema_version:yes
 foremain hunger history  exit:0  json  schema_version:no
 foremain hunt  exit:0  json  schema_version:yes

@@ -138,6 +138,8 @@ foremain fleet failover  json:-
 foremain fleet failover plan  json:-  <MACHINE>
 foremain fleet failover apply  json:-  <ID>
 foremain fleet status  json:json  --json
+foremain host  json:-
+foremain host check  json:json  --json --declared= --root= --strict
 foremain hunger  json:json  --json --all
 foremain hunger set  json:-  <LEVEL> --max-machines= --max-lanes-per-account= --accounts= --burst= --spend-cap=
 foremain hunger act  json:-  <on|off>
