@@ -4551,11 +4551,13 @@ This section makes both reproducible from code a deployment instantiates: a new 
 
 | Part | Path | What it does | Who runs it |
 |---|---|---|---|
-| Terraform module `work-host` | `infra/terraform/modules/work-host/` | One or more cloud instances for agent sessions: no inbound port, IMDSv2 only, an encrypted root volume and an optional data volume, an instance role with no permission beyond its transport that is always denied parameter and secret reads, a deny policy attached to the groups and roles the deployment names that refuses sessions, commands and volume operations on the instance and its volumes to every principal but one, a `retire_after` date that refuses a plan once passed, and minimal first-boot user data that prepares the host for the role. No idle stop: agent sessions run for days. Derived from `templates/remote-workers/modules/dev-host`, which stays for workers | The deployment's Terraform |
+| Terraform module `work-host` | `infra/terraform/modules/work-host/` | One or more cloud instances for agent sessions: no inbound port, IMDSv2 only, an encrypted root volume and an optional data volume, an instance role with no permission beyond its transport that is always denied parameter and secret reads, a deny policy attached to the groups and roles the deployment names that refuses them, all but one principal, sessions, commands and volume operations on the instance and its volumes, a `retire_after` date that refuses a plan once passed, and minimal first-boot user data that prepares the host for the role. No idle stop: agent sessions run for days. Derived from `templates/remote-workers/modules/dev-host`, which stays for workers | The deployment's Terraform |
 | Terraform module `runner-pool` | `infra/terraform/modules/runner-pool/` | Ephemeral runners, one job per virtual machine, bounded by `min_runners` and `max_runners`, registered by a minter that holds the narrowest permission the forge offers for runner registration, admitted to a runner group restricted to the repositories the deployment lists. Refuses a plan whose repository list admits a public repository | The deployment's Terraform |
 | Ansible role `work_host` | `infra/ansible/roles/work_host/` | Builds the machine layer of a work host, physical or cloud: packages, the session user and its linger, pinned tools verified by checksum, harness installs, the units in 47.4, the isolation guards, and the empty, correctly owned places where sign-ins go | The deployment's Ansible, over SSH or `ansible-pull` |
 | `foremain converge` (built, P0) | section 22 | The user layer: adapters, skills, harness settings and hooks, bus trust, kept in step from a desired-state repository. The role installs `foremain` and runs `converge init` once; it does not template what converge owns | The host itself |
 | `foremain host check` (written) | this section | Read only: compares a host against the role's declared state and lists every hand-built piece it finds (47.6) | Anyone on the host |
+
+The deny policy binds only the groups and roles it is attached to, and a principal that may change IAM can detach it. A deployment names every group and role that could otherwise get in.
 
 foremAIn never runs `terraform apply`. The goldilocks loop (section 46) decides that a machine should be added or removed and posts a card; the deployment's own pipeline, approved by a person, applies it. This keeps 23.13: creating and destroying cloud resources belongs to the person's infrastructure tooling. What changes is that foremAIn now ships the modules that tooling calls.
 
@@ -4563,7 +4565,7 @@ foremAIn never runs `terraform apply`. The goldilocks loop (section 46) decides 
 
 | Layer | Contents | Built by | Changes how often |
 |---|---|---|---|
-| Machine | Instance, disks, network, instance role and deny policy | `work-host` module | Rarely; a change replaces the host on purpose (`terraform apply -replace`) |
+| Machine | Instance, disks, network, instance role and deny policy | `work-host` module | Rarely; a change replaces the host on purpose (`terraform apply -replace`), which destroys the root disk with the sign-ins and work on it and keeps the data volume |
 | System | Packages and their apt sources, the session user, linger, system units (metadata-service guard, runner disk guard where a host also runs runners), harness managed settings | `work_host` role | On a role release |
 | Tools | `foremain`, `abus`, `abusd`, harness binaries, build tools, each pinned by version and SHA-256 | `work_host` role | On a pin change |
 | User services | Bus daemon, session keeper, multiplexer session for lanes, telemetry flush, disk and worktree sweeps, build-slot limiter, an optional shared-directory mount | `work_host` role | On a role release |
@@ -4678,7 +4680,7 @@ Fixed, not inputs: IMDSv2 required; the instance role denied parameter and secre
 | Step | What | Status |
 |---|---|---|
 | WH1 | This section and its row in section 19 | designed |
-| WH2 | `work-host` module and its tests (`infra/terraform/modules/work-host/`, 9 `terraform test` runs on a mocked provider, in CI job `terraform-modules`); `templates/remote-workers/` keeps `dev-host` for workers | written |
+| WH2 | `work-host` module and its tests (`infra/terraform/modules/work-host/`, 16 `terraform test` runs on a mocked provider, in CI job `terraform-modules`); `templates/remote-workers/` keeps `dev-host` for workers | written |
 | WH3 | `work_host` role (`infra/ansible/roles/work_host/`) and its container test (`infra/ansible/tests/`, CI job `ansible-role`); the slot limiter and the forge wrapper stay designed | written |
 | WH4 | `foremain host check` (`crates/foremain/src/host_cmd.rs`, `crates/foremain/tests/host_check.rs`) and the declaration the role writes | written |
 | WH5 | `runner-pool` module, with the bounds interface agreed with section 46 | designed |
