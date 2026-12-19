@@ -12,9 +12,10 @@ pub mod view;
 use std::collections::{BTreeMap, BTreeSet};
 
 use foremain_workgraph::coupling::{Input, Settings, SubKind, Substrate, Window};
+use foremain_workgraph::moves::Length;
 use foremain_workgraph::observe::Model;
-use foremain_workgraph::reconcile::{Outcome, Status};
-use foremain_workgraph::{PrRef, WorkGraph};
+use foremain_workgraph::reconcile::{NodeStatus, Outcome, Status};
+use foremain_workgraph::{Node, PrRef, WorkGraph};
 
 use super::gh::Gh;
 use crate::sessions::ctx::Ctx;
@@ -44,6 +45,33 @@ pub struct Merged {
     pub status: Status,
     /// Each node's `quiet`, seconds, under its own program's defaults.
     pub quiet: BTreeMap<String, i64>,
+    /// The work left in each node not done, without waits.
+    pub lengths: BTreeMap<String, Length>,
+    /// Each node's program.
+    pub programs: BTreeMap<String, String>,
+    /// Each program's goal, when it names one.
+    pub goals: BTreeMap<String, String>,
+}
+
+/// The work left in a node: its forecast when it is active, else its
+/// kind's durations, else its expected length.
+#[allow(clippy::cast_precision_loss)]
+fn length(g: &WorkGraph, s: &Status, n: &Node, at: &NodeStatus) -> Length {
+    let fixed = |secs: i64| Length {
+        p50: secs.max(60) as f64,
+        p90: secs.max(60) as f64,
+    };
+    if active(at.outcome) {
+        return at.forecast.map_or(fixed(at.finish - s.at), |r| Length {
+            p50: (r.p50 - s.at).max(60) as f64,
+            p90: (r.p90 - s.at).max(60) as f64,
+        });
+    }
+    let kind = n.kind.as_ref().and_then(|k| s.kinds.get(k));
+    kind.map_or(fixed(g.timing(n).expect), |k| Length {
+        p50: k.p50.max(60) as f64,
+        p90: k.p90.max(60) as f64,
+    })
 }
 
 /// Merge the programs' passes; `None` when there are none. A node missing
@@ -58,6 +86,9 @@ pub fn merge(passes: &[(WorkGraph, Status)]) -> Option<Merged> {
     graph.substrates.clear();
     let mut status = Status::default();
     let mut quiet = BTreeMap::new();
+    let mut lengths = BTreeMap::new();
+    let mut programs = BTreeMap::new();
+    let mut goals = BTreeMap::new();
     for (g, s) in passes {
         status.at = status.at.max(s.at);
         for (lane, members) in &g.lanes {
@@ -80,6 +111,13 @@ pub fn merge(passes: &[(WorkGraph, Status)]) -> Option<Merged> {
             };
             let id = full_id(&g.program, &n.id);
             quiet.insert(id.clone(), g.timing(n).quiet);
+            programs.insert(id.clone(), g.program.clone());
+            if at.outcome != Outcome::Done {
+                lengths.insert(id.clone(), length(g, s, n, at));
+            }
+            if g.goal.as_ref() == Some(&n.id) {
+                goals.insert(g.program.clone(), id.clone());
+            }
             let mut node = n.clone();
             node.id.clone_from(&id);
             node.owner.clone_from(&at.owner);
@@ -99,6 +137,9 @@ pub fn merge(passes: &[(WorkGraph, Status)]) -> Option<Merged> {
         graph,
         status,
         quiet,
+        lengths,
+        programs,
+        goals,
     })
 }
 
@@ -185,8 +226,7 @@ pub fn input<'a>(
     model: Model,
 ) -> Input<'a> {
     let now = status.at;
-    let finish =
-        |n: &foremain_workgraph::reconcile::NodeStatus| n.forecast.map_or(n.finish, |r| r.p50);
+    let finish = |n: &NodeStatus| n.forecast.map_or(n.finish, |r| r.p50);
     let windows = status
         .nodes
         .iter()
@@ -237,7 +277,6 @@ mod tests {
     use crate::dag::gh::{Cache, GhApi};
     use foremain_workgraph::actual::PrFacts;
     use foremain_workgraph::coupling::predict;
-    use foremain_workgraph::reconcile::NodeStatus;
 
     const H: i64 = 3600;
     const T0: i64 = 1_800_000_000;
@@ -378,6 +417,7 @@ substrates: {'lock:staging': {capacity: 3}}
 nodes:
   - {id: a, owner: unassigned}
   - {id: b, owner: 'session:two', depends_on: [a]}
+  - {id: c, owner: 'session:two'}
   - {id: unseen, owner: 'session:two'}
 ",
         )
@@ -386,6 +426,7 @@ nodes:
             r"
 schema_version: 1
 program: web
+goal: a
 lanes: {fixers: ['session:w2']}
 substrates: {'lock:staging': {}}
 nodes:
@@ -401,12 +442,31 @@ nodes:
             ..Status::default()
         };
         let m = merge(&[
-            (one, of(vec![taken, node("b", Outcome::Waiting, None)])),
+            (
+                one,
+                of(vec![
+                    taken,
+                    node("b", Outcome::Waiting, None),
+                    node("c", Outcome::Done, None),
+                ]),
+            ),
             (two, of(vec![node("a", Outcome::OnTrack, None)])),
         ])
         .unwrap();
         let ids: Vec<&str> = m.graph.nodes.iter().map(|n| n.id.as_str()).collect();
-        assert_eq!(ids, ["app/a", "app/b", "web/a"]);
+        assert_eq!(ids, ["app/a", "app/b", "app/c", "web/a"]);
+        assert_eq!(m.programs["app/c"], "app");
+        assert_eq!(m.programs["web/a"], "web");
+        assert_eq!(m.goals, BTreeMap::from([("web".into(), "web/a".into())]));
+        // An active node's work left runs to its finish; one not started
+        // has its expected length; a done node has none.
+        let eight = 8.0 * 3600.0;
+        assert_eq!(
+            (m.lengths["app/a"].p50, m.lengths["app/a"].p90),
+            (eight, eight)
+        );
+        assert!(m.lengths["app/b"].p50 >= 60.0);
+        assert!(!m.lengths.contains_key("app/c"));
         // The owner is the one the pass found, not the one in the file.
         assert_eq!(m.graph.nodes[0].owner, "session:one");
         assert_eq!(m.graph.nodes[1].depends_on, ["app/a"]);

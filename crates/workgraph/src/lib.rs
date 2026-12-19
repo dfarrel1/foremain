@@ -24,6 +24,7 @@ pub mod dist;
 pub mod forecast;
 pub mod goldilocks;
 pub mod hunger;
+pub mod moves;
 pub mod observe;
 pub mod plan;
 pub mod predict;

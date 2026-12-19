@@ -2,12 +2,14 @@
 //! whose bus shows a branch moving under hand-built trees, reviewers busy
 //! all day, stall alerts, and two unrelated nodes that block each other.
 //! Every pass is an hour: predict from the model, read that hour's
-//! messages, add the hour.
+//! messages, add the hour. The recommended moves are checked row by row at
+//! the end.
 
 use std::collections::BTreeMap;
 
 use foremain_workgraph::WorkGraph;
 use foremain_workgraph::coupling::{Input, Prediction, Settings, SubKind, Window, predict};
+use foremain_workgraph::moves::{self, Length, Move, Proposal, Proposals};
 use foremain_workgraph::observe::{Blind, Event, Model, Score};
 use foremain_workgraph::reconcile::{NodeStatus, Outcome, Status};
 use foremain_workgraph::signals::{Msg, Surprises, View};
@@ -257,4 +259,104 @@ fn the_test_days_observed_rows_come_out_as_written() {
         .find(|l| l.starts_with("x > y none:"))
         .unwrap_or_else(|| panic!("not raised: {:?}", raised.lines()));
     assert!(line.ends_with("add it to `uses` of both"), "{line}");
+}
+
+/// The moves for these nodes, all active with 8 hours left.
+fn recommended(nodes: &[String], m: &Model) -> (Prediction, Proposals) {
+    let g = WorkGraph::parse(&format!(
+        "schema_version: 1\nprogram: day\nnodes:\n{}",
+        nodes.join("\n")
+    ))
+    .unwrap();
+    let ids: Vec<&str> = g.nodes.iter().map(|n| n.id.as_str()).collect();
+    let p = prediction(&g, &ids, T0, m);
+    let length = Length {
+        p50: 8.0 * 3600.0,
+        p90: 12.0 * 3600.0,
+    };
+    let found = moves::propose(&moves::Input {
+        graph: &g,
+        status: &status(&g, &ids, T0),
+        prediction: &p,
+        lengths: &ids.iter().map(|i| ((*i).to_owned(), length)).collect(),
+        programs: &ids
+            .iter()
+            .map(|i| ((*i).to_owned(), "day".to_owned()))
+            .collect(),
+        goals: &BTreeMap::new(),
+        changes: &BTreeMap::new(),
+    });
+    (p, found)
+}
+
+fn nodes(n: usize, uses: &str) -> Vec<String> {
+    (0..n)
+        .map(|i| {
+            format!("  - {{id: n{i}, owner: 'session:s{i}', uses: [{uses}, 'path:own/{i}/**']}}")
+        })
+        .collect()
+}
+
+fn on<'a>(p: &'a Proposals, what: &str) -> &'a Proposal {
+    p.moves.iter().find(|m| m.on == what).unwrap()
+}
+
+#[test]
+fn the_test_days_moves_come_out_as_written() {
+    let new = Model::new(T0);
+
+    // Two sessions deploy under one lock.
+    let (_, p) = recommended(&nodes(2, "'lock:staging'"), &new);
+    assert_eq!(on(&p, "lock:staging").mv, Move::OneOwner);
+
+    // Every change waits for one signer: the top edge, signed in batches,
+    // and a question about a second signer.
+    let (edges, p) = recommended(
+        &nodes(6, "'signer:release', 'branch:main', 'reviewers:team'"),
+        &new,
+    );
+    assert_eq!(edges.queues[0].substrate.kind, SubKind::Signer);
+    let m = &p.moves[0];
+    assert_eq!(
+        (m.on.as_str(), m.mv),
+        ("signer:release", Move::SignInBatches)
+    );
+    assert!(m.ask.iter().any(|q| q.contains("second signer")), "{m:?}");
+
+    // A record for each of 100 pull requests: one per batch, and a
+    // question about checking at publication.
+    let (_, p) = recommended(&nodes(100, "'record:release'"), &new);
+    assert_eq!(p.moves.len(), 1);
+    let m = &p.moves[0];
+    assert_eq!((m.mv, m.nodes.len()), (Move::OneRecord, 100));
+    assert!(m.ask.iter().any(|q| q.contains("at publication")), "{m:?}");
+
+    // After the day itself: pin the branch, and order the reviews without
+    // proposing fewer.
+    let (learned, _) = run();
+    let text: Vec<String> = GRAPH
+        .lines()
+        .filter(|l| l.starts_with("  - "))
+        .map(str::to_owned)
+        .collect();
+    let (_, p) = recommended(&text, &learned);
+    let branch = on(&p, "branch:main");
+    assert_eq!(branch.mv, Move::QueueAndPin);
+    assert!(branch.text.contains("pins a commit"), "{}", branch.text);
+    let reviews = on(&p, "reviewers:team");
+    assert_eq!(
+        reviews.mv,
+        Move::CriticalFirst,
+        "{:#?}",
+        (&reviews.ruled_out, &reviews.delivery)
+    );
+    assert_eq!(reviews.ask, Vec::<String>::new());
+
+    // The efforts are in no move but the order of reviews, and nothing
+    // proposed delivers later.
+    for m in &p.moves {
+        let efforts = m.nodes.iter().any(|n| EFFORTS.contains(&n.as_str()));
+        assert!(!efforts || m.on == "reviewers:team", "{m:?}");
+        assert_ne!(m.mv, Move::Serialize, "{m:?}");
+    }
 }

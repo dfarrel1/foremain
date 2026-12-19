@@ -4797,7 +4797,7 @@ The board has four groups, each left out when empty: **focus** (the focus effort
 
 ## 51. Coordination: predicting, learning and reducing it
 
-**Status:** the predictions are written: substrates, `uses` and `substrates` in `work-graph.v1`, the priors, the chance of a block, the expected wait, the exchange rate, the separable test of 51.6, the pull-request file reader and `foremain dag coupling` (`crates/workgraph/src/coupling.rs`, `crates/foremain/src/dag/coupling.rs`). Also written: the `coupling:` settings, `component` and `schema` substrates found from paths, the readers of 51.4, the update and scoring of 51.3 and 51.5, the keeper's step after each pass, and the surprises and provisional kinds in `foremain dag coupling` (`crates/workgraph/src/observe.rs`, `crates/workgraph/src/signals.rs`, `crates/foremain/src/dag/coupling/`). Their tests use fixture input; no estimate has been compared with a real program's waits. Designed, not built: the moves of 51.7 and the uses in 51.8. It reads the work graph (43), its duration model and forecast ([workgraph.md](workgraph.md)), the actual layer ([drift.md](drift.md)), hunger (46) and placement (48).
+**Status:** the predictions are written: substrates, `uses` and `substrates` in `work-graph.v1`, the priors, the chance of a block, the expected wait, the exchange rate, the separable test of 51.6, the pull-request file reader and `foremain dag coupling` (`crates/workgraph/src/coupling.rs`, `crates/foremain/src/dag/coupling.rs`). Also written: the `coupling:` settings, `component` and `schema` substrates found from paths, the readers of 51.4, the update and scoring of 51.3 and 51.5, the keeper's step after each pass, and the surprises and provisional kinds in `foremain dag coupling` (`crates/workgraph/src/observe.rs`, `crates/workgraph/src/signals.rs`, `crates/foremain/src/dag/coupling/`). Also written: the moves and the no-harm rule of 51.7, with the forecast run with and without each move (`crates/workgraph/src/moves.rs`, `crates/workgraph/src/moves/sim.rs`). Their tests use fixture input; no estimate has been compared with a real program's waits. Designed, not built: the uses in 51.8. It reads the work graph (43), its duration model and forecast ([workgraph.md](workgraph.md)), the actual layer ([drift.md](drift.md)), hunger (46) and placement (48).
 
 Some work can run side by side with nobody talking. Other work shares something, such as a file, a lock or the one person who can sign, and each piece waits for the others however many sessions are added. This section makes the work graph say which is which before the work starts, correct itself from what then happens, run the separate work freely, and propose how to separate the rest without lowering quality or delaying delivery.
 
@@ -4928,7 +4928,7 @@ Separable nodes start in parallel as fast as hunger allows. Their brief says tha
 
 At the starting priors, two nodes with nothing in common and 8 hours of overlap have a 2% chance of a block and are separable. Two that change the same file have a 46% chance and are not.
 
-### 51.7 Decoupling without harm
+### 51.7 Decoupling without harm (written)
 
 For each coupled edge, worst expected wait first and the critical path ahead of the rest, the pass proposes one move: the first in the table that fits the substrate and passes the no-harm rule. Within a substrate the moves are ordered by how little they change: the order of work, then who owns it, then the shape of the changes, then a process.
 
@@ -4952,10 +4952,28 @@ For each coupled edge, worst expected wait first and the critical path ahead of 
 | Every required check still runs on what merges or deploys | the required checks of the target (drift.md), before and after |
 | No change gets fewer or less independent reviews | the repository's review rule; the move table |
 | No test is removed, skipped or weakened | the proposal changes no test |
-| Delivery is no later | the program's forecast is run with the move and without it, from the same seed; its P50 and P90 finish may not be later |
+| Delivery is no later | the program's forecast is run with the move and without it, on the same draws; neither its P50 nor its P90 finish may move later |
 | It can be undone | the move names its undo |
 
 When a condition fails, the next move is tried. When one cannot be checked by code, the proposal says which, and goes to a person as a question. When no move passes, the pass proposes to serialize under one owner, names the condition that ruled out each of the others, and prints the program's P50 and P90 finish serialized and as it stands. When serialized is later, the proposal says by how much, and a person chooses between the two. Moving a check, changing what a record covers and changing who signs always need a person, whatever the conditions say.
+
+**How it is worked out.** One proposal is made for each queue substrate whose users wait on each other (a full `capacity`, or any other user when it has none) and for each pair of nodes that share something, when its expected wait is at least 0.05 hours. The first 20, critical path first and then by expected wait, are worked out; the output counts the rest. Each proposal prints every condition with its evidence, the move's own condition from the table above as a sixth row, the moves ruled out with the condition that failed, and the questions for a person.
+
+The forecast draws, 1000 times, each node's work left (a log-normal from its forecast, or its kind's durations, or its expected length) and each wait predicted on a coupled edge (51.3); waits between nodes that share nothing are left out, since no move changes them. Every draw is made once, so the runs with and without a move differ only by the move. A move ends the waits on its edges and then:
+
+| Move | In the forecast |
+|---|---|
+| one owner, run together | the nodes finish together, with the last of them |
+| stack, schema first | each node merges no earlier than the one before it |
+| serialize | each node starts after the one before it |
+| sign in batches, one record | each node's item waits for the next batch point; points are one median block apart |
+| critical path first | within a program, the shortest waits go to the nodes with the most work after them |
+
+Delivery is judged on the change the move makes. The 1000 draws are resampled 400 times; each resample gives P50 and P90 with the move and without it, read from the same draws, and the change in each. Delivery counts as later when the 95% interval of the change in P50 or in P90 lies wholly above zero. What the two runs share cancels, so a delay present in every draw counts as later however small it is and however wide the forecast. A move that only reorders waits of the same spread has an interval around zero and is not later. The proposal prints both percentiles and the interval of each change.
+
+Three conditions ask a person because nothing read today answers them. A stack asks whether all the base branch's checks run on the second change once it targets that branch, since some workflows start only for a pull request opened against it. A queue asks whether it runs every required check on the merged result; that a pull request is in a queue does not show it. When nodes with different owners come under one owner, by running together or by serializing, the proposal asks who else reviews each change.
+
+A line names the first 5 nodes of a move and counts the rest; `--json` has them all, in the move's order.
 
 Moves are suggestions (43.7). The reconciler carries out none of them.
 
@@ -4989,8 +5007,8 @@ The card of a held item says what it waits for, and the item is offered to the s
 
 | Command | Does |
 |---|---|
-| `foremain dag coupling <file> [--json] [--top N] [--offline]` | the top blocking edges with predicted and observed, surprises, the move for each, the separable list. Written: the predictions, the owner pairs, the separable list, the last day's surprises and the provisional kinds; an edge whose expected wait rounds to zero is listed only in `--json` |
-| `foremain dag coupling <file> --node <id>` | one node: what it shares, each estimate with its counts and interval, the events behind it, and which conditions each move passed or failed. Written: what it shares, its estimates, the last 5 block events and why it is or is not separable |
+| `foremain dag coupling <file> [--json] [--top N] [--offline]` | the top blocking edges with predicted and observed, surprises, the move for each, the separable list. Written; an edge whose expected wait rounds to zero is listed only in `--json`, which also holds every proposal with its conditions, forecasts and the moves ruled out |
+| `foremain dag coupling <file> --node <id>` | one node: what it shares, each estimate with its counts and interval, the events behind it, and which conditions each move passed or failed. Written |
 
 `--json` names nodes by full id, `<program>/<node>`; `--node` takes the id as written in the graph. A program may not be named `coupling`, the name the merged model keeps its state under.
 
@@ -5036,5 +5054,5 @@ Each step is one pull request with its tests.
 |---|---|
 | CP1, written | `crates/workgraph/src/coupling.rs`: substrates, edges, the priors and the predictions of 51.3, with no I/O; `uses` and `substrates` in `work-graph.v1`; the pull-request file reader; `foremain dag coupling` showing predictions |
 | CP2, written | The readers of 51.4, `events.jsonl`, the update on each pass, the intervals, surprise and coverage; the test day's observed rows |
-| CP3 | The moves and the no-harm rule, with the forecast run with and without each move; the test day's recommendations |
+| CP3, written | The moves and the no-harm rule, with the forecast run with and without each move; the test day's recommendations |
 | CP4 | Hunger's hold and offer, in shadow mode, and the `coupling` block in `status.json` for the status surface |
