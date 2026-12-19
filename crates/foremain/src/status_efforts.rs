@@ -225,6 +225,7 @@ fn read_posts(ctx: &Ctx, cfg: &Config, g: &mut Gathered) {
                         bus: m.bus,
                         at: m.at,
                         track: m.track,
+                        session: m.session,
                         text: m.text,
                     })
                     .collect();
