@@ -35,6 +35,29 @@ jobs:
       - run: rustup toolchain install
       - run: cargo fmt --all --check
 
+  terraform-modules:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      TF_VERSION: 1.12.2
+      TF_SHA256: 1eaed12ca41fcfe094da3d76a7e9aa0639ad3409c43be0103ee9f5a1ff4b7437
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Terraform, checksum pinned
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/tf.zip" "https://releases.hashicorp.com/terraform/${TF_VERSION}/terraform_${TF_VERSION}_linux_amd64.zip" # no-personal: allow (public release host)
+          echo "${TF_SHA256}  $RUNNER_TEMP/tf.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/tf.zip" -d "$RUNNER_TEMP/tf"
+          echo "$RUNNER_TEMP/tf" >> "$GITHUB_PATH"
+      - name: fmt, validate and test every module under infra/terraform/modules
+        run: |
+          terraform fmt -check -recursive infra/terraform
+          for m in infra/terraform/modules/*/; do
+            (cd "$m" && terraform init -backend=false -input=false && terraform validate && terraform test)
+          done
+
   clippy:
     runs-on: ubuntu-24.04
     timeout-minutes: 20

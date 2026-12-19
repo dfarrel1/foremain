@@ -8,6 +8,7 @@
 //! `gh`), acts (`act`) and keeps the state folder.
 
 pub mod act;
+pub mod coupling;
 pub mod gh;
 pub mod read;
 
@@ -16,6 +17,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
+use foremain_core::effort_links;
 use foremain_workgraph::actual::{Fix, STAGES, StageClaim, Take};
 use foremain_workgraph::reconcile::{self, AuditLine, Inputs, State, Status, Worker};
 use foremain_workgraph::{Owner, Predicate, WorkGraph, surprise, validate};
@@ -23,6 +25,7 @@ use serde::{Deserialize, Serialize};
 use sha2::Digest as _;
 
 use crate::sessions::ctx::Ctx;
+use crate::status_links::Back;
 use act::{Effects, Reach};
 use gh::{Cache, Gh, GhApi};
 use read::{Sandbox, Sources};
@@ -73,17 +76,30 @@ impl Config {
 
 /// Read `dag` from the user config; defaults when absent.
 pub fn load_config(ctx: &Ctx) -> Result<Config, String> {
+    section(ctx, "dag", |v| {
+        serde_json::from_value(v).map_err(|e| e.to_string())
+    })
+}
+
+/// One section of the user config, defaults when absent; an error names
+/// the file and the section.
+fn section<T: Default>(
+    ctx: &Ctx,
+    name: &str,
+    parse: impl Fn(serde_json::Value) -> Result<T, String>,
+) -> Result<T, String> {
     let user = ctx.user_config();
     let path = user
         .path
         .as_deref()
         .map_or_else(|| "config.yaml".into(), Path::to_string_lossy)
         .into_owned();
-    match user.required()?.section("dag") {
+    match user.required()?.section(name) {
         Some(b) => serde_norway::from_value::<serde_json::Value>(b.clone())
-            .and_then(|v| serde_json::from_value(v).map_err(serde::de::Error::custom))
-            .map_err(|e| format!("{path} dag: {e}")),
-        None => Ok(Config::default()),
+            .map_err(|e| e.to_string())
+            .and_then(&parse)
+            .map_err(|e| format!("{path} {name}: {e}")),
+        None => Ok(T::default()),
     }
 }
 
@@ -409,7 +425,9 @@ pub fn pass(
             done.push(format!("{}: {line}", a.node()));
         }
         let changed: Vec<&AuditLine> = p.audit.iter().filter(|a| a.what == "outcome").collect();
-        if !changed.is_empty() {
+        // A graph that grants nothing only reports: its changes stay in the audit
+        // log and the status, and no session is told.
+        if !changed.is_empty() && !g.grants.is_empty() {
             let summary = format!(
                 "[dag {}] {}",
                 g.program,
@@ -859,10 +877,23 @@ fn bus_events(
     let off: Option<u64> = std::fs::read_to_string(dir.join("bus.offset"))
         .ok()
         .and_then(|s| s.trim().parse().ok());
+    match read_bus(b, off, now - 86_400) {
+        Ok((events, next)) => (events, Some(next)),
+        Err(_) => (Vec::new(), None),
+    }
+}
+
+/// One page of bus events on `internal` from an offset, or since a time
+/// when there is none yet, and the offset of the next.
+fn read_bus(
+    b: &foremain_bus::ops::Opened,
+    off: Option<u64>,
+    since: i64,
+) -> Result<(Vec<foremain_core::bus::Event>, u64), String> {
     let cutoff = off
         .is_none()
-        .then(|| foremain_core::bus::time::format_ts(now - 86_400));
-    match foremain_bus::ops::read_page(
+        .then(|| foremain_core::bus::time::format_ts(since));
+    foremain_bus::ops::read_page(
         &b.bus,
         "internal",
         off.unwrap_or(0),
@@ -870,13 +901,9 @@ fn bus_events(
         5000,
         8 << 20,
         |_| true,
-    ) {
-        Ok(p) => (
-            p.records.into_iter().map(|r| r.event).collect(),
-            Some(p.next),
-        ),
-        Err(_) => (Vec::new(), None),
-    }
+    )
+    .map(|p| (p.records.into_iter().map(|r| r.event).collect(), p.next))
+    .map_err(|e| format!("bus: {e}"))
 }
 
 /// What a real pass may do.
@@ -962,6 +989,7 @@ pub fn keeper_pass(ctx: &Ctx, last: &mut Option<Instant>) -> Option<Vec<String>>
     }
     *last = Some(Instant::now());
     let mut out = Vec::new();
+    let mut passes = Vec::new();
     for f in &cfg.graphs {
         match real_pass(
             ctx,
@@ -990,10 +1018,16 @@ pub fn keeper_pass(ctx: &Ctx, last: &mut Option<Instant>) -> Option<Vec<String>>
                         .iter()
                         .map(|d| format!("dag {}: {d}", r.status.program)),
                 );
+                // Read again: the pass keeps no graph. One edited since is
+                // in the next pass.
+                if let Ok(l) = load_graph(Path::new(f)) {
+                    passes.push((l.graph, r.status));
+                }
             }
             Err(p) => out.push(format!("dag {f}: refused: {}", p.join("; "))),
         }
     }
+    out.extend(coupling::step::keeper(ctx, &cfg, &passes));
     Some(out)
 }
 
@@ -1034,6 +1068,15 @@ pub fn command() -> Command {
                 .arg(Arg::new("json").long("json").action(ArgAction::SetTrue).help("Print the report as JSON (work-graph-drift.v1)"))
                 .arg(Arg::new("node").long("node").value_name("ID").help("Explain one node: the plan, what was read, its surprise"))
                 .arg(Arg::new("days").long("days").value_name("N").value_parser(clap::value_parser!(i64).range(1..=366)).default_value("28").help("Days of trend"))
+                .arg(Arg::new("offline").long("offline").action(ArgAction::SetTrue).help("Make no GitHub call: read the cache only")),
+        )
+        .subcommand(
+            Command::new("coupling")
+                .about("What active nodes share, how likely each is to wait on another or on a shared queue and for how long, the exchanges expected between owners, and the work that needs no coordination (design 51)")
+                .arg(file_arg())
+                .arg(Arg::new("json").long("json").action(ArgAction::SetTrue).help("Print the predictions as JSON"))
+                .arg(Arg::new("node").long("node").value_name("ID").help("Explain one node: what it shares and each estimate with its counts and interval"))
+                .arg(Arg::new("top").long("top").value_name("N").value_parser(clap::value_parser!(usize)).default_value("10").help("Edges and owner pairs to list"))
                 .arg(Arg::new("offline").long("offline").action(ArgAction::SetTrue).help("Make no GitHub call: read the cache only")),
         )
         .subcommand(
@@ -1098,19 +1141,22 @@ fn ctx_or_exit(sys: &crate::repo::Ctx, err: &mut dyn std::io::Write) -> Result<(
     Ok((ctx, cfg))
 }
 
-fn print(r: &Report, json: bool, io: &mut crate::repo::Io<'_>) {
+fn print(r: &Report, json: bool, back: Option<&Back>, io: &mut crate::repo::Io<'_>) {
     if json {
-        crate::say!(
-            io.out,
-            "{}",
-            serde_json::to_string_pretty(&r.status).unwrap_or_default()
-        );
+        let text = match back {
+            None => serde_json::to_string_pretty(&r.status),
+            Some(_) => serde_json::to_value(&r.status).and_then(|v| {
+                serde_json::to_string_pretty(&crate::status_links::with_back(v, back))
+            }),
+        };
+        crate::say!(io.out, "{}", text.unwrap_or_default());
         return;
     }
     let _ = write!(io.out, "{}", reconcile::render(&r.status));
     for d in &r.done {
         crate::say!(io.out, "did: {d}");
     }
+    crate::status_links::say_back(back, io);
 }
 
 /// Run `foremain dag <verb>`.
@@ -1136,28 +1182,9 @@ pub fn run(m: &ArgMatches, sys: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>)
                 1
             }
         },
-        Some(("status", sm)) => {
-            let (ctx, cfg) = match ctx_or_exit(sys, io.err) {
-                Ok(c) => c,
-                Err(c) => return c,
-            };
-            match real_pass(
-                &ctx,
-                &cfg,
-                &file(sm),
-                Mode {
-                    offline: sm.get_flag("offline"),
-                    ..Mode::default()
-                },
-            ) {
-                Ok(r) => {
-                    print(&r, sm.get_flag("json"), io);
-                    0
-                }
-                Err(p) => refused(io.err, &p),
-            }
-        }
+        Some(("status", sm)) => status_cmd(sm, &file(sm), sys, io),
         Some(("drift", sm)) => drift_cmd(sm, &file(sm), sys, io),
+        Some(("coupling", sm)) => coupling_cmd(sm, &file(sm), sys, io),
         Some(("reconcile", sm)) => {
             let dry = sm.get_flag("dry-run");
             loop {
@@ -1177,7 +1204,7 @@ pub fn run(m: &ArgMatches, sys: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>)
                     },
                 ) {
                     Ok(r) => {
-                        print(&r, sm.get_flag("json"), io);
+                        print(&r, sm.get_flag("json"), None, io);
                         if dry {
                             for a in &r.planned {
                                 crate::say!(io.out, "would: {a}");
@@ -1206,6 +1233,41 @@ pub fn run(m: &ArgMatches, sys: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>)
             io,
         ),
         _ => 2,
+    }
+}
+
+fn status_cmd(
+    sm: &ArgMatches,
+    file: &Path,
+    sys: &crate::repo::Ctx,
+    io: &mut crate::repo::Io<'_>,
+) -> u8 {
+    let (ctx, cfg) = match ctx_or_exit(sys, io.err) {
+        Ok(c) => c,
+        Err(c) => return c,
+    };
+    match real_pass(
+        &ctx,
+        &cfg,
+        file,
+        Mode {
+            offline: sm.get_flag("offline"),
+            ..Mode::default()
+        },
+    ) {
+        Ok(r) => {
+            let back = crate::status_links::back(&ctx, |i| {
+                r.status
+                    .nodes
+                    .iter()
+                    .map(|n| crate::ask_cmd::node_of(&r.status.program, "", n))
+                    .map(|n| (effort_links::node_key(&n), i.of_node(&n)))
+                    .collect()
+            });
+            print(&r, sm.get_flag("json"), back.as_ref(), io);
+            0
+        }
+        Err(p) => refused(io.err, &p),
     }
 }
 
@@ -1259,6 +1321,79 @@ fn drift_cmd(
         let _ = write!(io.out, "{}", surprise::render_report(&rep));
     }
     if rep.differences.is_empty() { 0 } else { 2 }
+}
+
+fn coupling_cmd(
+    sm: &ArgMatches,
+    file: &Path,
+    sys: &crate::repo::Ctx,
+    io: &mut crate::repo::Io<'_>,
+) -> u8 {
+    let (ctx, cfg) = match ctx_or_exit(sys, io.err) {
+        Ok(c) => c,
+        Err(c) => return c,
+    };
+    let offline = sm.get_flag("offline");
+    let r = match real_pass(
+        &ctx,
+        &cfg,
+        file,
+        Mode {
+            offline,
+            ..Mode::default()
+        },
+    ) {
+        Ok(r) => r,
+        Err(p) => return refused(io.err, &p),
+    };
+    let g = match load_graph(file) {
+        Ok(l) => l.graph,
+        Err(p) => return refused(io.err, &p),
+    };
+    let settings = match coupling::load_config(&ctx) {
+        Ok(c) => c,
+        Err(e) => return refused(io.err, &[e]),
+    };
+    let program = r.status.program.clone();
+    let mut api = gh::GhCli {
+        token: cfg.token(&ctx.env),
+    };
+    let budget = if offline { 0 } else { cfg.budget() };
+    let v = match coupling::view::View::read(
+        &state_dir(&ctx.state, "coupling"),
+        &settings,
+        &[(g, r.status)],
+        &mut api,
+        budget,
+        ctx.now,
+    ) {
+        Ok(v) => v,
+        Err(e) => return refused(io.err, &[e]),
+    };
+    if let Some(id) = sm.get_one::<String>("node") {
+        let full = coupling::full_id(&program, id);
+        return match v.render_node(&full) {
+            Some(t) => {
+                let _ = write!(io.out, "{t}");
+                0
+            }
+            None => refused(
+                io.err,
+                &[format!("{id} is not an active node of {program}")],
+            ),
+        };
+    }
+    if sm.get_flag("json") {
+        crate::say!(
+            io.out,
+            "{}",
+            serde_json::to_string_pretty(&v).unwrap_or_default()
+        );
+    } else {
+        let top = sm.get_one::<usize>("top").copied().unwrap_or(10);
+        let _ = write!(io.out, "{}", v.render(top));
+    }
+    0
 }
 
 fn order_cmd(

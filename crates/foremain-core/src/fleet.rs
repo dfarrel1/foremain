@@ -214,49 +214,55 @@ impl Capacity {
     }
 }
 
-/// Where each lane goes (design 45.7): `(lane, Some(machine))`, or `None`
-/// when no candidate has room. A candidate is live (the caller passes only
-/// live machines), not critical, has `min_disk_gib` free and a free slot.
-/// Each lane goes to the candidate with the most free slots, then the most
-/// account room, then the lowest load per core, then the name; no machine
-/// takes more lanes than it has free slots.
+/// Where each lane of a severed machine goes (design 45.7): one answer
+/// per lane, in order, with no target when no machine is a candidate. Each
+/// lane is a restart placed by the rule of design 48 among `live` (the
+/// caller passes only live machines), counting `register` and the lanes
+/// placed before it as pending.
 pub fn place(
     lanes: &[String],
-    machines: &[(String, Capacity)],
-    min_disk_gib: u64,
-    ceiling: f64,
-) -> Vec<(String, Option<String>)> {
-    let mut free: Vec<(&str, &Capacity, u32)> = machines
+    live: &[MachineFile],
+    register: &[crate::placement::Placement],
+    rules: &crate::placement::Rules,
+    by: &str,
+    now: i64,
+) -> Vec<crate::placement::Answer> {
+    let asks: Vec<(String, crate::placement::Kind)> = lanes
         .iter()
-        .filter(|(_, c)| {
-            !c.critical && c.free_disk_gib >= min_disk_gib && c.has_account_room(ceiling)
-        })
-        .map(|(m, c)| (m.as_str(), c, c.free_slots()))
+        .map(|l| (l.clone(), crate::placement::Kind::Restart))
         .collect();
-    lanes
+    crate::placement::place_all(&asks, live, register, rules, by, now)
+}
+
+/// Why a lane has no target: each machine's reason, or the answer's own
+/// when no machine was heard from. `None` when it has a target.
+pub fn no_room(a: &crate::placement::Answer) -> Option<String> {
+    if a.to.is_some() {
+        return None;
+    }
+    let each: Vec<String> = a
+        .machines
         .iter()
-        .map(|lane| {
-            let best = free.iter_mut().filter(|(_, _, f)| *f > 0).max_by(|a, b| {
-                a.2.cmp(&b.2)
-                    .then(
-                        a.1.account_room(ceiling)
-                            .partial_cmp(&b.1.account_room(ceiling))
-                            .unwrap_or(std::cmp::Ordering::Equal),
-                    )
-                    .then(
-                        b.1.load_per_core
-                            .partial_cmp(&a.1.load_per_core)
-                            .unwrap_or(std::cmp::Ordering::Equal),
-                    )
-                    .then(b.0.cmp(a.0))
-            });
-            let to = best.map(|t| {
-                t.2 -= 1;
-                t.0.to_owned()
-            });
-            (lane.clone(), to)
-        })
-        .collect()
+        .filter_map(|s| s.why_not.as_ref().map(|w| format!("{}: {w}", s.machine)))
+        .collect();
+    Some(if each.is_empty() {
+        a.waits
+            .clone()
+            .unwrap_or_else(|| "no machine is a candidate".into())
+    } else {
+        each.join("; ")
+    })
+}
+
+/// Two `no room` reasons say the same thing: they differ only in their
+/// numbers (a load, a heartbeat's age), which move at every sync.
+pub fn same_reason(a: &str, b: &str) -> bool {
+    let words = |s: &str| {
+        s.chars()
+            .filter(|c| !c.is_ascii_digit())
+            .collect::<String>()
+    };
+    words(a) == words(b)
 }
 
 /// The version of [`Lease`].
@@ -487,8 +493,14 @@ fn repo_key(s: &str) -> Vec<String> {
     parts
 }
 
+/// True when `repo` is one git can clone: a remote URL or an absolute path,
+/// not a bare `owner/name`.
+pub fn cloneable(repo: &str) -> bool {
+    repo.contains("://") || repo.contains(':') || repo.starts_with('/')
+}
+
 /// True when a repository name has both an owner and a name to match.
-fn names_owner_and_name(repo: &str) -> bool {
+pub fn names_owner_and_name(repo: &str) -> bool {
     repo_key(repo).len() == 2
 }
 
@@ -520,6 +532,10 @@ pub struct MoveLane {
     /// The machine it goes to; `None` when no machine has room.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub to: Option<String>,
+    /// Why no machine has room, each machine's reason, while the lane
+    /// waits for one (design 45.5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waits: Option<String>,
     /// Its repository.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub repo: String,
@@ -596,25 +612,26 @@ pub fn proposer(live: &[&str]) -> Option<String> {
 pub fn plan(
     severed: &MachineFile,
     leases: &[Lease],
-    live: &[(String, Capacity)],
+    live: &[MachineFile],
+    register: &[crate::placement::Placement],
+    rules: &crate::placement::Rules,
     status_tails: &std::collections::BTreeMap<String, Vec<String>>,
     proposed_by: &str,
     now: i64,
-    min_disk_gib: u64,
-    ceiling: f64,
 ) -> Move {
     let held: Vec<&Lease> = leases
         .iter()
         .filter(|l| l.owner == severed.machine)
         .collect();
     let names: Vec<String> = held.iter().map(|l| l.lane.clone()).collect();
-    let placed = place(&names, live, min_disk_gib, ceiling);
+    let placed = place(&names, live, register, rules, proposed_by, now);
     let lanes = held
         .iter()
         .zip(placed)
-        .map(|(l, (_, to))| MoveLane {
+        .map(|(l, a)| MoveLane {
             lane: l.lane.clone(),
-            to,
+            waits: no_room(&a),
+            to: a.to,
             repo: l.repo.clone(),
             branches: l.branches.clone(),
             prs: l.prs.clone(),
@@ -951,29 +968,86 @@ mod tests {
         }
     }
 
+    fn rules() -> crate::placement::Rules {
+        crate::placement::Rules {
+            level: "off".into(),
+            starts_new: false,
+            machines: None,
+            lanes_per_account: 0,
+            max_lanes_per_account: None,
+            ceiling: 0.0,
+            accounts: None,
+            burst: false,
+            min_disk_gib: 20,
+            high: 0.9,
+            machine_high: std::collections::BTreeMap::new(),
+            fresh_secs: 600,
+            start_secs: 900,
+        }
+    }
+
+    fn live(machine: &str, c: Capacity) -> MachineFile {
+        let mut f = machine_file(machine, 50_000, Vec::new());
+        f.capacity = Some(c);
+        f
+    }
+
     #[test]
-    fn lanes_go_to_free_slots_then_account_room_then_load() {
+    fn lanes_go_to_the_most_headroom_each_counting_the_ones_before_it() {
         let lanes: Vec<String> = ["l1", "l2", "l3", "l4"].map(String::from).to_vec();
         let machines = vec![
-            ("host-b".to_owned(), cap(2, 0, 50.0, 0.1)),
-            ("host-c".to_owned(), cap(2, 0, 20.0, 0.9)),
-            ("host-d".to_owned(), cap(1, 1, 0.0, 0.0)),
+            live("host-b", cap(2, 0, 50.0, 0.1)),
+            live("host-c", cap(2, 0, 20.0, 0.5)),
+            live("host-d", cap(1, 1, 0.0, 0.0)),
         ];
-        let p = place(&lanes, &machines, 20, 90.0);
-        let to: Vec<Option<&str>> = p.iter().map(|(_, m)| m.as_deref()).collect();
-        // Equal free slots: host-c has more account room; then they
-        // alternate as slots fill; host-d has none free; l4 finds no room.
+        let p = place(&lanes, &machines, &[], &rules(), "host-a", 50_000);
+        let to: Vec<Option<&str>> = p.iter().map(|a| a.to.as_deref()).collect();
+        // host-b has the most headroom until its slots fill; host-d has
+        // none free; host-c takes the rest; l4 finds no slot.
         assert_eq!(
             to,
             vec![
-                Some("host-c"),
+                Some("host-b"),
                 Some("host-b"),
                 Some("host-c"),
-                Some("host-b")
+                Some("host-c")
             ]
         );
-        let p = place(&["x".to_owned()], &machines[2..], 20, 90.0);
-        assert_eq!(p[0].1, None);
+        let p = place(
+            &["x".to_owned()],
+            &machines[2..],
+            &[],
+            &rules(),
+            "host-a",
+            50_000,
+        );
+        assert_eq!(p[0].to, None);
+        let why = no_room(&p[0]).unwrap();
+        assert!(
+            why.starts_with("host-d: no free slot: 1 of 1 in use"),
+            "{why}"
+        );
+        assert!(
+            no_room(
+                &p.into_iter()
+                    .next()
+                    .map(|mut a| {
+                        a.to = Some("host-d".into());
+                        a
+                    })
+                    .unwrap()
+            )
+            .is_none()
+        );
+        // A reason is the same when only its numbers moved.
+        assert!(same_reason(
+            "host-b: load 0.95 per core, at or over its 0.90",
+            "host-b: load 1.20 per core, at or over its 0.90"
+        ));
+        assert!(!same_reason(
+            "host-b: load 0.95 per core, at or over its 0.90",
+            "host-b: no free slot: 1 of 1 in use, 0 pending"
+        ));
     }
 
     #[test]
@@ -982,23 +1056,21 @@ mod tests {
         critical.critical = true;
         let mut full = cap(4, 0, 0.0, 0.0);
         full.free_disk_gib = 5;
-        let m = vec![("host-b".to_owned(), critical), ("host-c".to_owned(), full)];
-        assert_eq!(place(&["x".to_owned()], &m, 20, 90.0)[0].1, None);
-        // Every read account full: no lane, even with the most free slots.
-        let m = vec![
-            ("host-b".to_owned(), cap(8, 0, 95.0, 0.0)),
-            ("host-c".to_owned(), cap(1, 0, 50.0, 0.0)),
-        ];
+        let m = vec![live("host-b", critical), live("host-c", full)];
         assert_eq!(
-            place(&["x".to_owned()], &m, 20, 90.0)[0].1.as_deref(),
-            Some("host-c")
+            place(&["x".to_owned()], &m, &[], &rules(), "host-a", 50_000)[0].to,
+            None
         );
-        let mut unread = cap(1, 0, 0.0, 0.0);
-        unread.accounts[0].used_percent = None;
-        let m = vec![("host-d".to_owned(), unread)];
+        // A moved lane is held by the deployment's limits alone: an account
+        // past the level's ceiling still takes it, a used-up one does not.
+        let mut maxed = cap(8, 0, 95.0, 0.0);
+        maxed.accounts[0].maxed = true;
+        let m = vec![live("host-b", maxed), live("host-c", cap(1, 0, 95.0, 0.5))];
         assert_eq!(
-            place(&["x".to_owned()], &m, 20, 90.0)[0].1.as_deref(),
-            Some("host-d")
+            place(&["x".to_owned()], &m, &[], &rules(), "host-a", 50_000)[0]
+                .to
+                .as_deref(),
+            Some("host-c")
         );
         assert_eq!(default_slots(48), 12);
         assert_eq!(default_slots(2), 1);
@@ -1026,11 +1098,21 @@ mod tests {
         // Every account unread and used up: not a candidate.
         c.accounts[0].maxed = true;
         assert!(!c.has_account_room(90.0));
-        let m = vec![("host-d".to_owned(), c.clone())];
-        assert_eq!(place(&["x".to_owned()], &m, 20, 90.0)[0].1, None);
+        let m = vec![live("host-d", c.clone())];
+        assert_eq!(
+            place(&["x".to_owned()], &m, &[], &rules(), "host-a", 50_000)[0].to,
+            None
+        );
         // No account listed at all: nothing was read, a candidate.
         c.accounts.clear();
         assert!(c.has_account_room(90.0));
+        let m = vec![live("host-d", c)];
+        assert_eq!(
+            place(&["x".to_owned()], &m, &[], &rules(), "host-a", 50_000)[0]
+                .to
+                .as_deref(),
+            Some("host-d")
+        );
     }
 
     fn machine_file(machine: &str, at: i64, rows: Vec<crate::session_view::Row>) -> MachineFile {
@@ -1056,12 +1138,21 @@ mod tests {
             leases.push(take(None, owner, lane, &req(), 0, 60).unwrap().0);
         }
         let live = vec![
-            ("host-a".to_owned(), cap(1, 0, 10.0, 0.1)),
-            ("host-b".to_owned(), cap(4, 1, 10.0, 0.1)),
+            live("host-a", cap(1, 0, 10.0, 0.5)),
+            live("host-b", cap(4, 1, 10.0, 0.1)),
         ];
         let severed = machine_file("host-c", 1_000, Vec::new());
         let tails = std::collections::BTreeMap::from([("l1".to_owned(), vec!["did x".to_owned()])]);
-        let m = plan(&severed, &leases, &live, &tails, "host-a", 50_000, 20, 90.0);
+        let m = plan(
+            &severed,
+            &leases,
+            &live,
+            &[],
+            &rules(),
+            &tails,
+            "host-a",
+            50_000,
+        );
         assert_eq!(m.machine, "host-c");
         assert_eq!(m.state, MoveState::Proposed);
         assert_eq!(m.id, "host-c-19700101T135320Z");

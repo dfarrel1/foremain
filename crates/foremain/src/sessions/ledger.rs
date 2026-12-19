@@ -116,6 +116,10 @@ pub fn command() -> Command {
         .subcommand(
             Command::new("seed")
                 .about("Record every session running on this computer now (Claude Code's live registry), with its account, folder and tmux window")
+                .arg(opt("tmux", "SESSION", "Adopt the sessions whose window is in this tmux session, and record no other").conflicts_with("all"))
+                .arg(flag("all", "Adopt every running session, a person's own ones too"))
+                .arg(opt("owner", "WHO", "Who the adopted sessions report to, for an entry that names no owner; 'foremain hunt' judges a session only when its entry names an owner or a brief").requires("adopt"))
+                .group(clap::ArgGroup::new("adopt").args(["tmux", "all"]))
                 .arg(flag("dry-run", "Print what would be recorded"))
                 .arg(bus_arg()),
         )
@@ -291,14 +295,12 @@ pub fn git_facts(dir: &Path) -> GitFacts {
     }
 }
 
-/// `tmux:<session>:<window>` for a tmux pane id (`%12`).
-fn tmux_place(pane: &str) -> Option<String> {
-    match foremain_git::run(
-        "tmux",
-        ["display-message", "-p", "-t", pane, "#S:#W"],
-        None,
-        GIT_TIMEOUT,
-    ) {
+/// `tmux:<session>:<window>` for a tmux pane id (`%12`), asked of the
+/// server at `socket`, else of the one this process belongs to.
+fn tmux_place(socket: Option<&str>, pane: &str) -> Option<String> {
+    let mut args = socket.map_or_else(Vec::new, |s| vec!["-S", s]);
+    args.extend(["display-message", "-p", "-t", pane, "#S:#W"]);
+    match foremain_git::run("tmux", args, None, GIT_TIMEOUT) {
         foremain_git::Outcome::Success(o) => {
             let s = o.stdout.trim();
             (!s.is_empty()).then(|| format!("tmux:{s}"))
@@ -309,7 +311,7 @@ fn tmux_place(pane: &str) -> Option<String> {
 
 fn terminal_here(ctx: &Ctx) -> Option<String> {
     if let Some(p) = ctx.env.first(&["TMUX_PANE"]) {
-        return tmux_place(p);
+        return tmux_place(None, p);
     }
     ctx.env
         .first(&["ITERM_SESSION_ID"])
@@ -739,7 +741,8 @@ pub fn role_from_name(name: &str) -> Role {
 }
 
 /// The brief a launch prompt names: the first word that is a path to a
-/// Markdown file.
+/// Markdown file. A file named after a session id is the resume note a
+/// handoff wrote, not a brief, and is passed over.
 pub fn brief_in(prompt: &str) -> Option<String> {
     prompt
         .split_whitespace()
@@ -753,8 +756,30 @@ pub fn brief_in(prompt: &str) -> Option<String> {
                 && Path::new(w)
                     .extension()
                     .is_some_and(|x| x.eq_ignore_ascii_case("md"))
+                && !is_resume_note(w)
         })
         .map(str::to_owned)
+}
+
+/// The file's name starts with a session id (a UUID).
+fn is_resume_note(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or("").as_bytes();
+    name.len() > 36
+        && name[..36].iter().enumerate().all(|(i, b)| match i {
+            8 | 13 | 18 | 23 => *b == b'-',
+            _ => b.is_ascii_hexdigit(),
+        })
+}
+
+/// The arguments in a `/proc/<pid>/cmdline`: each ends in a NUL, the last
+/// one too.
+#[cfg(any(target_os = "linux", test))]
+fn args_in(raw: &[u8]) -> Vec<String> {
+    raw.strip_suffix(b"\0")
+        .unwrap_or(raw)
+        .split(|b| *b == 0)
+        .map(|a| String::from_utf8_lossy(a).into_owned())
+        .collect()
 }
 
 #[cfg(target_os = "linux")]
@@ -773,11 +798,7 @@ fn proc_env(_pid: i64, _key: &str) -> Option<String> {
 
 #[cfg(target_os = "linux")]
 fn proc_args(pid: i64) -> Vec<String> {
-    fs::read(format!("/proc/{pid}/cmdline")).map_or_default(|raw| {
-        raw.split(|b| *b == 0)
-            .map(|a| String::from_utf8_lossy(a).into_owned())
-            .collect()
-    })
+    fs::read(format!("/proc/{pid}/cmdline")).map_or_default(|raw| args_in(&raw))
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -785,17 +806,30 @@ fn proc_args(_pid: i64) -> Vec<String> {
     Vec::new()
 }
 
+/// Record the running sessions. Only adopted ones (`--tmux`, `--all`) get
+/// a brief or an owner from here, because that is what makes
+/// `foremain hunt` judge a session (49.1), and a person's own sessions are
+/// never judged.
 fn seed_cmd(ctx: &Ctx, a: &ArgMatches) -> Result<(), String> {
     let bus = bus_name(ctx, a);
     let dry = a.get_flag("dry-run");
+    let owner = s(a, "owner");
+    let only = s(a, "tmux").map(|t| format!("tmux:{t}:"));
+    let adopt = only.is_some() || a.get_flag("all");
     let live = collect::claude_live(ctx);
-    let mut n = 0;
+    let (mut n, mut seen) = (0, 0);
     for (sid, le) in &live {
         let pid = le.pid.unwrap_or(0);
         let config_dir = proc_env(pid, "CLAUDE_CONFIG_DIR");
-        let terminal = proc_env(pid, "TMUX_PANE")
-            .and_then(|p| tmux_place(&p))
+        let terminal = crate::hunger_act::session_pane(pid)
+            .and_then(|p| tmux_place(Some(&p.socket), &p.id))
             .or_else(|| proc_env(pid, "ITERM_SESSION_ID").map(|s| format!("iterm:{s}")));
+        if let Some(only) = &only
+            && !terminal.as_deref().is_some_and(|t| t.starts_with(only))
+        {
+            continue;
+        }
+        seen += 1;
         let cwd = PathBuf::from(&le.cwd);
         let mut u = observed(&cwd, config_dir, terminal.clone());
         let window = terminal
@@ -806,8 +840,11 @@ fn seed_cmd(ctx: &Ctx, a: &ArgMatches) -> Result<(), String> {
         let args = proc_args(pid);
         let prompt = args.last().cloned().unwrap_or_default();
         let existing = load(ctx, sid);
-        if existing.as_ref().is_none_or(|e| e.brief.is_none()) {
+        if adopt && existing.as_ref().is_none_or(|e| e.brief.is_none()) {
             u.brief = brief_in(&prompt);
+        }
+        if existing.as_ref().is_none_or(|e| e.owner.is_none()) {
+            u.owner.clone_from(&owner);
         }
         if existing.is_none() {
             u.role = Some(role_from_name(
@@ -816,12 +853,16 @@ fn seed_cmd(ctx: &Ctx, a: &ArgMatches) -> Result<(), String> {
         }
         if dry {
             println!(
-                "would record {}  {:<10} {:<24} {}  brief {}",
+                "would record {}  {:<10} {:<24} {}  brief {}  owner {}",
                 clip(sid, 8),
                 u.account.as_deref().unwrap_or("-"),
                 clip(terminal.as_deref().unwrap_or("-"), 24),
                 le.cwd,
-                u.brief.as_deref().unwrap_or("-")
+                u.brief.as_deref().unwrap_or("-"),
+                u.owner
+                    .as_deref()
+                    .or_else(|| existing.as_ref().and_then(|e| e.owner.as_deref()))
+                    .unwrap_or("-")
             );
         } else {
             let (_, changed, note) = upsert(ctx, sid, Some("claude-code"), &u, bus.as_deref())?;
@@ -835,8 +876,7 @@ fn seed_cmd(ctx: &Ctx, a: &ArgMatches) -> Result<(), String> {
     }
     if !dry {
         println!(
-            "seeded {n} of {} running session(s) into {}",
-            live.len(),
+            "seeded {n} of {seen} running session(s) into {}",
             ledger_dir(ctx).display()
         );
     }
@@ -873,6 +913,26 @@ mod tests {
             Some("~/inbox/lanes/lane-a.md")
         );
         assert_eq!(brief_in("no brief here"), None);
+        // A successor's prompt names its predecessor's resume note.
+        assert_eq!(
+            brief_in(
+                "Read /h/.claude/handoffs/6563d88d-d79d-40d7-a145-b56e6454316f-2026-12-18.md first"
+            ),
+            None
+        );
+        assert_eq!(
+            brief_in(
+                "Read /h/6563d88d-d79d-40d7-a145-b56e6454316f.md, then ~/inbox/lanes/lane-a.md"
+            )
+            .as_deref(),
+            Some("~/inbox/lanes/lane-a.md")
+        );
+        assert_eq!(
+            args_in(b"claude\0--name\0a\0Read /b/x.md\0")
+                .last()
+                .map(String::as_str),
+            Some("Read /b/x.md")
+        );
         assert_eq!(role_from_name("view-coord"), Role::Coordinator);
         assert_eq!(role_from_name("b-lead-old"), Role::Lead);
         assert_eq!(role_from_name("lane-rows"), Role::Worker);

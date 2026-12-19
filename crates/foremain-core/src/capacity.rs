@@ -191,20 +191,48 @@ pub enum Action {
 /// What a resumed or continued session is told.
 pub const CONTINUE: &str = "You stopped at a usage limit and now run on an account with room. No usage credits, ever. Continue where you left off; redo the last step if it did not finish, and re-check what your helpers were doing.";
 
-fn has_room(r: &Room, p: &Policy) -> bool {
+impl Room {
+    /// Its percent used (100 when not read) and its sessions, for
+    /// [`by_room`].
+    fn use_of(&self) -> (f64, usize) {
+        (self.used_percent.unwrap_or(100.0), self.sessions)
+    }
+}
+
+/// Whether `r` has room under `p`: read, under the ceiling, under the lane
+/// cap and not used up.
+pub fn has_room(r: &Room, p: &Policy) -> bool {
     !r.maxed && r.used_percent.is_some_and(|u| u < p.ceiling) && r.sessions < p.lane_cap
 }
 
 /// The account with the most room: under the ceiling and the lane cap, not
-/// maxed, least used, then fewest sessions. `None` when no account has room
-/// (an account whose usage was not read has none). For a new unattended run,
+/// maxed, first by [`by_room`]. `None` when no account has room (an account
+/// whose usage was not read has none). For a new unattended run,
 /// such as the daily review (design 15.10).
 pub fn most_room<'a>(rooms: &'a [Room], policy: &Policy) -> Option<&'a Room> {
-    rooms.iter().filter(|r| has_room(r, policy)).min_by(|a, b| {
-        a.used_percent
-            .partial_cmp(&b.used_percent)
-            .unwrap_or(std::cmp::Ordering::Equal)
-            .then(a.sessions.cmp(&b.sessions))
+    rooms
+        .iter()
+        .filter(|r| has_room(r, policy))
+        .min_by(|a, b| by_room(a.use_of(), b.use_of()))
+}
+
+/// Under this percent used, an account's live sessions decide between
+/// accounts, not its usage.
+pub const SPREAD_BELOW_PCT: f64 = 60.0;
+
+/// Which of two accounts with room, each its percent used and its live
+/// sessions, takes the next session first: one under [`SPREAD_BELOW_PCT`]
+/// before one past it; under it the one with fewest sessions, then least
+/// used; past it the least used, then fewest sessions. Usage lags the
+/// sessions that cause it, so ordering by usage alone puts every start of a
+/// busy hour on one account.
+pub fn by_room(a: (f64, usize), b: (f64, usize)) -> std::cmp::Ordering {
+    let past = |u: f64| u >= SPREAD_BELOW_PCT;
+    let (used, sessions) = (a.0.total_cmp(&b.0), a.1.cmp(&b.1));
+    past(a.0).cmp(&past(b.0)).then(if past(a.0) {
+        used.then(sessions)
+    } else {
+        sessions.then(used)
     })
 }
 
@@ -264,12 +292,7 @@ pub fn plan(
                 let target = load
                     .iter_mut()
                     .filter(|r| r.name != l.account && has_room(r, policy))
-                    .min_by(|a, b| {
-                        a.used_percent
-                            .partial_cmp(&b.used_percent)
-                            .unwrap_or(std::cmp::Ordering::Equal)
-                            .then(a.sessions.cmp(&b.sessions))
-                    });
+                    .min_by(|a, b| by_room(a.use_of(), b.use_of()));
                 match target {
                     Some(t) => {
                         t.sessions += 1;
@@ -466,8 +489,15 @@ pub fn detect_dialog(text: &str) -> Option<Dialog> {
         let path = lines
             .iter()
             .position(|l| l.trim() == "Accessing workspace:")
-            .and_then(|i| lines[i + 1..].iter().find(|l| !l.trim().is_empty()))
-            .map_or_default(|l| l.trim().to_owned());
+            .map_or_default(|i| {
+                // A narrow window cuts a long path over several lines.
+                lines[i + 1..]
+                    .iter()
+                    .map(|l| l.trim())
+                    .skip_while(|l| l.is_empty())
+                    .take_while(|l| !l.is_empty())
+                    .collect::<String>()
+            });
         return Some(Dialog::FolderTrust {
             path,
             home: low.contains("this is your home folder"),
@@ -658,7 +688,13 @@ pub fn resume_flags_from_ps(argv: &[String]) -> Result<Vec<String>, String> {
 /// the `❯` line between the last two horizontal rules (the upper one may
 /// carry the session's name), and no menu footer below them.
 pub fn at_prompt(text: &str) -> bool {
-    let lines: Vec<&str> = text.lines().collect();
+    prompt_text(text).is_some()
+}
+
+/// The lines of Claude Code's input line in a pane's `lines`, from the one
+/// with `❯` to the rule under it; `None` when the pane is not at its
+/// prompt.
+fn input_lines(lines: &[&str]) -> Option<std::ops::Range<usize>> {
     let rule = |l: &str| {
         let t = l.trim();
         t.chars().count() >= 20 && t.starts_with('─') && t.ends_with('─')
@@ -667,17 +703,121 @@ pub fn at_prompt(text: &str) -> bool {
         let t = l.trim();
         t.chars().count() >= 20 && t.chars().all(|c| c == '─')
     };
-    let Some(lower) = lines.iter().rposition(|l| plain(l)) else {
-        return false;
-    };
-    let Some(upper) = lines[..lower].iter().rposition(|l| rule(l)) else {
-        return false;
-    };
-    let input = lines[upper + 1..lower]
+    let lower = lines.iter().rposition(|l| plain(l))?;
+    let upper = lines[..lower].iter().rposition(|l| rule(l))?;
+    let first = lines[upper + 1..lower]
         .iter()
-        .any(|l| l.trim_start().starts_with('❯'));
+        .position(|l| l.trim_start().starts_with('❯'))?;
     let below = lines[lower + 1..].join("\n").to_lowercase();
-    input && !below.contains("enter to confirm") && !below.contains("esc to cancel")
+    if below.contains("enter to confirm") || below.contains("esc to cancel") {
+        return None;
+    }
+    Some(upper + 1 + first..lower)
+}
+
+/// The text in Claude Code's input line, empty when nothing is typed;
+/// `None` when the pane is not at its prompt ([`at_prompt`]). A suggestion
+/// the client shows in the line reads as typed text here; see
+/// [`typed_text`].
+pub fn prompt_text(text: &str) -> Option<String> {
+    let lines: Vec<&str> = text.lines().collect();
+    let input = input_lines(&lines)?;
+    Some(
+        lines[input]
+            .iter()
+            .map(|l| l.trim().trim_start_matches('❯').trim())
+            .filter(|l| !l.is_empty())
+            .collect::<Vec<_>>()
+            .join(" "),
+    )
+}
+
+/// `styled` without its escape sequences (`ESC [ ... final`).
+pub fn unstyled(styled: &str) -> String {
+    let mut out = String::with_capacity(styled.len());
+    let mut chars = styled.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\u{1b}' && chars.peek() == Some(&'[') {
+            chars.next();
+            for d in chars.by_ref() {
+                if ('@'..='~').contains(&d) {
+                    break;
+                }
+            }
+            continue;
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// [`prompt_text`] for a pane's text with its styles as escape sequences
+/// (tmux `capture-pane -e`), without what is drawn dim (SGR 2). The client
+/// draws its suggestion dim, in an empty line or after a typed start, and
+/// typing replaces it; what a person typed is drawn plain.
+pub fn typed_text(styled: &str) -> Option<String> {
+    let lines: Vec<&str> = styled.lines().collect();
+    let plain: Vec<String> = lines.iter().map(|l| unstyled(l)).collect();
+    let refs: Vec<&str> = plain.iter().map(String::as_str).collect();
+    let input = input_lines(&refs)?;
+    Some(
+        lines[input]
+            .iter()
+            .map(|l| undimmed(l))
+            .map(|l| l.trim().trim_start_matches('❯').trim().to_owned())
+            .filter(|l| !l.is_empty())
+            .collect::<Vec<_>>()
+            .join(" "),
+    )
+}
+
+/// The characters of `line` not drawn dim, without escape sequences.
+fn undimmed(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
+    let mut dim = false;
+    let mut chars = line.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\u{1b}' && chars.peek() == Some(&'[') {
+            chars.next();
+            let mut params = String::new();
+            let mut last = ' ';
+            for d in chars.by_ref() {
+                if ('@'..='~').contains(&d) {
+                    last = d;
+                    break;
+                }
+                params.push(d);
+            }
+            if last == 'm' {
+                dim = dim_after(dim, &params);
+            }
+            continue;
+        }
+        if !dim {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// The dim attribute after one SGR sequence with `params`, from `dim`
+/// before it. The colour arguments of 38, 48 and 58 are skipped.
+fn dim_after(mut dim: bool, params: &str) -> bool {
+    let ps: Vec<&str> = params.split(';').collect();
+    let mut k = 0;
+    while k < ps.len() {
+        match ps[k] {
+            "38" | "48" | "58" => {
+                k += if ps.get(k + 1) == Some(&"5") { 3 } else { 5 };
+                continue;
+            }
+            "" | "0" | "22" => dim = false,
+            "2" => dim = true,
+            _ => {}
+        }
+        k += 1;
+    }
+    dim
 }
 
 /// [`resume_line`] carrying the session's own flags.
@@ -727,7 +867,21 @@ mod tests {
     }
 
     #[test]
-    fn most_room_is_the_least_used_account_under_ceiling_and_cap() {
+    fn under_sixty_percent_the_account_with_fewest_sessions_goes_first() {
+        use std::cmp::Ordering::{Greater, Less};
+        let order = |a, b| by_room(a, b);
+        // 15 sessions on the least used account, none on the other.
+        assert_eq!(order((11.0, 0), (4.0, 15)), Less);
+        // One past 60% waits behind one under it, whatever their sessions.
+        assert_eq!(order((61.0, 0), (59.0, 9)), Greater);
+        // Both past it: the least used.
+        assert_eq!(order((70.0, 3), (65.0, 8)), Greater);
+        // Equal sessions under it: the least used.
+        assert_eq!(order((30.0, 2), (20.0, 2)), Greater);
+    }
+
+    #[test]
+    fn most_room_is_the_least_loaded_account_under_ceiling_and_cap() {
         let p = Policy::default();
         let rooms = [
             room("default", 92.0, 1),
@@ -919,6 +1073,9 @@ mod tests {
         );
         // The default is "No, exit": a bare Enter would quit.
         assert_eq!(answer(&d, &trust).unwrap(), [Key::Down, Key::Enter]);
+        let narrow = trust.replacen("/srv/u/src/app", "/srv/u/s\n rc/app", 1);
+        assert_ne!(narrow, trust);
+        assert_eq!(detect_dialog(&narrow), Some(d));
         let home = dialog("folder-trust-home");
         assert!(matches!(
             detect_dialog(&home),
@@ -948,6 +1105,46 @@ mod tests {
         assert_eq!(detect_dialog(&dialog("after-copy-prompt")), None);
         assert_eq!(detect_dialog(&dialog("resume-refused-backgrounded")), None);
         assert_eq!(detect_dialog(MENU), None);
+    }
+
+    #[test]
+    fn the_input_line_is_read_only_at_the_prompt() {
+        let empty = dialog("after-copy-prompt");
+        assert_eq!(prompt_text(&empty).as_deref(), Some(""));
+        let rule = "─".repeat(40);
+        let typed = format!("● Done.\n{rule}\n❯ fix the\n  test\n{rule}\n  ? for shortcuts\n");
+        assert_eq!(prompt_text(&typed).as_deref(), Some("fix the test"));
+        assert_eq!(prompt_text(&dialog("folder-trust")), None);
+        assert_eq!(prompt_text("$ "), None);
+    }
+
+    #[test]
+    fn a_dim_suggestion_in_the_input_line_is_not_typed_text() {
+        let rule = "─".repeat(40);
+        let pane = |line: &str| format!("● Done.\n{rule}\n{line}\n{rule}\n  ? for shortcuts\n");
+        // As tmux `capture-pane -e` showed Claude Code's suggestion.
+        let suggestion = pane("❯\u{1b}[39m \u{1b}[2mrun the tests again\u{1b}[0m");
+        assert_eq!(
+            prompt_text(&unstyled(&suggestion)).as_deref(),
+            Some("run the tests again")
+        );
+        assert_eq!(typed_text(&suggestion).as_deref(), Some(""));
+        // A typed start with the rest suggested: only the start was typed.
+        let start = pane("❯ /com\u{1b}[2mpact\u{1b}[22m");
+        assert_eq!(typed_text(&start).as_deref(), Some("/com"));
+        // Plain or coloured text was typed; 38;5;2 is a colour, not dim.
+        let plain = pane("❯ fix the test");
+        assert_eq!(typed_text(&plain).as_deref(), Some("fix the test"));
+        let coloured = pane("❯ \u{1b}[38;5;2mfix\u{1b}[0m the test");
+        assert_eq!(typed_text(&coloured).as_deref(), Some("fix the test"));
+        // Over two lines, a dim second line is still a suggestion.
+        let wrapped = format!(
+            "{rule}\n❯ \u{1b}[2mrun the\u{1b}[0m\n  \u{1b}[2mtests\u{1b}[0m\n{rule}\n  ? for shortcuts\n"
+        );
+        assert_eq!(typed_text(&wrapped).as_deref(), Some(""));
+        let typed = format!("{rule}\n❯ fix the\n  test\n{rule}\n  ? for shortcuts\n");
+        assert_eq!(typed_text(&typed).as_deref(), Some("fix the test"));
+        assert_eq!(typed_text(&dialog("folder-trust")), None);
     }
 
     #[test]

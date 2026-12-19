@@ -39,6 +39,9 @@ pub struct ConfigDir {
 pub struct Launch {
     /// The flag that skips the harness's permission prompts.
     pub skip_permissions: &'static str,
+    /// The flag that starts a session with an id the caller chooses;
+    /// `None` where the harness always makes its own.
+    pub session_id: Option<&'static str>,
     /// The argv of a headless run of a prompt, with a turn limit where the
     /// harness takes one.
     pub headless: fn(&str, u32) -> Vec<String>,

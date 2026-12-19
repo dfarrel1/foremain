@@ -92,6 +92,13 @@
       "description": "Short name, `[a-z0-9-]`: the state folder and the bus topic's subject.",
       "type": "string"
     },
+    "repo": {
+      "description": "The repository a lane started on this program's work clones: a\nremote URL or a path (design 46.7). A node may name its own.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "schema_version": {
       "description": "Always 1.",
       "type": "integer",
@@ -108,6 +115,13 @@
           "type": "null"
         }
       ]
+    },
+    "substrates": {
+      "description": "Queue substrates (design 51.2) by `<kind>:<name>`, with how many\nmay hold one at once.",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/SubstrateOpts"
+      }
     },
     "title": {
       "description": "One-line title.",
@@ -256,6 +270,11 @@
           "description": "Raise an ask to a person.",
           "type": "string",
           "const": "raise"
+        },
+        {
+          "description": "Let goldilocks, when acting, start a lane on a ready node (design\n46.7).",
+          "type": "string",
+          "const": "start"
         }
       ]
     },
@@ -338,6 +357,13 @@
       "description": "One piece of work.",
       "type": "object",
       "properties": {
+        "branch": {
+          "description": "The branch a lane started on this node works on.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "depends_on": {
           "description": "Node ids this one waits for.",
           "type": "array",
@@ -443,6 +469,13 @@
             }
           ]
         },
+        "repo": {
+          "description": "The repository a lane started on this node clones, when not the\ngraph's.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "step": {
           "description": "The exact next step, sent in a wake.",
           "type": [
@@ -454,6 +487,13 @@
           "description": "One line.",
           "type": "string",
           "default": ""
+        },
+        "uses": {
+          "description": "What it shares with other work (design 51.2), `<kind>:<name>`:\n`path`, `component`, `schema`, `lock`, `signer`, `record`, `branch`\nor `reviewers`.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         },
         "watch": {
           "description": "Extra places activity for this node shows.",
@@ -753,6 +793,22 @@
             "null"
           ],
           "format": "double"
+        }
+      },
+      "additionalProperties": false
+    },
+    "SubstrateOpts": {
+      "description": "A queue substrate's settings.",
+      "type": "object",
+      "properties": {
+        "capacity": {
+          "description": "How many nodes may hold it at once (default 1); only for `lock`,\n`signer` and `record`.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
         }
       },
       "additionalProperties": false

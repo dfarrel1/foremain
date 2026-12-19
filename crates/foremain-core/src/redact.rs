@@ -861,6 +861,16 @@ pub fn json_strings(v: &mut Value, f: &dyn Fn(&str) -> String) {
     }
 }
 
+/// `v` with [`text`] applied to every string in it, for a typed value that
+/// is rendered afterwards. It goes through JSON, so a field added later is
+/// covered without being named here; a value that does not come back is an
+/// error, never sent as it was.
+pub fn value<T: serde::Serialize + serde::de::DeserializeOwned>(v: &T) -> Result<T, String> {
+    let mut j = serde_json::to_value(v).map_err(|e| format!("not redacted: {e}"))?;
+    json_strings(&mut j, &text);
+    serde_json::from_value(j).map_err(|e| format!("not redacted: {e}"))
+}
+
 /// [`text`] over a message that may be one JSON object: a structured
 /// message has each string redacted and stays valid JSON; any other message
 /// is redacted as text. With `personal_data` false only credentials are

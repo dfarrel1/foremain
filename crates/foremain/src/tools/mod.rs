@@ -15,7 +15,7 @@ pub mod common;
 mod memory;
 mod next_id;
 mod pr_overlap;
-mod procs;
+pub(crate) mod procs;
 mod prose;
 pub use procs::pid_alive as procs_pid_alive;
 mod reap;
