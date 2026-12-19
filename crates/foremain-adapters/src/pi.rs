@@ -253,6 +253,27 @@ pub fn wiring() -> Vec<(&'static str, EventKind)> {
     ]
 }
 
+/// The event table in the shipped extension's header comment, rendered from
+/// [`wiring`]: a pi event wired twice reads "first" on its first row and
+/// "later" on its second. The shipped header contains exactly this table.
+pub fn header_table() -> String {
+    let row = |a: &str, b: &str| format!(" * | {a:<32} | {b:<16} |\n");
+    let mut out = row("pi event", "foremAIn event");
+    out.push_str(&format!(" * |{}|{}|\n", "-".repeat(34), "-".repeat(18)));
+    let wires = wiring();
+    for (i, (pi_event, kind)) in wires.iter().enumerate() {
+        let twice = wires.iter().filter(|(e, _)| e == pi_event).count() > 1;
+        let first = !wires[..i].iter().any(|(e, _)| e == pi_event);
+        let name = match (twice, first) {
+            (false, _) => (*pi_event).to_owned(),
+            (true, true) => format!("first {pi_event}"),
+            (true, false) => format!("later {pi_event}"),
+        };
+        out.push_str(&row(&name, kind.name()));
+    }
+    out
+}
+
 /// True when `text` is the extension foremAIn writes (any version).
 pub fn is_ours(text: &str) -> bool {
     text.lines().next() == Some(EXTENSION_MARKER)
@@ -630,5 +651,16 @@ mod tests {
             legacy_note(Path::new("/a/extensions/agent-bus.ts")),
             "\nnote: /a/extensions/agent-bus.ts (the agent-bus extension) is also installed; it delivers the same bus events, so each would show twice. Move it out of the extensions directory once foremAIn's is in place."
         );
+    }
+
+    /// The header's event table is the rendered one, with no row more.
+    #[test]
+    fn shipped_header_table_matches_the_render() {
+        let shipped: Vec<&str> = EXTENSION
+            .lines()
+            .skip_while(|l| !l.starts_with(" * | pi event"))
+            .take_while(|l| l.starts_with(" * |"))
+            .collect();
+        assert_eq!(shipped, header_table().lines().collect::<Vec<_>>());
     }
 }
