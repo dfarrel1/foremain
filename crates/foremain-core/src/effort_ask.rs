@@ -674,6 +674,7 @@ mod tests {
                 bus: "b".into(),
                 at: NOW - 60,
                 track: "lane-r".into(),
+                session: String::new(),
                 text: "rmf-ca: the portal\nis up".into(),
             }],
             prs: vec![Pr {

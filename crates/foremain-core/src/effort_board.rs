@@ -187,6 +187,9 @@ pub struct Post {
     pub at: i64,
     /// The sender's track.
     pub track: String,
+    /// The sender's session.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub session: String,
     /// Its text.
     pub text: String,
 }
@@ -334,9 +337,12 @@ fn lane_matches(lane: &Lane, owner: &str) -> bool {
     !owner.is_empty() && lane.name.eq_ignore_ascii_case(owner)
 }
 
-/// Whether a post comes from the row's owner lane.
-pub(crate) fn own_post(p: &Post, owner: &str) -> bool {
-    !owner.is_empty() && p.track.eq_ignore_ascii_case(owner)
+/// Whether a post comes from the row's owner lane: its track is the owner,
+/// or it was sent from a session of one of `lanes` (the owner's), since
+/// many posts carry a session and no track.
+pub(crate) fn own_post(p: &Post, owner: &str, lanes: &[Lane]) -> bool {
+    (!owner.is_empty() && p.track.eq_ignore_ascii_case(owner))
+        || (!p.session.is_empty() && lanes.iter().any(|l| l.session == p.session))
 }
 
 /// How many repositories the pull requests come from.
@@ -409,7 +415,7 @@ pub fn effort(row: &EffortRow, ev: &Evidence, now: i64) -> Effort {
     };
     // Only the owner lane's own posts move a row: an alert or a question
     // naming a quiet row is shown with it, and leaves it stale (F142).
-    if let Some(p) = posts.iter().find(|p| own_post(p, &row.owner)) {
+    if let Some(p) = posts.iter().find(|p| own_post(p, &row.owner, &lanes)) {
         consider(p.at, format!("bus {}", p.id));
     }
     if let Some(p) = prs.first() {
@@ -618,6 +624,7 @@ mod tests {
             bus: "b".into(),
             at,
             track: String::new(),
+            session: String::new(),
             text: text.into(),
         }
     }
@@ -759,6 +766,45 @@ mod tests {
         let b = effort(&rows[1], &ev, NOW);
         assert_eq!((b.status, b.stale), (Status::Active, false));
         assert_eq!(b.moved.unwrap().by, "bus now");
+    }
+
+    #[test]
+    fn a_post_from_the_owner_lanes_session_moves_a_row_without_a_track() {
+        let (rows, _) = parse(file());
+        let lane = |name: &str, session: &str| Lane {
+            name: name.into(),
+            machine: "m".into(),
+            session: session.into(),
+            state: "idle".into(),
+            waits_on: None,
+            active: NOW - 7200,
+        };
+        let by = |session: &str, p: Post| Post {
+            session: session.into(),
+            ..p
+        };
+        let mut ev = Evidence {
+            posts: vec![
+                // Another lane's session, and a post with neither track nor session.
+                by("s-other", post("other", NOW - 10, "beta: reviewed")),
+                post("bare", NOW - 20, "beta?"),
+            ],
+            lanes: vec![
+                lane("lane-b", "s-b"),
+                lane("lane-x", "s-other"),
+                lane("lane-b", ""),
+            ],
+            ..Evidence::default()
+        };
+        let b = effort(&rows[1], &ev, NOW);
+        assert_eq!((b.status, b.stale), (Status::Queued, true));
+        assert!(b.moved.is_none());
+        // The owner lane's session posting, with no track, moves it.
+        ev.posts
+            .push(by("s-b", post("own", NOW - 30, "beta: PR open")));
+        let b = effort(&rows[1], &ev, NOW);
+        assert_eq!((b.status, b.stale), (Status::Active, false));
+        assert_eq!(b.moved.unwrap().by, "bus own");
     }
 
     #[test]
