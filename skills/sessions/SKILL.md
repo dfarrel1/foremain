@@ -111,3 +111,16 @@ repository's tracks, sessions, open asks and recent bus messages.
 
 Overwatch runs with the harness's default permissions and its own directory
 under `${XDG_STATE_HOME}/foremain/overwatch`.
+
+### Stalls a supervisor must catch
+
+A supervisor that checks work on a timer misses the stalls that cost the most time. These rules come from a long, multi-session operation where each one cost 15 to 30 minutes.
+
+| Stall | Why a timed check misses it | The rule |
+|---|---|---|
+| A check every N minutes, waiting for "no progress for N minutes" | A stall that starts just after a check waits up to 2N before anyone acts | While a live operation runs, watch its output files every 5 minutes or less, and act when a posted result has gone unread or a posted go has gone unused for 3 to 5 minutes |
+| The scheduled check fires only when the supervising session is idle | A busy supervisor runs its checks late or not at all | Run the watch in a session or background process that stays idle, never in the session doing the work |
+| Two sessions each waiting for the other | Both are correctly "waiting", so nothing looks broken | Address every go, approval and match to the runner's own session, never only to a track or topic. When a runner waits more than 5 minutes, read the screen of the session it waits on |
+| The source a runner builds from changes mid-run | Nothing stalls; the next step fails on a stale tree | Freeze the source for the run with a file the merge tooling and the runner both refuse on. A hold that lives only in a message is not a hold |
+| A retry overwrites a file a reviewer is reading | The reviewer judges the old content and stops the run for nothing | Each attempt writes a new file name (`-2`, `-3`); a posted file never changes |
+| Two runners for one operation | The stale one can take a go meant for the other | Exactly one runner holds the operation's lock; end any other before a change step |
