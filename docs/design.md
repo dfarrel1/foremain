@@ -1,6 +1,6 @@
 # foremAIn: design
 
-**Status:** partly built. Status words in this document: **built** = code, tests, and measured against the real harness or tool; **written** = code and tests on recorded or fixture input, not yet measured against the real harness; **designed** = decided, no code. Built today: phases 0 to 6 of section 17 (workspace, tracks, guards and the hook dispatcher, the Codex CLI adapter and the git fallback, the tools, the bus and `abusd`, sessions, `top`, `lens`, asks and maps), T0 (team data model), P0 (`foremain converge`) and F0 (`foremain forge`). In phase 9 the pi adapter is built: `cargo xtask harness-check pi` passes against the real pi on a local model (17). The Hermes adapter and the Gemini CLI and Antigravity adapters are written: each stays written until the harness check passes against that harness. Phase 11 (launch) is partly built: the release workflow, cargo-dist archives, `SHA256SUMS`, `install.sh`, the marketplace entry pinned to the tag, the install-paths CI job and the project page in `site/` are built; v0.1.0 is the first release, with build attestations, and crates.io publishing and the `foremain.wasm` in the tag's tree are designed. Phase 10 (phone) is partly written: `foremain serve` with pairing, device revoke, request checks, the app shell and its offline cache, and notifications of new asks by ntfy and by Web Push (VAPID, RFC 8291 encryption) are written; the real-device gate has not run. T1 (team mode) is partly written ahead of launch: `abusd` takes the team space, members, trusted keys and team link from the applied team directory and reloads it without a restart (20.8). Designed: phases 7, 8, 12, the rest of 10 and T1, T2, F1, remote workers (23), the token economy (24), observability (26) autonomy by model capability (29), placement (48), the zombie hunter (49) apart from its dry run `foremain hunt`, which is written, and peripheral awareness (30) apart from `foremain peripheral fingerprint`, `diff`, `fleet`, its OpenTelemetry export, the `top` drift badge, the keeper's daily check, machine resources in `top` (30.8) and the converge entries, which are written, specialist routing (40), and capacity awareness (31) apart from limit recovery in the keeper and the re-login fix in the accounts view, which are written. Link health and repair for the bus are written (12.1): two-way canaries, the repair ladder, `foremain bus status` and `foremain bus repair`. Deterministic rewrites and review gates (33), the adoption-ranked adapters (34), and links and files per session (37) are designed. The daily inchworm review (15.10) is written. The inchworm gate for long runs (38) is written apart from its callers. The runtime priors catalog and its canaries (44) are partly built. The account-holding drive (42) is designed, with its decision written. The work graph and its reconciler (43) are written. Fleet failover (45) is written, with a simulated three-machine fleet test. Hunger and goldilocks (46) are written: the shadow pass proposes and logs, and `hunger act on` starts lanes for ready work and closes idle ones (46.7); acting on machines and CI runner bounds is designed. Work hosts and runner pools as code (47) are designed. Security and privacy for more than one person (39) is designed, with its first slice written: the redaction corpus, redaction of bus messages, phone output and push, and the fresh-install test, and the evidence page. Each section below marks what it describes when that differs from this line.
+**Status:** partly built. Status words in this document: **built** = code, tests, and measured against the real harness or tool; **written** = code and tests on recorded or fixture input, not yet measured against the real harness; **designed** = decided, no code. Built today: phases 0 to 6 of section 17 (workspace, tracks, guards and the hook dispatcher, the Codex CLI adapter and the git fallback, the tools, the bus and `abusd`, sessions, `top`, `lens`, asks and maps), T0 (team data model), P0 (`foremain converge`) and F0 (`foremain forge`). In phase 9 the pi adapter is built: `cargo xtask harness-check pi` passes against the real pi on a local model (17). The Hermes adapter and the Gemini CLI and Antigravity adapters are written: each stays written until the harness check passes against that harness. Phase 11 (launch) is partly built: the release workflow, cargo-dist archives, `SHA256SUMS`, `install.sh`, the marketplace entry pinned to the tag, the install-paths CI job and the project page in `site/` are built; v0.1.0 is the first release, with build attestations, and crates.io publishing and the `foremain.wasm` in the tag's tree are designed. Phase 10 (phone) is partly written: `foremain serve` with pairing, device revoke, request checks, the app shell and its offline cache, and notifications of new asks by ntfy and by Web Push (VAPID, RFC 8291 encryption) are written; the real-device gate has not run. T1 (team mode) is partly written ahead of launch: `abusd` takes the team space, members, trusted keys and team link from the applied team directory and reloads it without a restart (20.8). Designed: phases 7, 8, 12, the rest of 10 and T1, T2, F1, remote workers (23), the token economy (24), observability (26) autonomy by model capability (29), placement (48), the zombie hunter (49) apart from its dry run `foremain hunt`, which is written, and peripheral awareness (30) apart from `foremain peripheral fingerprint`, `diff`, `fleet`, its OpenTelemetry export, the `top` drift badge, the keeper's daily check, machine resources in `top` (30.8) and the converge entries, which are written, specialist routing (40), and capacity awareness (31) apart from limit recovery in the keeper and the re-login fix in the accounts view, which are written. Link health and repair for the bus are written (12.1): two-way canaries, the repair ladder, `foremain bus status` and `foremain bus repair`. Deterministic rewrites and review gates (33), the adoption-ranked adapters (34), and links and files per session (37) are designed. The daily inchworm review (15.10) is written. The inchworm gate for long runs (38) is written apart from its callers. The runtime priors catalog and its canaries (44) are partly built. The account-holding drive (42) is designed, with its decision written. The work graph and its reconciler (43) are written. Fleet failover (45) is written, with a simulated three-machine fleet test. Hunger and goldilocks (46) are written: the shadow pass proposes and logs, and `hunger act on` starts lanes for ready work and closes idle ones (46.7); acting on machines and CI runner bounds is designed. Work hosts as code (47) are designed. Security and privacy for more than one person (39) is designed, with its first slice written: the redaction corpus, redaction of bus messages, phone output and push, and the fresh-install test, and the evidence page. Each section below marks what it describes when that differs from this line.
 
 **Repository:** `github.com/dfarrel1/foremain`.
 
@@ -1131,7 +1131,7 @@ Evals and live-harness tests spend model calls, so they run on release and manua
 | Pull-based operations | First-class from the start (phase P0, before launch): machines pull and verify desired state; no central push is ever required |
 | Forges | Forge interface with GitHub and Forgejo/Gitea as first-class implementations before launch (phase F0), GitLab next, plain git over SSH as the floor |
 | Mechanical changes and review | A pinned engine makes mechanical rewrites and the commit must equal its output; a per-property review gate runs before a diff reaches a person; CI failures go to deterministic fixers first, then to agent fixers held to a scope (33); after launch, phases R0 to R5 |
-| Work hosts and runner pools | foremAIn ships a Terraform module for a cloud work host, one for an ephemeral runner pool and an Ansible role that builds any work host, physical or cloud; a deployment instantiates them with its own values and applies them through its own tooling; foremAIn never applies them (47) |
+| Work hosts as code | The infrastructure repository (section 3, "Cloud capacity") holds the Terraform modules for work hosts and runner pools and the Ansible role that builds any work host, physical or cloud; a deployment calls them at a pinned commit with its own values and applies them through its own tooling. foremAIn ships `foremain host check`, which lists what a machine has that nobody declared, and never applies anything (47) |
 
 ## 20. Teams
 
@@ -1711,7 +1711,7 @@ Defaults follow 13.1: nothing here spends, connects or installs until a person t
 | Any credential on a worker, including short-lived or scoped ones | The rule stays checkable only while it has no exception (23.2) |
 | A scheduler, queue or worker pool | One controller sends jobs to workers it names; `max_jobs` and an explicit `--worker` are all it needs. A queue adds a resident service and a second place where jobs are decided |
 | Choosing a worker automatically | Sending code to another machine and starting a machine that costs money are a person's or a named command's decision |
-| Provisioning or deleting machines | Creating and destroying cloud resources belongs to the person's own infrastructure tooling; foremAIn checks a machine against its declaration and starts and stops it. Section 47 ships modules that tooling instantiates; foremAIn still never applies them |
+| Provisioning or deleting machines | Creating and destroying cloud resources belongs to the person's own infrastructure tooling; foremAIn checks a machine against its declaration and starts and stops it. The modules that tooling calls are in the infrastructure repository (47); foremAIn never applies them |
 | Workers on the bus or in a team directory | Bus membership is a machine key and a trust entry: a credential that reaches other machines |
 | Sharing one worker between people | Each person's controller holds the key to their own workers; a shared worker would need an access model this design does not have |
 | Windows and macOS workers | The helper is built for Linux, where the release already produces static binaries (18.2) |
@@ -4476,7 +4476,7 @@ Each kind of capacity is changed through one provider interface, so the decision
 | Capacity | Provider | What goldilocks sets |
 |---|---|---|
 | lanes on machines that are up | `foremain lane start --place` (48.5) and a matching stop on every machine: written (46.7) | which ready item starts on which machine and account; which idle session is stopped; hand-offs stay proposals |
-| work machines | a Terraform module and an Ansible role that the deployment vendors from a foremAIn release, with its own values | how many work machines run, between none added and `max_machines`, under `spend_cap_usd`, by opening a change in the deployment's repository (below) |
+| work machines | the Terraform module and Ansible role of section 47, which the deployment calls from the infrastructure repository at a pinned commit, with its own values | how many work machines run, between none added and `max_machines`, under `spend_cap_usd`, by opening a change in the deployment's repository (below) |
 | CI runners | the deployment's runner pool, which scales itself on its queue length | the pool's floor and ceiling only |
 | teams | the team directory (20) | which teams' accounts new lanes may use |
 
@@ -4528,13 +4528,13 @@ On each pass, every machine's keeper looks at the focus lanes running on it. Whe
 
 The same lane is prompted at most once in 18 minutes. A lane that is working is never typed into. In tmux the keeper reads the window with its styles (`capture-pane -e`) and drops what is drawn dim, the suggestion Claude Code shows in an empty line or after a typed start; in iTerm2 all text in the line counts as typed. After three prompts in a row with no progress, the keeper stops prompting the lane and raises one ask, with the answers to give it work or take it off focus. Progress is a change in the lane's checkout (its commit, changed files and diff size) or a new tool call in the session's transcript, so a lane that reviews or works in another folder counts as moving. The keeper prompts the lane again once either changes (F46 in `workgraph-failure-modes.md`). The focus prompt says to do the next step, to do other independent work while waiting on a review, CI or another lane, and to answer blocking reviews first; `hunger.focus_prompt` in the config replaces it with the deployment's own line. Acting never closes a focus lane as idle (46.7). Each prompt is a line in the keeper's log. The keeper reads Claude Code's prompt in tmux and iTerm2 windows; a focus lane in another harness or terminal is left alone.
 
-## 47. Work hosts and runner pools as code
+## 47. Work hosts as code
 
-**Status:** designed, not built. The decision is in section 19. The Terraform module and the Ansible role below are designed; nothing in this section is written yet.
+**Status:** designed. The decision is in section 19. The Terraform modules it uses are written, in the infrastructure repository; the Ansible role and `foremain host check` are designed.
 
-A work host is a machine that runs agent sessions for a person: it holds the harness sign-ins, the bus daemon, the lanes and the keepers that watch them. A runner pool is a set of CI machines that each run one job and are destroyed. Today a person builds both by hand: scripts copied into `~/bin` and `~/.local/bin`, systemd user units written in place, sign-ins copied from another machine, a runner service installed from a shell session. A machine built that way cannot be replaced without the person who built it, and two machines built that way drift apart.
+A work host is a machine that runs agent sessions for a person: it holds the harness sign-ins, the bus daemon, the lanes and the keepers that watch them. A person often builds one by hand: scripts copied into `~/bin` and `~/.local/bin`, systemd user units written in place, sign-ins copied from another machine. A machine built that way cannot be replaced without the person who built it, and two machines built that way drift apart.
 
-This section makes both reproducible from code a deployment instantiates: a new or replaced machine needs no setup by hand beyond the steps that need a person by their nature (signing in to an account, approving a key). foremAIn ships the generic parts; every value that names a person, an organization, a machine, an account or an address lives in the deployment's own infrastructure repository.
+This section makes a work host reproducible from code: a new or replaced machine needs no setup by hand beyond the steps that need a person by their nature (signing in to an account, approving a key). The generic parts are in the infrastructure repository; every value that names a person, an organization, a machine, an account or an address lives in the deployment's own private repository.
 
 ### 47.1 Terms
 
@@ -4543,29 +4543,32 @@ This section makes both reproducible from code a deployment instantiates: a new 
 | work host | A machine that runs agent sessions: harness sign-ins, `abusd`, a terminal multiplexer session for lanes (45.1), the session keeper. It is a holder in the sense of 42.1. A cloud instance and a physical machine are both work hosts; only the first has a Terraform part |
 | worker | A machine that runs jobs and holds no credential (section 23). Not a work host: a work host may send it jobs |
 | runner pool | Ephemeral CI runners: one virtual machine per job, destroyed after it, registered with a token minted per machine |
-| deployment repository | The person's or team's own infrastructure repository. It instantiates the module and the role with its own values and holds their state |
+| infrastructure repository | The separate repository of Terraform modules and scripts for foremAIn's cloud capacity (section 3). It holds example values only |
+| deployment repository | The person's or team's own private repository. It calls the modules and the role at a pinned commit with its own values, and holds their state |
 | hand-built piece | A script, unit, timer, cron line or configuration file that exists on a machine only because someone put it there by hand |
 
-### 47.2 What foremAIn ships
+### 47.2 The parts and where each lives
 
-| Part | Path | What it does | Who runs it |
+| Part | Where | What it does | Status |
 |---|---|---|---|
-| Terraform module `work-host` | `infra/terraform/modules/work-host/` | One or more cloud instances for agent sessions: no inbound port, IMDSv2 only, an encrypted root volume and an optional data volume, an instance role with no permission beyond its transport that is always denied parameter and secret reads, a deny policy attached to the groups and roles the deployment names that refuses them, all but one principal, sessions, commands and volume operations on the instance and its volumes, a `retire_after` date that refuses a plan once passed, and minimal first-boot user data that prepares the host for the role. No idle stop: agent sessions run for days. Derived from `templates/remote-workers/modules/dev-host`, which stays for workers | The deployment's Terraform |
-| Terraform module `runner-pool` | `infra/terraform/modules/runner-pool/` | Ephemeral runners, one job per virtual machine, bounded by `min_runners` and `max_runners`, registered by a minter that holds the narrowest permission the forge offers for runner registration, admitted to a runner group restricted to the repositories the deployment lists. Refuses a plan whose repository list admits a public repository | The deployment's Terraform |
-| Ansible role `work_host` | `infra/ansible/roles/work_host/` | Builds the machine layer of a work host, physical or cloud: packages, the session user and its linger, pinned tools verified by checksum, harness installs, the units in 47.4, the isolation guards, and the empty, correctly owned places where sign-ins go | The deployment's Ansible, over SSH or `ansible-pull` |
-| `foremain converge` (built, P0) | section 22 | The user layer: adapters, skills, harness settings and hooks, bus trust, kept in step from a desired-state repository. The role installs `foremain` and runs `converge init` once; it does not template what converge owns | The host itself |
-| `foremain host check` (designed) | this section | Read only: compares a host against the role's declared state and lists every hand-built piece it finds (47.6) | Anyone on the host |
+| Terraform modules for an agent host and its operator-only access | infrastructure repository | A cloud instance with no inbound rule, IMDSv2 only and an encrypted disk, whose instance role reads no parameter or secret; a deny policy that keeps the groups and roles it is attached to out of the host, all but one principal | written |
+| Terraform module for an ephemeral CI runner pool | infrastructure repository | One virtual machine per job, deleted when the job ends. Its floor and ceiling are what 46.6 sets | written |
+| Ansible role `work_host` | infrastructure repository | Builds the system, tools and user services of a work host, physical or cloud, and can be applied again at any time (47.4) | designed |
+| `foremain converge` | section 22 | The user layer: adapters, skills, harness settings and hooks, bus trust, kept in step from a desired-state repository. The role runs `converge init` once; it does not template what converge owns | built |
+| `foremain host check` | this repository | Read only: compares a host with what the role declared and lists every hand-built piece it finds (47.6) | designed |
+
+First-boot data in the agent host module sets up a new cloud machine once. The role covers what first boot cannot: a physical machine, and a change to a machine that already runs.
 
 The deny policy binds only the groups and roles it is attached to, and a principal that may change IAM can detach it. A deployment names every group and role that could otherwise get in.
 
-foremAIn never runs `terraform apply`. The goldilocks loop (section 46) decides that a machine should be added or removed and posts a card; the deployment's own pipeline, approved by a person, applies it. This keeps 23.13: creating and destroying cloud resources belongs to the person's infrastructure tooling. What changes is that foremAIn now ships the modules that tooling calls.
+foremAIn never runs `terraform apply`. The goldilocks loop (section 46) proposes that a machine be added or removed; the deployment's own pipeline, approved by a person, applies it. This keeps 23.13.
 
 ### 47.3 Layers of a work host
 
 | Layer | Contents | Built by | Changes how often |
 |---|---|---|---|
-| Machine | Instance, disks, network, instance role and deny policy | `work-host` module | Rarely; a change replaces the host on purpose (`terraform apply -replace`), which destroys the root disk with the sign-ins and work on it and keeps the data volume |
-| System | Packages and their apt sources, the session user, linger, system units (metadata-service guard, runner disk guard where a host also runs runners), harness managed settings | `work_host` role | On a role release |
+| Machine | Instance, disks, network, instance role and deny policy | The agent host module | Rarely; a change replaces the host on purpose (`terraform apply -replace`), which destroys its disk with the sign-ins and work on it |
+| System | Packages and their apt sources, the session user, linger, system units (metadata-service guard), harness managed settings | `work_host` role | On a role release |
 | Tools | `foremain`, `abus`, `abusd`, harness binaries, build tools, each pinned by version and SHA-256 | `work_host` role | On a pin change |
 | User services | Bus daemon, session keeper, multiplexer session for lanes, telemetry flush, disk and worktree sweeps, build-slot limiter, an optional shared-directory mount | `work_host` role | On a role release |
 | User configuration | Harness settings, hooks, skills, adapters, bus trust and peers | `foremain converge` | Continuously |
@@ -4585,25 +4588,25 @@ Each row replaces a kind of hand-built piece. A row's unit is installed only whe
 | `cargo` slot limiter on `PATH` | At most N compiling builds at once, machine-wide | A wrapper script in `~/.local/bin` | `work_host_build_slots` |
 | `<name>-shared-dir.service` (user) | Optional mount of a directory another host shares | An sshfs user unit written in place | `work_host_shared_dir` |
 | `metadata-root-only.service` (system) | Only root reaches the cloud metadata service, so no user process gets the instance role's credentials | An iptables unit written in place | `work_host_metadata_root_only` |
-| Harness managed settings and a pre-tool guard | Refuse model routes the deployment forbids (for example a cloud provider's model endpoint) above every user setting | A managed settings file and a guard script installed by hand | `work_host_harness_guards` |
+| Managed files | JSON files written as root and read-only to others, such as a harness's managed settings, which rank above every user setting and can refuse a model route the deployment forbids (for example a cloud provider's model endpoint) | A managed settings file and a guard script installed by hand | `work_host_managed_files` |
 | Forge wrapper | Picks the forge sign-in per repository owner | A `gh` wrapper script | `work_host_forge_owners` |
 | Scheduled reviews (user timers) | Daily inchworm review started by the keeper (15.10); other review timers the deployment lists | Review timers written in place | `work_host_reviews` |
-| `abus sync-ssh` timer (user) | Copies missing bus lines over SSH when a link is down | A sync timer written in place | `work_host_bus.sync_ssh` |
+| `abus sync-ssh` timer (user) | Copies missing bus lines over SSH when a link is down | A sync timer written in place | `work_host_bus_sync_ssh` |
 | None: cron lines | Every scheduled job is a systemd timer the role declares, so `host check` sees it | Cron lines added by hand | none |
 
 The stall detector, restart and hand-off are the keeper's (31, 45), not separate units: the role turns the keeper on and writes its config; it does not install a watchdog script.
 
 ### 47.5 Credentials
 
-The role and the module never hold, template or copy a credential. A credential's place is named in the deployment's inventory by path and purpose only.
+The role and the modules never hold, template or copy a credential. A credential's place is named in the deployment's inventory by path and purpose only.
 
 | Credential | Where it goes | How it gets there |
 |---|---|---|
-| Harness sign-in per account | `~/.<harness>-acct-<account>/` (mode 0700), created empty by the role | A person signs in on the host. `foremain host check` lists each declared account and whether its sign-in is present, never its content |
+| Harness sign-in per account | `~/.<harness>-acct-<account>/` (mode 0700), created empty by the role | A person signs in on the host. The role never reads it |
 | Forge sign-ins | The forge CLI's config directory per owner | A person signs in, or a token helper mints a short-lived token from an App key the host does not hold |
 | Bus machine key | `abusd` state directory | `abusd` generates it on first start; a person adds its public key to `trust.json` through `converge` |
 | Instance role | The cloud provider | Terraform; reachable by root only (`work_host_metadata_root_only`) |
-| Runner registration | Minted per runner virtual machine | The `runner-pool` minter; never on a work host |
+| Runner registration | Minted per runner virtual machine | The runner pool's controller; never on a work host |
 
 ### 47.6 Inventory and retirement of hand-built pieces
 
@@ -4612,51 +4615,38 @@ The role and the module never hold, template or copy a credential. A credential'
 A hand-built piece retires in this order, one pull request in the deployment repository each:
 
 1. The role is applied to a throwaway container or virtual machine and `host check` reports no missing item.
-2. The role is applied to a new cloud work host built from the module; its first inventory is empty.
+2. The role is applied to a new cloud work host built from the agent host module; its first inventory is empty.
 3. On each existing host, a piece retires when its row is applied: the role installs the unit, the hand-built file is moved aside (not deleted) for one week, then removed. Account rotation retires last, after the keeper's cut-over (31.8, CA6). Merge-queue and pull-request scripts retire after `foremain forge queue` and `foremain watch` (25) are built. Services of the deployment's own project that happen to run on a work host are not the role's: they move to the deployment's own code.
 4. A runner installed by hand on a work host retires when the runner pool is applied and has taken one job of each workflow that used the hand-built runner.
 
-### 47.7 Inputs a deployment supplies
+### 47.7 The declaration
 
-`work-host` module:
+The role writes what it put on the host to `/etc/foremain/work-host.json`, names only, and `foremain host check` reads it:
 
-| Variable | Meaning | Default |
-|---|---|---|
-| `name`, `role`, `owner`, `description` | Instance name and tags (`role` is the role tag) | none |
-| `retire_after` | Date after which plan refuses | none |
-| `instance_type`, `architecture`, `os_image` | Size and image | none |
-| `root_volume_gb`, `data_volume_gb` | Disks | `data_volume_gb = 0` |
-| `subnet_id` or `az` | Placement | none |
-| `operator_principal_arn` | The one principal the deny policy admits | none |
-| `deny_attach_groups`, `deny_attach_roles` | Groups and roles the deny policy is attached to | none; both empty is refused |
-| `role_deny_actions` | Actions the instance role is denied beyond parameter and secret reads (for example a cloud provider's model service) | `[]` |
-| `ingress` | Inbound rules | `[]` |
-| `user_data` | First-boot file | the module's minimal one |
-| `extra_tags` | Tags | `{}` |
+| Field | Content |
+|---|---|
+| `schema_version` | `1` |
+| `user`, `home` | The session user and its home directory |
+| `user_units`, `system_units` | Unit files in the user's `~/.config/systemd/user` and in `/etc/systemd/system` |
+| `tools` | Programs in the user's `~/.local/bin` |
+| `files` | Absolute paths of managed files |
 
-Fixed, not inputs: IMDSv2 required; the instance role denied parameter and secret reads; the deny policy's resources (instance, root volume, data volume when there is one) built from the provider's own region and account, never typed in. Outputs: `instance_id`, `instance_arn`, `role_name` (a deployment may attach its own role policy), `root_volume_id`, and the session, start and stop command strings.
-
-`runner-pool` module: `forge_owner`, `runner_group`, `repositories` (private only), `labels`, `instance_types`, `min_runners`, `max_runners`, `minter_permission`, `image`, `retire_after`. These are the pool's floor and ceiling in 46.6; goldilocks changes them, and nothing else, through a change in the deployment's repository.
-
-`work_host` role: `work_host_user`, `work_host_accounts` (names only), `work_host_harnesses` (name, version, SHA-256), `work_host_tools` (name, URL, version, SHA-256), `work_host_repos` (forge, owner, name), `work_host_bus` (buses, listen address, peers), `work_host_lane_session`, `work_host_build_slots`, `work_host_sweep`, `work_host_shared_dir`, `work_host_metadata_root_only`, `work_host_harness_guards`, `work_host_forge_owners`, `work_host_reviews`, `work_host_converge_repo`. No variable has a default that names a deployment; a missing required one stops the play with the variable's name.
+This file is the only contract between the two repositories. Inputs of the modules and the role are documented beside them.
 
 ### 47.8 Tests
 
 | Part | Test |
 |---|---|
-| `work-host`, `runner-pool` | `terraform validate` and `terraform test` with mocked providers: no inbound rule by default, IMDSv2 required, a passed `retire_after` and a deny policy attached to nothing refused, a public repository refused by `runner-pool` |
-| `work_host` role | Applied twice in CI to a fresh Ubuntu container with systemd; the second run changes nothing; `foremain host check` reports nothing missing and nothing undeclared |
-| `foremain host check` | Fixture machines (a directory tree with unit files, scripts and a crontab) with known undeclared pieces; a credential path is never read |
+| `work_host` role | In the infrastructure repository's CI: applied twice to a fresh Ubuntu container with systemd; the second run changes nothing; a play without the session user stops and names the variable |
+| `foremain host check` | Fixture machines (a directory tree with unit files, scripts and a crontab) with known undeclared pieces; a file under a credential path is never opened |
 
 ### 47.9 Build order
 
-| Step | What | Status |
-|---|---|---|
-| WH1 | This section and its row in section 19 | designed |
-| WH2 | `work-host` module and its tests; `templates/remote-workers/` keeps `dev-host` for workers | designed |
-| WH3 | `work_host` role and its container test | designed |
-| WH4 | `foremain host check` | designed |
-| WH5 | `runner-pool` module, with the bounds interface agreed with section 46 | designed |
+| Step | What | Where | Status |
+|---|---|---|---|
+| WH1 | This section and its row in section 19 | this repository | designed |
+| WH2 | `foremain host check` | this repository | designed |
+| WH3 | `work_host` role and its container test | infrastructure repository | designed |
 
 ## 48. Placement: where a lane starts and restarts
 
