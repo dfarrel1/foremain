@@ -409,6 +409,11 @@ pub const VARS: &[(&str, Use, &str)] = &[
         Use::Read,
         "scratch size above which it warns",
     ),
+    (
+        "FOREMAIN_SESSION",
+        Use::ReadSet,
+        "the session a launcher started, read by `hunt` from each process",
+    ),
     ("FOREMAIN_SESSION_ID", Use::ReadSet, "the session's id"),
     (
         "FOREMAIN_SSH",

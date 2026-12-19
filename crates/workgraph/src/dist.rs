@@ -196,6 +196,9 @@ pub fn t_isf(s: f64, df: f64) -> f64 {
     f64::midpoint(lo, hi)
 }
 
+/// The 90th percentile of the standard normal.
+const NORMAL_P90: f64 = 1.281_551_565_544_6;
+
 /// The posterior of one kind's log-durations: normal-inverse-gamma over
 /// the mean and variance, and its Student-t predictive.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -294,6 +297,14 @@ impl Fit {
     /// The duration (seconds) below which a share `p` of durations fall.
     pub fn quantile(&self, p: f64) -> f64 {
         self.isf(1.0 - p)
+    }
+
+    /// The mean of the log-normal that has this predictive median and P90.
+    /// The predictive itself is a log-t, whose mean is infinite.
+    pub fn mean(&self) -> f64 {
+        let median = self.quantile(0.5);
+        let sigma = (self.quantile(0.9) / median).ln() / NORMAL_P90;
+        median * (sigma * sigma / 2.0).exp()
     }
 
     /// The duration exceeded with probability `s`.

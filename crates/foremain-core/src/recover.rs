@@ -199,6 +199,24 @@ pub fn launcher_script(
     )
 }
 
+/// `script` with `FOREMAIN_SESSION=<session_id>` exported before the
+/// session starts (design 49.3), after the inherited identity is cleared.
+/// Every process the session starts inherits it, also one that forks twice
+/// or calls `setsid`, so the zombie hunter can tie it to its session. The
+/// login shell left open after the harness exits does not carry it, so
+/// neither that shell nor what a person runs in it is tied to the session.
+pub fn with_session(script: &str, session_id: &str) -> String {
+    let line = format!("export FOREMAIN_SESSION={}\n", sh_quote(session_id));
+    let script = match script.rfind("\nexec bash -l\n") {
+        Some(i) => format!("{}\nunset FOREMAIN_SESSION{}", &script[..i], &script[i..]),
+        None => script.to_owned(),
+    };
+    match script.find("\ncd ") {
+        Some(i) => format!("{}{line}{}", &script[..=i], &script[i + 1..]),
+        None => format!("{script}{line}"),
+    }
+}
+
 /// `script` with the 1Password service-account token read from
 /// `token_file` into `OP_SERVICE_ACCOUNT_TOKEN` before the session starts
 /// (design 36.5). The token is read when the launcher runs, so it is never
@@ -211,6 +229,18 @@ pub fn with_op_token(script: &str, token_file: &str) -> String {
     match script.find("\ncd ") {
         Some(i) => format!("{}{line}{}", &script[..=i], &script[i + 1..]),
         None => format!("{script}{line}"),
+    }
+}
+
+/// `script` recording its terminal device and its process id, as
+/// `<tty> <pid>`, in `file` before anything else runs (design 48.5). The
+/// launcher ends by becoming a login shell in the same process, so while the
+/// process lives its window is open.
+pub fn with_window_record(script: &str, file: &str) -> String {
+    let line = format!("echo \"$(tty) $$\" > {}\n", sh_quote(file));
+    match script.split_once('\n') {
+        Some((shebang, rest)) => format!("{shebang}\n{line}{rest}"),
+        None => format!("{script}\n{line}"),
     }
 }
 
@@ -506,6 +536,55 @@ mod tests {
     }
 
     #[test]
+    fn the_session_is_exported_after_the_clearing_and_before_the_harness() {
+        let base = launcher_script(
+            "/w",
+            &["claude".into(), "--resume".into(), "s-1".into()],
+            None,
+            None,
+        );
+        let s = with_session(&base, "s-1");
+        let (unset, export, cd) = (
+            s.find("unset").unwrap(),
+            s.find("export FOREMAIN_SESSION=s-1\n").unwrap(),
+            s.find("\ncd ").unwrap(),
+        );
+        assert!(unset < export && export < cd, "{s}");
+        assert!(
+            !CLEARED_ENV_PREFIXES
+                .iter()
+                .any(|p| "FOREMAIN_SESSION".starts_with(p)),
+            "the clearing never removes it"
+        );
+    }
+
+    #[test]
+    fn the_shell_left_after_the_harness_does_not_carry_the_session() {
+        let base = launcher_script("/", &["true".into()], None, None);
+        let s = with_session(&base, "s-1");
+        let (harness, unset, shell) = (
+            s.find("\ntrue\n").unwrap(),
+            s.find("\nunset FOREMAIN_SESSION\n").unwrap(),
+            s.rfind("exec bash -l\n").unwrap(),
+        );
+        assert!(harness < unset && unset < shell, "{s}");
+        // Run it with `env` in place of the login shell: the shell's
+        // environment has no FOREMAIN_SESSION.
+        let run = s.replace("exec bash -l\n", "exec env\n");
+        let out = std::process::Command::new("bash")
+            .args(["-c", &run])
+            .env("FOREMAIN_SESSION", "inherited")
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        let env = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            !env.lines().any(|l| l.starts_with("FOREMAIN_SESSION=")),
+            "{env}"
+        );
+    }
+
+    #[test]
     fn the_token_is_read_at_launch_and_never_written_into_the_script() {
         let base = launcher_script("/w", &["claude".into()], None, None);
         let s = with_op_token(&base, "/c/foremain/op-service-account.token");
@@ -519,6 +598,19 @@ mod tests {
             "{s}"
         );
         assert!(s.ends_with("exec bash -l\n"));
+    }
+
+    #[test]
+    fn the_window_is_recorded_right_after_the_shebang() {
+        let base = launcher_script("/w", &["claude".into()], None, None);
+        let s = with_window_record(&base, "/s/lane l1.tty");
+        assert_eq!(
+            s.lines().nth(1),
+            Some("echo \"$(tty) $$\" > '/s/lane l1.tty'"),
+            "{s}"
+        );
+        assert_eq!(s.lines().count(), base.lines().count() + 1);
+        assert!(s.starts_with("#!/bin/bash -l\n") && s.ends_with("exec bash -l\n"));
     }
 
     #[test]

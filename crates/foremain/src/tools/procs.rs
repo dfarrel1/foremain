@@ -71,6 +71,44 @@ pub fn session_ids_on_command_lines() -> Result<BTreeSet<String>, String> {
     }
 }
 
+/// A process's start, in clock ticks since boot (`/proc/<pid>/stat` field
+/// 22), when it lives and is not a zombie. With the pid it names one
+/// process: a pid used again has another start.
+pub fn start_ticks(pid: i64) -> Option<u64> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    let (_, rest) = stat.rsplit_once(") ")?;
+    let mut fields = rest.split_whitespace();
+    if fields.next()? == "Z" {
+        return None;
+    }
+    // `rest` starts at field 3 (state); field 22 is the 20th from here.
+    fields.nth(18)?.parse().ok()
+}
+
+/// A process's parent pid (`/proc/<pid>/stat` field 4), when it lives.
+pub fn parent_pid(pid: i64) -> Option<i64> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    let (_, rest) = stat.rsplit_once(") ")?;
+    rest.split_whitespace().nth(1)?.parse().ok()
+}
+
+/// A variable in a process's environment (`/proc/<pid>/environ`), when it
+/// is readable and set.
+pub fn env_var(pid: i64, name: &str) -> Option<String> {
+    let raw = std::fs::read(format!("/proc/{pid}/environ")).ok()?;
+    env_in(&raw, name)
+}
+
+/// `name` in a NUL-separated environment block, when set and not empty.
+pub fn env_in(environ: &[u8], name: &str) -> Option<String> {
+    let key = format!("{name}=");
+    environ
+        .split(|b| *b == 0)
+        .find_map(|kv| kv.strip_prefix(key.as_bytes()))
+        .map(|v| String::from_utf8_lossy(v).into_owned())
+        .filter(|v| !v.is_empty())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

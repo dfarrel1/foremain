@@ -23,10 +23,12 @@ pub const KEEPER_EVERY_SECS: u64 = 180;
 pub fn command() -> Command {
     Command::new("status")
         .about("Job runners' slots, jobs the inchworm check holds, stalled sessions and open pull requests' checks, one line each; the keeper posts it to the bus when a line changes")
+        .args_conflicts_with_subcommands(true)
         .arg(
             crate::output::json_flag()
                 .help("The lines and the pull requests as JSON"),
         )
+        .subcommand(crate::status_efforts::command())
 }
 
 /// Where a pull request's checks stand, from the checks on its head.
@@ -56,13 +58,22 @@ pub fn checks_word(checks: &[Check]) -> &'static str {
 
 /// Every row `top` would show: this computer's and those of
 /// `sessions.machines`, with waits on jobs settled.
-fn rows(ctx: &Ctx) -> Vec<Row> {
+pub(crate) fn rows(ctx: &Ctx) -> Vec<Row> {
+    rows_of(ctx, &ctx.config.machines)
+}
+
+/// [`rows`] without asking any computer over SSH: this computer's and the
+/// published ones.
+pub(crate) fn rows_at_hand(ctx: &Ctx) -> Vec<Row> {
+    rows_of(ctx, &[])
+}
+
+fn rows_of(ctx: &Ctx, machines: &[String]) -> Vec<Row> {
     let mut rows = crate::sessions::top::local_rows(ctx, None);
     let config = &ctx.config;
     let now = ctx.now;
     let remote: Vec<Vec<Row>> = std::thread::scope(|sc| {
-        let hs: Vec<_> = config
-            .machines
+        let hs: Vec<_> = machines
             .iter()
             .map(|h| {
                 sc.spawn(move || {
@@ -175,6 +186,9 @@ pub fn run(m: &ArgMatches, sys: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>)
             };
         }
     };
+    if let Some(("efforts", em)) = m.subcommand() {
+        return crate::status_efforts::run(em, &ctx, io);
+    }
     let rows = rows(&ctx);
     let prs = prs(&rows, ctx.env.vars());
     let lines = status_board::lines(&rows, &prs);
@@ -195,7 +209,21 @@ pub fn run(m: &ArgMatches, sys: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>)
                 .map(|s| s.what)
                 .collect();
         }
-        for l in text(&lines, &requests, std::io::stdout().is_terminal()) {
+        let terminal = std::io::stdout().is_terminal();
+        // At a terminal, the effort board comes first when it is configured;
+        // piped output keeps the lines alone, which scripts compare.
+        if terminal && let Some(cfg) = crate::status_efforts::configured(&ctx) {
+            match crate::status_efforts::read(&ctx, &cfg) {
+                Ok(b) => {
+                    for l in crate::status_efforts::text(&b, ctx.now) {
+                        crate::say!(io.out, "{l}");
+                    }
+                }
+                Err(e) => crate::say!(io.err, "foremain status: efforts: {e}"),
+            }
+            crate::say!(io.out, "");
+        }
+        for l in text(&lines, &requests, terminal) {
             crate::say!(io.out, "{l}");
         }
     }
@@ -220,7 +248,7 @@ const NOTHING_TO_REPORT: &str = "nothing to report: no job runners, jobs held by
 
 /// The bus messages of `bus` the watch would show (the recent part of each
 /// namespace), with answers linked.
-fn messages(ctx: &Ctx, bus: &str) -> Result<Vec<foremain_core::bus_view::Msg>, String> {
+pub(crate) fn messages(ctx: &Ctx, bus: &str) -> Result<Vec<foremain_core::bus_view::Msg>, String> {
     let mut r =
         crate::bus_watch::Reader::new(&ctx.env, &[bus.to_owned()]).map_err(|e| format!("{e:#}"))?;
     r.poll();

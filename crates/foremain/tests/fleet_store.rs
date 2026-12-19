@@ -711,6 +711,13 @@ fn a_severed_machines_lanes_move_on_approval_and_start_on_the_target() {
     let launch = b.root.join("state/foremain/sessions/launch");
     let script = std::fs::read_to_string(launch.join("lane-fix-x.sh")).unwrap();
     assert!(script.contains("claude"), "{script}");
+    // The session's id is chosen here and exported for its processes.
+    let sid = script
+        .split_once("export FOREMAIN_SESSION=")
+        .and_then(|(_, r)| r.lines().next())
+        .expect("the launcher exports FOREMAIN_SESSION");
+    assert_eq!(sid.len(), 36, "{script}");
+    assert!(script.contains(&format!("--session-id {sid}")), "{script}");
     let prompt = std::fs::read_to_string(launch.join("lane-fix-x.prompt.md")).unwrap();
     assert!(prompt.starts_with("Fix x."), "{prompt}");
     assert!(prompt.contains("It ran on host-c"), "{prompt}");

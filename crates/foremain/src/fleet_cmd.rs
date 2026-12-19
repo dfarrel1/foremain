@@ -693,7 +693,7 @@ fn failover_cmd(m: &ArgMatches, ctx: &Ctx, store: &Store, io: &mut Io<'_>) -> u8
         let out = match m.subcommand() {
             Some(("plan", pm)) => {
                 let machine = pm.get_one::<String>("machine").map_or("", String::as_str);
-                let mut mv = crate::fleet_failover::propose(store, &config, machine, ctx.now.unix)?;
+                let mut mv = crate::fleet_failover::propose(&sctx, store, &config, machine)?;
                 let mut lines = Vec::new();
                 if config.auto_approve {
                     store.write_move(&mv)?;
@@ -932,17 +932,27 @@ pub fn heartbeat_of(
     config: &FleetConfig,
     store: &Store,
 ) -> MachineFile {
+    let lanes = store
+        .leases()
+        .iter()
+        .filter(|l| l.owner == store.machine && !l.expired(ctx.now))
+        .count();
+    heartbeat_with(ctx, config.slots, lanes)
+}
+
+/// This machine's heartbeat with `lanes` held: [`heartbeat_of`] without
+/// a store, for a machine that has none (design 46).
+pub fn heartbeat_with(
+    ctx: &crate::sessions::ctx::Ctx,
+    slots: Option<u32>,
+    lanes: usize,
+) -> MachineFile {
     let cache = crate::sessions::accounts::read(ctx);
     let sessions: Vec<_> = crate::sessions::top::local_rows(ctx, cache.as_ref())
         .into_iter()
         .map(redacted)
         .collect();
     let resources = crate::peripheral::resources::sample(&ctx.state, ctx.now);
-    let lanes = store
-        .leases()
-        .iter()
-        .filter(|l| l.owner == store.machine && !l.expired(ctx.now))
-        .count();
     let accounts = cache.as_ref().map_or_else(Vec::new, |c| {
         crate::sessions::limits::rooms(c, &[])
             .into_iter()
@@ -957,7 +967,7 @@ pub fn heartbeat_of(
             })
             .collect()
     });
-    let capacity = capacity_of(&resources, &ctx.home, config.slots, lanes, accounts);
+    let capacity = capacity_of(&resources, &ctx.home, slots, lanes, accounts);
     MachineFile {
         schema_version: fleet::MACHINE_SCHEMA_VERSION,
         machine: ctx.machine.clone(),

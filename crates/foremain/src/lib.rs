@@ -11,6 +11,7 @@ use clap::{Arg, ArgAction, ArgMatches, Command};
 
 pub mod adapter_cmd;
 pub mod ascii_art;
+pub mod ask_cmd;
 pub mod audit;
 pub mod automerge;
 pub mod bus;
@@ -28,10 +29,14 @@ pub mod drive_cmd;
 pub mod fleet_cmd;
 pub mod fleet_failover;
 pub mod fleet_return;
+pub mod focus;
 pub mod forge_cmd;
 pub mod fun_cmd;
 pub mod git_hook;
 pub mod hook;
+pub mod hunger_act;
+pub mod hunger_cmd;
+pub mod hunt_cmd;
 pub mod inchworm_cmd;
 pub mod instructions;
 pub mod issue_cmd;
@@ -43,6 +48,7 @@ pub mod no_personal;
 pub mod otel;
 pub mod output;
 pub mod peripheral;
+pub mod place;
 pub mod repo;
 pub mod retention_cmd;
 pub mod review;
@@ -53,6 +59,8 @@ pub mod sessions;
 pub mod shim;
 pub mod skills_install;
 pub mod status_cmd;
+pub mod status_efforts;
+pub mod status_links;
 pub mod team_cmd;
 pub mod tools;
 pub mod track_cmd;
@@ -237,10 +245,18 @@ pub const COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         name: "status",
         area: Area::Sessions,
-        about: "Job runners' slots, held jobs, stalled sessions and open pull requests' checks; posted to the bus by the keeper when a line changes",
-        verbs: &[],
+        about: "Job runners' slots, held jobs, stalled sessions and open pull requests' checks; posted to the bus by the keeper when a line changes; `status efforts`: the effort board",
+        verbs: &["efforts"],
         command: |_| status_cmd::command(),
         run: |m, ctx, io| Code::Injected(status_cmd::run(m, ctx, io)),
+    },
+    CommandSpec {
+        name: "ask",
+        area: Area::Sessions,
+        about: "Ask about an effort, a pull request, a lane or a machine: the board's facts, each with its source",
+        verbs: &[],
+        command: |_| ask_cmd::command(),
+        run: |m, ctx, io| Code::Injected(ask_cmd::run(m, ctx, io)),
     },
     CommandSpec {
         name: "top",
@@ -451,6 +467,22 @@ pub const COMMANDS: &[CommandSpec] = &[
         verbs: &["sync", "path", "status", "failover"],
         command: |_| fleet_cmd::command(),
         run: |m, ctx, io| Code::Injected(fleet_cmd::run(m, ctx, io)),
+    },
+    CommandSpec {
+        name: "hunger",
+        area: Area::Team,
+        about: "How hard foremAIn uses the machines and accounts it has, within this deployment's limits (design 46)",
+        verbs: &["set", "history"],
+        command: |_| hunger_cmd::command(),
+        run: |m, ctx, io| Code::Injected(hunger_cmd::run(m, ctx, io)),
+    },
+    CommandSpec {
+        name: "hunt",
+        area: Area::Team,
+        about: "Find work that looks alive and is not, with its evidence and cause; a dry run",
+        verbs: &[],
+        command: |_| hunt_cmd::command(),
+        run: |m, ctx, io| Code::Injected(hunt_cmd::run(m, ctx, io)),
     },
     CommandSpec {
         name: "lane",

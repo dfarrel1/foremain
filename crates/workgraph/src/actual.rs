@@ -105,9 +105,16 @@ pub struct PrFacts {
     /// requests.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub queue: Option<QueueEntry>,
+    /// Against its base branch: `clean`, `conflicting`, or `behind` a base
+    /// that requires it up to date; empty when not known or not open.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub base_state: String,
     /// Why the merge queue could not be read.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub queue_error: String,
+    /// An open draft: it does not ask for review yet.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub draft: bool,
     /// Why the pull request itself could not be read: every other field
     /// is then unknown, no finding is made from it and no claim on it is
     /// checked.

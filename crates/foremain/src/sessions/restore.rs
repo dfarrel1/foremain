@@ -323,7 +323,10 @@ fn resume_entries(
                 .map_err(|err| format!("write {}: {err}", preamble.display()))?;
         }
         let pf = preamble.display().to_string();
-        p.text = core_recover::launcher_script(&p.cwd, &p.argv, Some(&pf), e.config_dir.as_deref());
+        p.text = core_recover::with_session(
+            &core_recover::launcher_script(&p.cwd, &p.argv, Some(&pf), e.config_dir.as_deref()),
+            &p.session_id,
+        );
         if let Some(t) = &token {
             p.text = core_recover::with_op_token(&p.text, t);
         }

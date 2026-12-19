@@ -22,6 +22,14 @@ struct Fake {
 }
 
 impl Backend for Fake {
+    fn efforts(&self) -> Value {
+        self.calls.lock().unwrap().push("efforts".into());
+        json!({"digest": "d1", "html": "<nav class=\"rail\"></nav>", "at": now()})
+    }
+    fn ask(&self, question: &str) -> Value {
+        self.calls.lock().unwrap().push(format!("ask {question}"));
+        json!({"html": "<section class=\"topic\"></section>"})
+    }
     fn state(&self) -> Value {
         json!({"sessions": [], "asks": [{"id": "a1", "title": "Ship it?"}], "bus": {"lines": []}, "status": {}})
     }
@@ -708,5 +716,98 @@ async fn a_phone_sends_to_and_stops_its_session_behind_the_write_checks() {
             && log.contains("\"action\":\"drive stop\"")
             && log.contains("drive stop refused"),
         "{log}"
+    );
+}
+
+#[tokio::test]
+async fn the_status_page_is_served_and_the_board_needs_a_device_key() {
+    let t = T::new();
+    for p in ["/status", "/status.js", "/status.css"] {
+        let (s, _, _) = t.send(Request::get(p).body(Body::empty()).unwrap()).await;
+        assert_eq!(s, StatusCode::OK, "{p}");
+    }
+    let (s, _, _) = t.send(get("/api/status", "")).await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED);
+    let (s, _, _) = t.send(get("/api/status/stream", "x")).await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED);
+    let key = t.paired().await;
+    let (s, v, _) = t.send(get("/api/status", &key)).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(v["digest"], "d1");
+    // A second read within the refresh period is served from the last read.
+    let _ = t.send(get("/api/status", &key)).await;
+    assert_eq!(t.calls().iter().filter(|c| *c == "efforts").count(), 1);
+}
+
+#[tokio::test]
+async fn the_ask_box_needs_a_device_key_and_a_question() {
+    let t = T::new();
+    let (s, _, _) = t.send(get("/api/status/ask?q=RMF-CA", "")).await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED);
+    let key = t.paired().await;
+    for q in ["", "?q=", "?q=%20%20", &format!("?q={}", "x".repeat(201))] {
+        let (s, _, _) = t.send(get(&format!("/api/status/ask{q}"), &key)).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST, "{q}");
+    }
+    let (s, v, _) = t
+        .send(get("/api/status/ask?q=what+about%20%2312%3F", &key))
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    assert!(v["html"].as_str().unwrap().contains("topic"));
+    assert!(t.calls().contains(&"ask what about #12?".to_owned()));
+}
+
+#[tokio::test]
+async fn the_status_stream_sends_the_board_as_its_first_event() {
+    let t = T::new();
+    let key = t.paired().await;
+    let r = t
+        .app
+        .clone()
+        .oneshot(get("/api/status/stream", &key))
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    assert!(
+        r.headers()["content-type"]
+            .to_str()
+            .unwrap()
+            .starts_with("text/event-stream")
+    );
+    let mut body = r.into_body();
+    let frame = body.frame().await.unwrap().unwrap();
+    let text = String::from_utf8(frame.into_data().unwrap().to_vec()).unwrap();
+    assert!(text.contains("event: board"), "{text}");
+    assert!(text.contains(r#""digest":"d1""#), "{text}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_status_stream_ends_when_its_device_is_revoked() {
+    let t = T::new();
+    let key = t.paired().await;
+    let r = t
+        .app
+        .clone()
+        .oneshot(get("/api/status/stream", &key))
+        .await
+        .unwrap();
+    let mut body = r.into_body();
+    let first = body.frame().await.unwrap().unwrap();
+    assert!(
+        String::from_utf8_lossy(&first.into_data().unwrap()).contains("event: board"),
+        "the first event is the board"
+    );
+    Store::new(&t.dir).revoke("phone a", now()).unwrap();
+    // The next check, one refresh period on, ends the stream instead of
+    // keeping it open for the rest of its half hour.
+    let at = tokio::time::Instant::now();
+    assert!(
+        body.frame().await.is_none(),
+        "a revoked device's stream ends"
+    );
+    assert!(
+        at.elapsed() <= std::time::Duration::from_secs(20),
+        "ended after {:?}",
+        at.elapsed()
     );
 }

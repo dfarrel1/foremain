@@ -454,7 +454,10 @@ pub fn cmd(ctx: &super::ctx::Ctx, m: &clap::ArgMatches) -> std::process::ExitCod
         &new_sid,
         &resume_prompt(&note),
     );
-    let script = foremain_core::recover::launcher_script(&cwd, &argv, None, config_dir.as_deref());
+    let script = foremain_core::recover::with_session(
+        &foremain_core::recover::launcher_script(&cwd, &argv, None, config_dir.as_deref()),
+        &new_sid,
+    );
     let launch = ctx.launch_dir().join(format!("handoff-{new_sid}.sh"));
     let restart = !m.get_flag("no-restart");
     if m.get_flag("dry-run") {
@@ -546,6 +549,10 @@ fn tmux_respawn(pane: &str, path: &Path) -> Result<(), String> {
     .ok_or_else(|| format!("tmux respawn-pane {pane} failed"))
 }
 
+/// The start of the reason a handed-off session's ledger entry is closed
+/// with; the successor's id follows it.
+pub const HANDED_OFF_TO: &str = "handed off to ";
+
 /// Move the ledger entry of `old` to `new`, and close `old` as handed off,
 /// so the role, brief and owner carry over and `sessions restore` does not
 /// reopen the old session. No entry: nothing to move.
@@ -567,7 +574,7 @@ pub fn move_ledger(
     next.since.clone_from(&now);
     next.updated.clone_from(&now);
     super::ledger::save(ctx, &next, None)?;
-    was.close(&format!("handed off to {new}"), &now);
+    was.close(&format!("{HANDED_OFF_TO}{new}"), &now);
     super::ledger::save(ctx, &was, None)?;
     Ok(())
 }

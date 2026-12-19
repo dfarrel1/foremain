@@ -1,6 +1,6 @@
 # foremAIn: design
 
-**Status:** partly built. Status words in this document: **built** = code, tests, and measured against the real harness or tool; **written** = code and tests on recorded or fixture input, not yet measured against the real harness; **designed** = decided, no code. Built today: phases 0 to 6 of section 17 (workspace, tracks, guards and the hook dispatcher, the Codex CLI adapter and the git fallback, the tools, the bus and `abusd`, sessions, `top`, `lens`, asks and maps), T0 (team data model), P0 (`foremain converge`) and F0 (`foremain forge`). In phase 9 the pi adapter is built: `cargo xtask harness-check pi` passes against the real pi on a local model (17). The Hermes adapter and the Gemini CLI and Antigravity adapters are written: each stays written until the harness check passes against that harness. Phase 11 (launch) is partly built: the release workflow, cargo-dist archives, `SHA256SUMS`, `install.sh`, the marketplace entry pinned to the tag, the install-paths CI job and the project page in `site/` are built; v0.1.0 is the first release, with build attestations, and crates.io publishing and the `foremain.wasm` in the tag's tree are designed. Phase 10 (phone) is partly written: `foremain serve` with pairing, device revoke, request checks, the app shell and its offline cache, and notifications of new asks by ntfy and by Web Push (VAPID, RFC 8291 encryption) are written; the real-device gate has not run. T1 (team mode) is partly written ahead of launch: `abusd` takes the team space, members, trusted keys and team link from the applied team directory and reloads it without a restart (20.8). Designed: phases 7, 8, 12, the rest of 10 and T1, T2, F1, remote workers (23), the token economy (24), observability (26) autonomy by model capability (29), and peripheral awareness (30) apart from `foremain peripheral fingerprint`, `diff`, `fleet`, its OpenTelemetry export, the `top` drift badge, the keeper's daily check, machine resources in `top` (30.8) and the converge entries, which are written, specialist routing (40), and capacity awareness (31) apart from limit recovery in the keeper and the re-login fix in the accounts view, which are written. Link health and repair for the bus are written (12.1): two-way canaries, the repair ladder, `foremain bus status` and `foremain bus repair`. Deterministic rewrites and review gates (33), the adoption-ranked adapters (34), and links and files per session (37) are designed. The daily inchworm review (15.10) is written. The inchworm gate for long runs (38) is written apart from its callers. The runtime priors catalog and its canaries (44) are partly built. The account-holding drive (42) is designed, with its decision written. The work graph and its reconciler (43) are written. Fleet failover (45) is written, with a simulated three-machine fleet test. Work hosts and runner pools as code (47) are designed, with the `work-host` module written. Security and privacy for more than one person (39) is designed, with its first slice written: the redaction corpus, redaction of bus messages, phone output and push, and the fresh-install test, and the evidence page. Each section below marks what it describes when that differs from this line.
+**Status:** partly built. Status words in this document: **built** = code, tests, and measured against the real harness or tool; **written** = code and tests on recorded or fixture input, not yet measured against the real harness; **designed** = decided, no code. Built today: phases 0 to 6 of section 17 (workspace, tracks, guards and the hook dispatcher, the Codex CLI adapter and the git fallback, the tools, the bus and `abusd`, sessions, `top`, `lens`, asks and maps), T0 (team data model), P0 (`foremain converge`) and F0 (`foremain forge`). In phase 9 the pi adapter is built: `cargo xtask harness-check pi` passes against the real pi on a local model (17). The Hermes adapter and the Gemini CLI and Antigravity adapters are written: each stays written until the harness check passes against that harness. Phase 11 (launch) is partly built: the release workflow, cargo-dist archives, `SHA256SUMS`, `install.sh`, the marketplace entry pinned to the tag, the install-paths CI job and the project page in `site/` are built; v0.1.0 is the first release, with build attestations, and crates.io publishing and the `foremain.wasm` in the tag's tree are designed. Phase 10 (phone) is partly written: `foremain serve` with pairing, device revoke, request checks, the app shell and its offline cache, and notifications of new asks by ntfy and by Web Push (VAPID, RFC 8291 encryption) are written; the real-device gate has not run. T1 (team mode) is partly written ahead of launch: `abusd` takes the team space, members, trusted keys and team link from the applied team directory and reloads it without a restart (20.8). Designed: phases 7, 8, 12, the rest of 10 and T1, T2, F1, remote workers (23), the token economy (24), observability (26) autonomy by model capability (29), placement (48), the zombie hunter (49) apart from its dry run `foremain hunt`, which is written, and peripheral awareness (30) apart from `foremain peripheral fingerprint`, `diff`, `fleet`, its OpenTelemetry export, the `top` drift badge, the keeper's daily check, machine resources in `top` (30.8) and the converge entries, which are written, specialist routing (40), and capacity awareness (31) apart from limit recovery in the keeper and the re-login fix in the accounts view, which are written. Link health and repair for the bus are written (12.1): two-way canaries, the repair ladder, `foremain bus status` and `foremain bus repair`. Deterministic rewrites and review gates (33), the adoption-ranked adapters (34), and links and files per session (37) are designed. The daily inchworm review (15.10) is written. The inchworm gate for long runs (38) is written apart from its callers. The runtime priors catalog and its canaries (44) are partly built. The account-holding drive (42) is designed, with its decision written. The work graph and its reconciler (43) are written. Fleet failover (45) is written, with a simulated three-machine fleet test. Hunger and goldilocks (46) are written: the shadow pass proposes and logs, and `hunger act on` starts lanes for ready work and closes idle ones (46.7); acting on machines and CI runner bounds is designed. Work hosts and runner pools as code (47) are designed, with the `work-host` module written. Security and privacy for more than one person (39) is designed, with its first slice written: the redaction corpus, redaction of bus messages, phone output and push, and the fresh-install test, and the evidence page. Each section below marks what it describes when that differs from this line.
 
 **Repository:** `github.com/dfarrel1/foremain`.
 
@@ -54,6 +54,8 @@ The requirements this design has to satisfy, and the sections that meet them:
 | Pull-based operations first-class from the start; Forgejo first-class, not the only forge | Sections 22, 21.3, 17 (P0, F0) |
 | Less autonomy, more checkpoints with named experts, and evidence-based validation for sessions on smaller or local models | Section 29 |
 | Work a specialist model makes better (illustration, animation, video, voice, music, research) is handed to it from a session | Section 40 |
+| Zombies (work that looks alive and is not) come with running many agents; processes that recur become deterministic engineering, the work graph holds the rest together, and a hunter clears what remains | [zombies.md](zombies.md), section 43 |
+| The work graph predicts how much coordination work needs, learns from what happens, runs separable work freely and separates the rest with no harm to quality or delivery | Section 51 |
 
 ## 3. Components
 
@@ -269,7 +271,7 @@ Rust is the default language of foremAIn. Another language is used only where it
 |---|---|---|
 | **Rust** (default) | Every crate: CLI, hook handlers, guards, adapters' parsing and rendering, bus, daemon, TUI, shared logic, and the lens logic compiled to `wasm32-unknown-unknown` | One type system and test suite across native and WebAssembly; memory safety for a tool that parses untrusted input (commands, transcripts, bus lines from other machines); a single static binary starts in milliseconds, which matters for hooks that run on every tool call |
 | **TypeScript** | `adapters/claude-code/lens/` (entry and renderers, budget 400 lines, no decision logic); `adapters/opencode/` and `adapters/pi/` (each one file that forwards events to `foremain hook`) | The host's native extension language: the Claude Code mod runtime, OpenCode plugins and pi extensions load TypeScript. Each file only wires events and calls `foremain` or `foremain.wasm` |
-| **HTML, CSS, JavaScript** | `skills/closeout/report-template.html` (HTML and CSS only), the close-out report page; `web/` for the phone page: static HTML and CSS, JavaScript glue under 250 lines (DOM, `fetch`, the service worker, Web Push registration) plus the web app manifest and its icons (PNG renders of the SVG, which iOS needs for the home screen); all parsing and decisions come from `foremain-core` compiled to `foremain.wasm`, as in lens | A phone's browser runs only HTML, CSS, JavaScript and WebAssembly, and a web page is a far simpler result than a native phone app: no app store, no per-platform build, works on any phone, and the PWA install, offline shell and push are browser features. The glue holds no logic, so the rules stay in Rust |
+| **HTML, CSS, JavaScript** | `skills/closeout/report-template.html` (HTML and CSS only), the close-out report page; `web/` for the phone page: static HTML and CSS, JavaScript glue under 250 lines (DOM, `fetch`, the service worker, Web Push registration) plus the web app manifest and its icons, and for the status page (50.5): static HTML and CSS and a script under 100 lines that swaps in the board the server renders in Rust and counts ages up (PNG renders of the SVG, which iOS needs for the home screen); all parsing and decisions come from `foremain-core` compiled to `foremain.wasm`, as in lens | A phone's browser runs only HTML, CSS, JavaScript and WebAssembly, and a web page is a far simpler result than a native phone app: no app store, no per-platform build, works on any phone, and the PWA install, offline shell and push are browser features. The glue holds no logic, so the rules stay in Rust |
 | **HTML, CSS, JavaScript (site)** | `site/`: the landing page and every page it links, each carrying the shared header and footer that `site/tools` writes from one list (`site/tools/src/nav.rs`, styled by `assets/nav.css`, no script): the inchworm page (`site/inchworm/`, a 24-second film in three scenes as MP4 and WebM with a JPEG poster, and a short inline script that times its captions) and its research page (`site/inchworm/why/`), the audit, the history page (`site/history/`, a 3D map of what was built when, drawn with three.js r160, MIT, vendored in `site/history/vendor/three/`, with a flat fallback), the pages for the bus, observability, the fun pack (a live deck of every card face `foremain fun deal` prints, recorded in `site/fun/deck.js` by `site/tools fun`), unschmuckify, foremAIn-lite, the skills and the setup guide, the work-in-progress page, and the home page's showcase tiles (JPEG screenshots in `assets/tiles/`); their stylesheets, an SVG icon, a 15-line script for the copy buttons and `assets/viz.js`, a timeline engine with no dependencies; the page's tools in `site/tools/` are Rust | GitHub Pages serves static files and a browser runs only these; a film plays in the browser's own video element, and captions timed to it need a script in the page. The history page's 3D map needs WebGL, which three.js draws; it is vendored so the site makes no outside requests. The terminal captures and the numbers are written into the page by `site/tools`, and the scripts only draw, so no script fetches or decides anything; the fun page's script draws cards at random from the faces recorded with the page |
 | **WebAssembly, gzipped (site)** | `site/unschmuckify/*.wasm.gz`: foremAIn-lite's unschmuckify checkers, built from its Rust crate and copied with the page by `unschmuckify-dev site build --foremain` | The unschmuckify page runs the same checkers as the command line in the reader's browser |
 | **Shell** | `install.sh`; the one-line `command` strings in harness hook configs | `install.sh`: a first install has nothing else to run. Hook commands: the harness runs them through a shell; each is `foremain hook --harness <h> <event>` |
@@ -389,6 +391,7 @@ Every subcommand prints `--json` where its output is data. Every refusal prints 
 | `abusd run\|check\|keygen\|tls` | Sync buses between computers | `abusd` |
 | `foremain top [--hosts a,b] [--once] [--json [--queue <dir> --machine <name>]]` | Live view of every session and job on this and other computers, grouped needs you, working, stuck or stopped, waiting; account usage; bus health (27) | `session-top`, `claude-accounts`, the job-runner rows script |
 | `foremain status [--json]` | One line each: job runners' slots and queue, jobs the inchworm check holds, stalled sessions, open pull requests' checks (25.5); the keeper posts it to `sessions.bus` (topic `status`) every 3 minutes when a line changed | A coordinator's periodic status turn |
+| `foremain status efforts [--json]` | Every effort of the configured efforts file, grouped focus, open, parked, complete, by priority; each with its status derived from its lane's session, its bus posts and its pull requests, when it last moved and what moved it, stale past an hour (section 50). At a terminal, `foremain status` shows the board above its lines | A hand-built status page |
 | `foremain lens [--harness <h>] [--session <id>] [--once\|--json] [--guide]` | Terminal side pane for any harness: this computer's live sessions, open asks, and each hook call as it happens (command or path, and whether a guard refused it), from the activity streams (12). `--guide` adds a two-sentence summary from a local model endpoint (10) | lens activity view (Claude only) |
 | `foremain asks [raise <question>\|list\|answer <id>\|dismiss <id>]` | The needs-you queue: any agent raises an ask from its shell; a person answers in a terminal, lens or the phone; answers are delivered into the asking session's next turn | lens needs-you queue (Claude only) |
 | `foremain map [<repo>]` | Text work map: tracks, sessions, open asks, recent bus traffic | lens work maps |
@@ -454,7 +457,7 @@ Dropped, because nothing calls them: `work cluster`, `role`, `file claim`, `deci
 | Scope | File | Notes |
 |---|---|---|
 | Repo | `.foremain.yaml` at the repo root, committed; `schema_version: 2` | Keys: `trunk`, `tracker_dir` (default `.foremain/tracks`), `bus`, `check`, `check_timeout`, `master_readonly`, `records` (ADR/finding dirs, opt-in), `autonomous_allowlist` (no default), `policies` (opt-in guards), `harnesses` (which adapters the repo expects), `forge` (`kind: github\|forgejo\|gitea\|gitlab\|none`, `url`, `repo`; detected from the remote when absent; credentials only as `secrets` references), `git` (`require_signed`, `require_dco`). `foremain config migrate` converts `.claude/agent-workflow.yaml`; version 1 is read until 1.0 |
-| User | `${XDG_CONFIG_HOME:-~/.config}/foremain/config.yaml` | `sessions` (machines, terminal, keeper, overwatch harness, `browser_profiles`: each browser profile and the Claude, GitHub and other accounts signed in to it, 37.3), `lens`, `serve` (listener, proxy, TLS files, push channel), `security` (extension points, section 14), `inchworm` (`stable`, `records`, `ledger`, `done_dir`, `max_age_min`; section 13.3), `wait_in_turn` (`guard`; section 13.3), `dag` (`graphs`, `every`, `relay_root`, `token_env`, `github_budget`, `cache_ttl`, `bus`; section 43), `fun`, knobs |
+| User | `${XDG_CONFIG_HOME:-~/.config}/foremain/config.yaml` | `sessions` (machines, terminal, keeper, overwatch harness, `browser_profiles`: each browser profile and the Claude, GitHub and other accounts signed in to it, 37.3), `lens`, `serve` (listener, proxy, TLS files, push channel), `security` (extension points, section 14), `inchworm` (`stable`, `records`, `ledger`, `done_dir`, `max_age_min`; section 13.3), `wait_in_turn` (`guard`; section 13.3), `dag` (`graphs`, `every`, `relay_root`, `token_env`, `github_budget`, `cache_ttl`, `bus`; section 43), `coupling` (`enabled`, `priors`, `separable_below`, `components`, `schemas`, `locks`, `events`; section 51.9), `status` (`efforts`, `focus`, `repos`, `bus`, `token_env`; section 50), `fun`, knobs |
 | Environment | `FOREMAIN_*` | One-run overrides; `FOREMAIN_HARNESS`, `FOREMAIN_SESSION_ID`, `FOREMAIN_OWNER`, `FOREMAIN_AGENT_NAME` (the agent named on bus messages) |
 
 The repo marker and track records move out of `.claude/` because they belong to the repo, not to one harness.
@@ -2640,7 +2643,7 @@ Status: limit detection, the recovery plan, the key safety check (`foremain_core
 
 | Rule | Where it is enforced |
 |---|---|
-| Never spend beyond the allocation the accounts already include; no paid add-on, ever | The only keys foremAIn sends a session are Escape, Enter, `/exit`, the resume line, a fixed continue text, and the arrows that answer one of the four move dialogs of 31.3.1; `capacity::keys_are_free` refuses a menu digit, an arrow, or text naming credits, funds, upgrades or purchases, and `capacity::answer` gives arrows only for a recognised dialog whose text names nothing paid |
+| Never spend beyond the allocation the accounts already include; no paid add-on, ever | The only keys foremAIn sends a session are Escape, Enter, `/exit`, the resume line, a fixed continue text, the focus prompt (46.8), and the arrows that answer one of the four move dialogs of 31.3.1; `capacity::keys_are_free` refuses a menu digit, an arrow, or text naming credits, funds, upgrades or purchases, and `capacity::answer` gives arrows only for a recognised dialog whose text names nothing paid |
 | Keep headroom for leads and reviewers | Leads move last; an account is a target only below the ceiling (default 90%) and under the lane cap (default 12 live sessions) |
 | Balance before the limit, not at it | Sessions leave an account at the pre-emption line (default 95%) at their next quiet moment |
 | Name the bottleneck; add no lanes upstream of it | The planner (31.4) does not add coding lanes while their reviewer's queue is at its cap; it proposes relieving the constraint instead |
@@ -3358,7 +3361,7 @@ One JSON file per session in `${XDG_STATE_HOME:-~/.local/state}/foremain/continu
 |---|---|---|
 | Dispatcher step `continuity.record` | `SessionStart` and `UserPromptSubmit` record or refresh (facts re-read at most every 10 minutes per session); `SessionEnd` closes only when a person ended the session (`prompt_input_exit`, `logout`, `clear`): a restart ends a session with no hook, or with `other` | written |
 | `foremain sessions ledger record` | Launchers and sessions: role, owner, brief, loop, watchers, doing, next step. On an existing entry only the fields given change | written |
-| `foremain sessions ledger seed` | Once, to adopt the sessions already running on a computer: Claude Code's live registry, each process's `CLAUDE_CONFIG_DIR` and `TMUX_PANE`, the brief named in its launch prompt | written |
+| `foremain sessions ledger seed [--tmux <session> \| --all] [--owner <who>]` | To record the sessions running now, and to adopt those something else started, once or before each `foremain hunt` (49): Claude Code's live registry, each process's `CLAUDE_CONFIG_DIR`, and its tmux window, asked of the server its `TMUX` names and only when that pane runs the process. Plain `seed` records every session and adopts none. `--tmux` adopts the sessions in that tmux session and records no other; `--all` adopts every one, a person's own too. An adopted session's entry gets the brief named in its launch prompt (the first Markdown path that is not a file named after a session id, which is a handoff's resume note) and, with `--owner`, that owner when it has none; `--owner` needs `--tmux` or `--all` | written |
 | `foremain sessions ledger close` | The close-out; a person | written |
 
 | Rule | Why |
@@ -3691,7 +3694,7 @@ Every control has a test that runs without a person, and the same result every r
 | C13 phone device revoke | `revoked_devices_stop_at_once_and_conflicts_are_reported` in `crates/foremain-serve/tests/server.rs`; `pair_status_revoke` in `serve_cli.rs` | A revoked device's next request gets 401 with no restart | every PR | written |
 | C14 machine revocation, send side | The same test | Events signed by the removed key are refused from the reload on, before and after the restart | every PR | written; passing |
 | C15 forge credential revocation | `a_revoked_forge_token_fails_closed` in `crates/foremain/tests/forge_live.rs`, in the Forgejo CI job: a user and a token are made through the API, the token works, it is deleted on the server, and the forge client is called twice more with it | Both calls are refused as an authentication failure whose fix names `FOREMAIN_FORGE_TOKEN`; no retry, no cached value lets a call through. Measured 5 December 2026 against Forgejo 17.0.1: passing. The same through the `secrets` provider is designed | every PR | written; passing |
-| C16 retention | `nothing_older_than_the_period_remains_in_any_store` in `crates/foremain/tests/retention.rs`: fixtures in every store of 39.10, each with a line from before the period and one inside it, in that store's own time format, plus a bus archive and a ledger month wholly before it | With no period nothing is removed; a dry run lists the 12 files with older lines and changes nothing; `--apply` with `retention.days` from the user config leaves no older line in any store and every newer one; a second run finds nothing | every PR | written; passing |
+| C16 retention | `nothing_older_than_the_period_remains_in_any_store` in `crates/foremain/tests/retention.rs`: fixtures in every store of 39.10, each with a line from before the period and one inside it, in that store's own time format, plus a bus archive and a ledger month wholly before it | With no period nothing is removed; a dry run lists the 13 files with older lines and changes nothing; `--apply` with `retention.days` from the user config leaves no older line in any store and every newer one; a second run finds nothing | every PR | written; passing |
 | C16 team period, daily | `the_team_s_period_is_enforced_daily_by_the_keeper_with_one_audit_line_per_run` in `crates/foremain/tests/retention.rs`; `catch_up_never_asks_for_events_older_than_the_retention_period` in `crates/abusd/src/core.rs` | The team directory's 30 days win over the person's 90; one keeper pass removes every older line and keeps every newer one; it writes one `retention.run` audit line with the lines removed per store and no line text; a second pass the same day does not run; a run by hand writes one more line. A catch-up or repair query never reaches before the period, read from the user config and the applied directory | every PR | written |
 
 ### 39.6 Redaction (written)
@@ -3798,6 +3801,7 @@ A person or team sets one retention period, and `foremain retention --apply` lea
 | `foremain/serve/actions.log`, `foremain/foremain.log`, `foremain/deliver.log`, session activity streams `foremain/sessions/*.events.jsonl` | Capped at 256 KB | Older lines removed |
 | Bus hops spool and otel spool `foremain/otel/*.jsonl` | Kept near 4 MB | Older lines removed |
 | Usage ledger `foremain/usage/ledger-YYYY-MM.jsonl`, peripheral `foremain/peripheral/resources.jsonl` | No limit | Older lines removed; ledger months wholly older deleted |
+| Coordination events `foremain/dag/coupling/events.jsonl` (51.10) | No limit | Older lines removed; `model.json` keeps the counts learned from them |
 | Session registry, maps | Pruned after 7 days | Unchanged |
 | Answered and dismissed asks | Pruned after 1 day | Unchanged |
 | Health files, converge state, devices, keys | Current state only | Unchanged |
@@ -4037,13 +4041,15 @@ Under the form, each running session this device started has a card: its id, rep
 
 ## 43. The work graph and its reconciler
 
-**Status:** written: the graph format and its validation, predicate evaluation, the critical path and times, the three outcomes and the escalation ladder, `foremain dag validate|status|reconcile|approve`, the keeper's pass and the lens panel, with unit tests (`crates/workgraph/` for the format, validation, plan and reconciler, no I/O; `crates/foremain/src/dag/` for the readers, effects and commands) and an end-to-end test on a fake GitHub, a real local repository, a relay folder and fake sessions (`crates/foremain/tests/dag_e2e.rs`). Also written: kinds of work with a fitted duration model, staleness as a probability, the Monte Carlo forecast and the probe rule for long runs (docs/workgraph.md). Granted actions beyond wake, reassign and raise (queueing a merge, starting or cancelling a relay job) are designed, not built. Surprise in bits per node under the plan's forecast, calibration per kind, drift over the program with its daily trend in `drift.jsonl`, `foremain dag drift`, and the actual layer's pull-request reader (opening time, required checks from rulesets and branch protection, review verdicts at the head) are written; so are the differences `red_twice`, `refresh_unprobed`, `owner_down`, `order_unacked`, `lead_down`, `claimed_not_verified` and `untracked_order`, and `foremain dag order`, `foremain dag claim`, `foremain dag take`, root-cause items with `foremain dag rootcause close`, re-delivery of an unacknowledged order, and the merge-queue entry of each open pull request, and stage claims read from the bus; the remedy loop beyond the ladder is designed, not built (docs/drift.md).
+**Status:** written: the graph format and its validation, predicate evaluation, the critical path and times, the three outcomes and the escalation ladder, `foremain dag validate|status|reconcile|approve`, the keeper's pass and the lens panel, with unit tests (`crates/workgraph/` for the format, validation, plan and reconciler, no I/O; `crates/foremain/src/dag/` for the readers, effects and commands) and an end-to-end test on a fake GitHub, a real local repository, a relay folder and fake sessions (`crates/foremain/tests/dag_e2e.rs`). Also written: kinds of work with a fitted duration model, staleness as a probability, the Monte Carlo forecast and the probe rule for long runs (docs/workgraph.md). Granted actions beyond wake, reassign and raise (queueing a merge, starting or cancelling a relay job) are designed, not built. Surprise in bits per node under the plan's forecast, calibration per kind, drift over the program with its daily trend in `drift.jsonl`, `foremain dag drift`, and the actual layer's pull-request reader (opening time, required checks from rulesets and branch protection, review verdicts at the head) are written; so are the differences `red_twice`, `refresh_unprobed`, `owner_down`, `order_unacked`, `lead_down`, `claimed_not_verified` and `untracked_order`, and `foremain dag order`, `foremain dag claim`, `foremain dag take`, root-cause items with `foremain dag rootcause close`, re-delivery of an unacknowledged order, and the merge-queue entry of each open pull request, and stage claims read from the bus; the remedy loop beyond the ladder is designed, not built (docs/drift.md). `foremain dag status` names the efforts of its nodes when `status.efforts` is set (50.5).
 
 Work handed between agents stalls without anyone noticing. An agent acts only when something prompts it; a bus message waits for the receiving session's next prompt, so it never wakes an idle one; and a watcher fires on an event, never on the absence of one. So an assignment sits unclaimed, a run passes and nobody records it, a merge queue sits empty, and the hours a plan expected go by with nothing produced, until a person asks. A rule or a broadcast to the agents does not fix this, because it depends on an agent remembering it at the right moment.
 
 The work graph moves that memory out of the agents. A program's expected work is a file: each piece of work is a node with an owner, the nodes it waits for, and a test that says, without a model, whether it is done. A deterministic loop, run by the keeper, reconciles the file against what can be observed (pull requests, CI runs, relay jobs, commits, bus messages, sessions) and acts on one thing only: expected work with nothing produced for longer than the graph allows. No model runs in the loop.
 
 Section 41 keeps the practice of working one program with many sessions by agreement; the work graph checks one of its hourly questions by itself, that every open piece of work has an owner and something moving, and raises the rest to a person. It enforces none of 41's other rules.
+
+The actual layer over the same nodes, the shadow graph of what really happens, is described in [drift.md](drift.md). The failure modes it and the zombie hunter are built to detect and prevent, each with its signal, threshold and owning mechanism, are in [failure-catalog.md](failure-catalog.md), with a machine-readable copy in [failure-catalog.yaml](failure-catalog.yaml).
 
 ### 43.1 The graph file
 
@@ -4107,7 +4113,7 @@ GitHub reads use the read token in the environment variable `dag.token_env` name
 | 4. Observe | For each ready node (every dependency done, itself not done): its artifacts since it became ready, from the readers (43.5) |
 | 5. Decide | One outcome per ready node (43.6) |
 | 6. Act | Granted actions; suggestions (43.7); every action and outcome change is a line in the audit log |
-| 7. Write | The state, `status.json` for `dag status` and lens, and one bus line on topic `dag` when an outcome changed |
+| 7. Write | The state, `status.json` for `dag status` and lens, and one bus line on topic `dag` when an outcome changed. A graph with `grants: []` posts nothing: its outcome changes are in the audit log and `status.json` only |
 
 ### 43.4 Critical path and times
 
@@ -4152,6 +4158,8 @@ The timers above apply to a node with no `kind`. A node that names a kind of wor
 ### 43.7 Suggestions and grants
 
 The critical path orders what the reconciler suggests, never what it does unasked. Each pass lists, most critical first: green, approved pull requests of ready `pr_merged` nodes, to be queued for merge; queued relay jobs of ready `relay_job_exit0` nodes, to take the next slot; silent nodes whose rung needs a grant the graph does not give. Suggestions appear in `dag status`, in lens and in the bus line; nothing merges, cancels or starts a run. The grants that exist are `wake`, `reassign` and `raise`; a grant to merge or to start a relay job is designed, not built.
+
+Suggestions for separating work that blocks other work, and the estimates behind them, are section 51 (designed).
 
 ### 43.8 State, audit and attribution
 
@@ -4259,7 +4267,7 @@ moves/<id>.yaml                      a failover move: plan, approval, result (fl
 rescues/<machine>/<lane>.yaml        what a returning machine rescued (fleet-rescue.v1)
 ```
 
-**Who writes what.** A machine writes only `machines/<itself>.json`, its own register files, its own rescue records, and the files of lanes whose lease it holds. A lease changes hands only through a move or an expired-lease take (45.4). Most files therefore have one writer. Two files can have two: a lease, when two machines take it at once or a move transfers it, and a move record, which the proposer writes and whichever machine approves it rewrites.
+**Who writes what.** A machine writes only `machines/<itself>.json`, its own register files, its own rescue records, and the files of lanes whose lease it holds. A lease changes hands only through a move, an expired-lease take (45.4) or a placement (48.5), which writes a lease for the machine it chose. Most files therefore have one writer. Two files can have two: a lease, when two machines take it at once or a move transfers it, and a move record, which the proposer writes and whichever machine approves it rewrites.
 
 **Sync.** The clone lives at `${XDG_STATE_HOME}/foremain/fleet/`. The keeper syncs it every 60 seconds: fetch, replay this machine's uncommitted changes as one commit on the fetched tip, push without force, and on a non-fast-forward rejection fetch and replay again, up to three attempts. This is the loop issue claims use without a forge (21.5). A replay that conflicts is settled, never left half done: the remote's version of the file wins, so the machine that pushed first keeps its write, with one exception: of two versions of a move record, an applied one wins over a proposed one. The sync names each file whose local change it dropped. No conflict leaves a commit in the clone that cannot be replayed, so one conflict never stops a machine's later syncs. `foremain fleet sync` runs one sync now. `foremain fleet path` prints the clone's directory, where a person edits briefs and registers with any editor; the next sync pushes them.
 
@@ -4297,7 +4305,7 @@ When a machine has been severed for `fleet.failover_after` (default 12 h), forem
 
 **One proposer.** Only one machine proposes: the live machine whose name sorts first. That keeps the fleet from producing one offer per machine. A severed machine that holds no lease gets no plan.
 
-**The plan.** For each lane leased to the severed machine, the plan names a target machine chosen by capacity (45.7). It also carries the lane's brief, its branches with those the repository's remote no longer has marked (read with `git ls-remote`), its pull requests as the lease lists them (their state read from the forge is designed), the last lines of its status log, and its last session rows from the severed machine's heartbeat. Lanes with no machine that has room are listed as `no room`. The plan is written to `moves/<id>.yaml` as `proposed` and raised as an ask in the needs-you queue, so it reaches a terminal, lens or the phone (11).
+**The plan.** For each lane leased to the severed machine, the plan names a target machine chosen by capacity (45.7). It also carries the lane's brief, its branches with those the repository's remote no longer has marked (read with `git ls-remote`), its pull requests as the lease lists them (their state read from the forge is designed), the last lines of its status log, and its last session rows from the severed machine's heartbeat. Lanes with no machine that has room are listed as `no room`, with each machine's reason. The plan is written to `moves/<id>.yaml` as `proposed` and raised as an ask in the needs-you queue, so it reaches a terminal, lens or the phone (11).
 
 **Approval.** Answering the ask `approve` on the proposing machine, or running `foremain fleet failover apply <id>` on any machine, approves the plan; the proposer's keeper applies an approved ask on its next heartbeat. With `fleet.auto_approve: true`, a plan is approved when it is proposed. A move is proposed once per silence: the keeper proposes again only after the machine has written a newer heartbeat and fallen silent again. An approval can come hours after the plan, so applying checks the machine again: when it has written a heartbeat newer than the one the plan read, the move is refused as stale; a lane whose lease was renewed after the plan was proposed, or whose owner or generation changed, is skipped and named.
 
@@ -4306,7 +4314,7 @@ When a machine has been severed for `fleet.failover_after` (default 12 h), forem
 - the harness (Claude Code, or Codex CLI with `lane start --harness codex`), in a terminal tab named after the lane, with a first prompt of the brief, where the lane ran before, its rescue branch, and `foremain lane show <lane>`
 - the account with the most room (45.7)
 
-A lane whose plan or apply skipped it (no room, or a lease that changed since the plan) stays where it was, and the apply names it. Applying moves only a lease still at the generation the plan read. The keeper starts each moved lane once per lease generation; `foremain lane start <lane>` starts one by hand, and `--no-launch` prepares the checkout and launcher without opening a tab.
+A lane whose lease changed since the plan stays where it is, and the apply names it. A lane with no room also stays with the severed machine, and the apply names it with each machine's reason. It waits for room as a restart waits (48.4): the proposer's keeper places it again at each fleet sync, and when a machine has room the lane's lease moves there as the plan would have moved it, and the move records the target. Approving a move approves that later placement too. The lane is named again only when a machine's reason changes; a change in its numbers alone (a load, a heartbeat's age) is not named. It stops waiting, and the keeper says so once, for the reasons apply skips a lane: its lease changed since the plan (`lane take` elsewhere, `lane start --on`), or the severed machine renewed it after the plan (a person there ran `lane take`, which keeps the generation and writes no heartbeat). It also stops when the severed machine writes a newer heartbeat. `foremain fleet status` counts a move's lanes that still wait for room. Applying moves only a lease still at the generation the plan read. The keeper starts each moved lane once per lease generation; `foremain lane start <lane>` starts one by hand, and `--no-launch` prepares the checkout and launcher without opening a tab.
 
 ### 45.6 The severed machine's return
 
@@ -4327,7 +4335,7 @@ Each heartbeat carries the machine's capacity:
 
 The heartbeat's `capacity` holds the slots, the lanes held now (this machine's unexpired leases), the free disk of the filesystem holding the home directory, whether any headroom item (30.8) is critical, the five-minute load per core, and each account's used percent, whether a limit is used up, and its sessions. `foremain fleet status` shows free slots and free disk per machine.
 
-**Placing a lane.** A machine is a candidate when it is live, its headroom is not critical, it has at least `fleet.min_disk_gib` free (default 20), it has a free slot, and at least one of its accounts has room under the ceiling (a machine that read no account's usage stays a candidate, unless every account it lists is used up). Lanes go to the candidate with the most free slots, then the most account room, then the lowest load per core, and no machine receives more lanes than it has free slots. A lane starts on the account with the most room on its target machine (31.4).
+**Placing a lane.** A machine is a candidate when it is live, its headroom is not critical, it has at least `fleet.min_disk_gib` free (default 20), it has a free slot, and at least one of its accounts has room under the ceiling (a machine that read no account's usage stays a candidate, unless every account it lists is used up). Which candidate a lane goes to, and on which account, is the placement rule (48.4): the most headroom by measured load, for every lane start and restart.
 
 ### 45.8 Commands
 
@@ -4378,6 +4386,147 @@ Each step is one pull request with its tests.
 | FL5 | The failover offer: `fleet-move.v1`, the plan, the ask, approval and auto-approval, applying the move, and targets starting lanes with `lane start` |
 | FL6 | Return: `fleet-rescue.v1`, the lease check before resuming, standing down, rescue branches and records, and folding a rescue in |
 | FL7 | A simulated fleet test: three machines on one local remote, each driven only by `foremain sessions keeper run --once`, with durations in seconds; one stops writing its heartbeat, the plan is proposed once by the first live name and applied by policy, the leases move, each lane starts on a machine with a free slot, and the silent machine returns, stands down and rescues its unpushed work |
+
+## 46. Hunger and goldilocks: how hard the capacity is used
+
+**Status:** written: the setting, `foremain hunger`, `hunger set` and `hunger history` (46.2, 46.3, 46.5), the goldilocks pass (46.4), which proposes and logs in shadow mode, and acting on lanes with `hunger act on` (46.7): starting lanes for ready work and closing idle lanes that hold nothing; and keeping focus lanes going (46.8); unit tests in `crates/workgraph/src/hunger.rs`, `crates/workgraph/src/goldilocks.rs`, `crates/foremain/src/hunger_cmd.rs`, `crates/foremain/src/hunger_act.rs` and `crates/foremain/src/focus.rs`. Designed: adding and removing work machines, CI runner pool bounds, teams, and the page (46.6). `foremain hunger` names the efforts of its work and lanes when `status.efforts` is set (50.5).
+
+A team running many sessions on several machines and accounts has to decide, all day, how much work to run at once. Too little leaves machines and paid usage idle while ready work waits. Too much throttles machines until every session on them slows down, or spends an account's usage window in an hour and leaves it empty for the rest of the day. **Hunger** is the one setting that says how hard foremAIn uses what it has. **Goldilocks** reads that setting, the machines' heartbeats and the work graph's ready work, and proposes what to start, hold, add, hand off or stop, so that each machine and account carries a steady load: neither idle nor overloaded, and no bursts unless the setting allows them.
+
+foremAIn ships no deployment values. Each deployment states its own limits in the `hunger:` section of its config: how many machines, which accounts, what spend. Every level stays under those limits.
+
+### 46.1 Terms
+
+| Term | Meaning |
+|---|---|
+| level | one of `off`, `low`, `medium`, `high`, `max`: a preset of the values below |
+| value set on its own | one value of a level replaced by `hunger set --<value>`; the level's other values stay |
+| limits | the `hunger:` section of the deployment's config: the most any level may use |
+| allowed | what the level and the values set on their own permit, each held under the limits |
+| band | the load per core (5-minute load average) a machine is held within; below `low` it has room, above `high` it gets no new lane |
+| ready work | a work graph node (43) whose dependencies are met and that no live session or person holds |
+| card | one proposal: start, add machine, hold, offer, hand off, stop |
+
+### 46.2 Levels
+
+| Level | New lanes | Work machines | Live sessions per account | No new lane on an account past | Bursts |
+|---|---|---|---|---|---|
+| `off` | none; running lanes finish | none added | 0 | - | no |
+| `low` | yes | 1 | 2 | 50% of its fullest usage window | no |
+| `medium` | yes | those already up | 4 | 70% | no |
+| `high` | yes | one more than are up | 8 | 85% | in `burst_windows` |
+| `max` | yes | up to `max_machines` | 12 | 90% | yes |
+
+A new install has no setting, which is `off`. `hunger set <level>` starts from that level's values and drops any value set on its own; `hunger set --max-lanes-per-account 3` with no level changes that one value and keeps the level. `0` is refused as a value: `off` is what stops new lanes.
+
+**Limits win.** For every value, the smaller of what is allowed and the limit is used, `max` included, and `foremain hunger` lists each value the limits lowered. No level or value adds a machine unless the limits set both `max_machines` and `spend_cap_usd`: without a spend cap the machines allowed stay at those up, and `foremain hunger` says so. No level or value raises the spend cap past the limit.
+
+**Without bursts**, a pass proposes at most one start per account, so work ramps up one lane per account per minute rather than all at once.
+
+### 46.3 The setting and the limits
+
+**The setting** is one JSON line per change in `registers/hunger/<machine>.jsonl` of the fleet store (45.2): the time, the machine that set it, the level, and the values set on their own. The setting in force is the newest line of all machines' files. Each machine writes only its own file, so two machines setting it at once never conflict; the later one is in force. A change's time is always after the current setting's, so a machine with a slow clock still takes effect. Two machines that each set it before seeing the other's line are ordered by their clocks, so the one whose clock is ahead wins. A file with a line that does not parse is an error naming the file and line, since skipping it could bring an older setting back. Without `fleet.repo`, the file is `${XDG_STATE_HOME}/foremain/hunger/registers/hunger/<machine>.jsonl`.
+
+`hunger set` syncs the fleet store before it reads the current setting and after it writes. When the remote cannot be reached it says so, writes the line locally, and the keeper's next sync shares it.
+
+**The limits** are the `hunger:` section of `config.yaml`:
+
+| Key | Meaning | Default |
+|---|---|---|
+| `max_machines` | most work machines, counting every one that is up, not only those goldilocks added | none: no machine is added beyond those up |
+| `max_lanes_per_account` | most live sessions on one account | none: the level's value |
+| `accounts` | the accounts new lanes may use | empty: every signed-in account |
+| `spend_cap_usd` | monthly spend on all work machines, US dollars (below) | none: no machine is added |
+| `burst_windows` | UTC windows such as `22:00-06:00` in which `high` starts lanes in bursts. They shape that level only and are not a limit: `max` and `hunger set --burst on` start in bursts at any hour | none |
+| `idle_after` | how long a session is idle before a hand-off or stop is proposed | `2h` |
+| `band` | `low` and `high` load per core | `0.4` and `0.9` |
+| `machine_bands` | a machine's own band, by name | none |
+| `focus_prompt` | what an idle focus lane is told (46.8), one line | the built-in line |
+
+**Spend** is read from what each work machine declares: its instance type's hourly price in the deployment's work-host module, times the hours it has been up this month, summed over all work machines. In shadow mode a pass proposes `add machine` only when a cap is set; comparing that spend with the cap comes with acting (46.6).
+
+A value that cannot be used (a window that is not `HH:MM-HH:MM`, a negative cap, a band whose `low` is not under its `high`) is refused with its key named.
+
+### 46.4 One goldilocks pass
+
+**Inputs.**
+- Machines: every live machine's heartbeat in the fleet store (45.3), this machine's taken fresh. Each carries its cores' load, free disk, whether any headroom item is critical, its slots and leased lanes, its session rows (busy or idle, idle since when, what each holds or waits on), and the accounts signed in on it with their usage.
+- Accounts: summed over machines by name. `default` is each machine's own account, so it is counted per machine (`default@host-a`). An account whose usage is not read has no room: foremAIn does not start work on usage it cannot see.
+- Ready work: the last pass's `status.json` of each `dag.graphs` program (43). A node is ready when its outcome is open (on track, diverged or silent), its predicate was read, and nothing holds it: it is unassigned, or it has gone silent with no live session on it. Work a person owns is theirs and is never proposed. A status over an hour old is not read and is named. With no program configured, ready work is shown as not known.
+
+**Decisions**, in this order:
+
+1. **Machines.** A machine over its band's `high`, critical, or under `fleet.min_disk_gib` free gets no new lane (`hold`, with the reason). Its free slots are its slots minus its lanes or busy sessions, whichever is more, since a session started by hand holds no lease and still takes a slot. Only the allowed number of machines take lanes; under fewer than are up, lanes stay where most already run.
+2. **Starts.** Each ready item, most urgent first (the critical path, then least slack), gets a `start` card on the machine and account the placement rule chooses (48.4), each card of the pass counting as pending for the next. An item that coordination holds (51.8) gets a `hold` card naming what it would wait for, and an `offer` card to the session that owns that work; in shadow mode for holds, the default, it keeps its start.
+3. **Ready work left over** gets one card saying why it waits: no account has room, one start per account per pass, no account with room is signed in on a machine with a free slot, every allowed machine is full, or no spend cap allows another machine. When adding a machine is all that stands in its way and the limits permit one, the card is `add machine`.
+4. **Idle sessions.** A session idle past `idle_after` that holds nothing gets `stop`. One that holds open work (uncommitted or unpushed changes, an open branch) gets `hand off`: push or pass the work on first, never close it. One waiting on something still alive, working, or recently active is left alone. The zombie hunter's rule (49.2), written in `foremain hunt`, replaces this step in HZ4 (designed), so both use one: a `wake` card for a wait that has ended, and only sessions foremAIn started.
+
+### 46.5 Shadow mode and what a person sees
+
+The keeper runs a pass every minute, after the fleet store's sync, on one machine only: the proposer of 45.5, or the single machine when there is no fleet store. It appends the pass to `${XDG_STATE_HOME}/foremain/hunger/goldilocks.jsonl` when its proposals differ from the last line (the loads and ages in the reasons change every pass and do not count). Retention (39.10) keeps that log trimmed; it never trims the setting's register. In this mode nothing starts, stops or posts.
+
+`foremain hunger` shows, in order: the level ladder with the current level marked; who set it and when, with any value set on its own; what is allowed (machines with how many are up, lanes per account, the usage ceiling, bursts, the spend cap) and each value the limits lowered; the accounts table (sessions, usage, and room or why not); the machines table (standing against the band, load per core, band, busy, idle, free); the ready work and anything not read; and the proposals, the first 12, or all with `--all`. `--json` prints the same as the `hunger` output (v1). `hunger history` lists every change, oldest first.
+
+Acting is turned on with `foremain hunger act on` (46.7) once a week of its logged proposals matches what the people running the work did by hand.
+
+### 46.6 Machines, CI runners and teams (designed)
+
+Each kind of capacity is changed through one provider interface, so the decision stays in foremAIn and the deployment supplies the means:
+
+| Capacity | Provider | What goldilocks sets |
+|---|---|---|
+| lanes on machines that are up | `foremain lane start --place` (48.5) and a matching stop on every machine: written (46.7) | which ready item starts on which machine and account; which idle session is stopped; hand-offs stay proposals |
+| work machines | a Terraform module and an Ansible role that the deployment vendors from a foremAIn release, with its own values | how many work machines run, between none added and `max_machines`, under `spend_cap_usd`, by opening a change in the deployment's repository (below) |
+| CI runners | the deployment's runner pool, which scales itself on its queue length | the pool's floor and ceiling only |
+| teams | the team directory (20) | which teams' accounts new lanes may use |
+
+**Work machines are changed through the deployment's repository.** Goldilocks holds no cloud credentials. To add or remove a machine it opens a change in the deployment's repository that adds or removes one work-host instance, and stops there: a person reviews and applies it. Every machine it adds sets `retire_after`. To remove a machine it first proposes stopping it with its disk kept; it proposes destroying the machine only once `retire_after` has passed or a person says to.
+
+Acting keeps every rule of 46.4: a session holding open work is handed off before it is stopped and is never closed with work on it; an added machine needs both limits set; bursts only as the level allows. Each action is recorded with the card it carried out. The page is one status view with the level as a single control and the limits it implies beside it, in the house style, light and dark.
+
+### 46.7 Acting on lanes
+
+When acting is on, the keeper carries out goldilocks' `start` and `stop` cards itself: it starts a lane for ready work on the machine and account the placement rule chose, and it closes a lane's session that has sat idle holding nothing. `hand off`, `hold`, `offer` and `add machine` cards stay proposals for a person.
+
+**The switch.** `foremain hunger act on` and `foremain hunger act off` append a line to the setting's register (46.3) that keeps the current level and values and sets `act`. `hunger set` carries the current `act` forward, so changing the level never turns acting on or off. With no line that sets it, acting is off and the pass runs in shadow mode (46.5). `foremain hunger` shows `acting: on` or `shadow mode`, with who set it and when, and `hunger history` lists each change. The level still bounds what acting does: at `off` no new lane starts (48.4).
+
+**Which work may start.** A `start` card is carried out only when its program grants `start` in its work graph (`grants`, 43); a program that does not is left to people, and its card says so. A graph names the repository a lane works in with `repo` (a remote URL or a path), and a node may name its own `repo` and `branch`. Ready work gets a `hold` card that says why, never a start, when its node and graph name no repository or one git cannot clone (a bare `owner/name`), when it names a branch in a repository without an owner and name for the lease to guard it in (45.4), or when a lane cannot carry its name (below).
+
+Acting places lanes through the fleet store, so it needs `fleet.repo`: without one, nothing is started or closed, and `hunger act on` says so.
+
+**Starting.** The machine that runs the pass (46.5) carries out each `start` card as `lane start --place` does (48.5), with the card's target and account, on every pass rather than only when the cards changed:
+
+1. The lane is named `<program>.<node>`. Its lease records the repository and the branch.
+2. The lane's `brief.md` in the fleet store is written before the lease: the node's title, its `step` when set, what marks it done (its predicate in words), and the program. The keeper that starts the lane sends the brief as the first prompt. Beside it, `node` names the work node, `<program>/<node>` (open nodes, below).
+3. The lease and the placement line are written in one sync; the target's keeper starts the lane (48.5).
+
+Ready work whose lane already has a lease, on any machine, is taken: the pass leaves it out of the ready list, so it is started once. A lane released by a person frees its node for a later pass while the node is still open; hunger never releases a lane whose node is open (below).
+
+**Open nodes.** A lane holds its work node while the node is open, so an idle session of it is handed off, never closed, and closing and starting the same node again cannot loop. The fleet store's `lanes/<lane>/node` names the node. The machine that runs the pass keeps these marks in line with each program's last pass, for every lane with a lease, whether or not it acts: a lane owns a node named for it (`<program>.<node>`), one whose owner is `lane:<lane>`, and one whose owner is `session:` with the id, label or tab of a session carrying the lane in its machine's heartbeat, the same match as 49.2. A lane that owns an open node is marked with it; the mark is removed when every node it owns is done, or when its node is gone from a pass read; a program whose pass was not read leaves its marks. A session carrying a marked lane holds `open node <program>/<node>`, so goldilocks gives it `hand off` (46.4), on its own machine and in the cards.
+
+**Stopping.** Every machine's keeper, not only the one that runs the pass, carries out `stop` for its own sessions, since only the machine a session runs on can close it. It closes a session only when all of these hold at that moment:
+
+- it carries a lane whose lease this machine holds; a session a person started without a lane is never closed;
+- it, and every other session carrying the lane, has been idle past `idle_after`, waits on nothing and holds nothing, its lane's open work node included: the session would get a `stop` card (46.4), never a `hand off`. This is the rule of 49.2, a session with open work is handed off and never ended, with one exception: the lane's lease alone is not open work here, since closing releases it;
+- its folder holds no open work, read again just before closing: no uncommitted change and no commit on no remote. A folder whose git read fails is not judged, and the session stays.
+
+Closing reads each session's process and its start time, then releases the lane's lease, so no keeper restarts the lane (48.5). It then reads the folders and the sessions again. Only when every session is the same process and still meets the conditions above does it end them: TERM to the process, which must be gone within 10 seconds, then its tmux pane. The pane is asked of the session's own tmux server, named by `TMUX` in the process's environment, and closed only when the pane's process is the session's process or one of its ancestors: pane ids repeat across servers, and a process started from a pane but not in it inherits its starter's `TMUX_PANE`. A session that turned busy, a process that changed or does not end, or a folder with open work leaves the session running and the lease taken back, unless another machine took the lane meanwhile; the outcome says `not closed` and why. A lease that cannot be released leaves the session running, and a release whose second sync fails puts the lease back in the clone, so this machine still holds the lane it runs.
+
+**What is recorded.** Each action appends one line to `${XDG_STATE_HOME}/foremain/hunger/acted.jsonl`: the time, the card, and what happened (`placed on <machine>`, `closed`, or why it was not carried out). An action that fails is tried again on every pass and logged only when its outcome changes. Each start and each stop posts one line on the bus's `capacity` topic. Retention (39.10) trims this log as it does `goldilocks.jsonl`. The keeper's `hunger` log line says `acting` or `shadow mode`.
+
+### 46.8 Keeping focus lanes going
+
+A focus lane is one the people running the work want never to sit idle. `foremain hunger focus add <lane>...` names lanes, `focus remove <lane>...` drops them, and `foremain hunger focus` lists them. A lane is named by its lease's lane or by its tab, so a session started without a lease can be one. The list is part of the setting (46.3): every change keeps it, `hunger set` and `hunger act` included, and every machine reads the same one. It holds at every level, at `off` too, since a focus lane is a lane already running, and it needs neither acting (46.7) nor `fleet.repo`.
+
+On each pass, every machine's keeper looks at the focus lanes running on it. When every session of the lane has been idle for 10 minutes, it reads the lane's window and does one of these:
+
+| The window shows | The keeper |
+|---|---|
+| the harness's prompt, empty, or holding only the suggestion Claude Code draws dim in it | types the focus prompt and sends it |
+| the prompt with typed text, unchanged for 10 minutes | raises one ask that shows the text; it neither sends it nor types on top of it |
+| a question, a permission, any dialog or the usage-limit menu | leaves it |
+
+The same lane is prompted at most once in 18 minutes. A lane that is working is never typed into. In tmux the keeper reads the window with its styles (`capture-pane -e`) and drops what is drawn dim, the suggestion Claude Code shows in an empty line or after a typed start; in iTerm2 all text in the line counts as typed. After three prompts in a row with no progress, the keeper stops prompting the lane and raises one ask, with the answers to give it work or take it off focus. Progress is a change in the lane's checkout (its commit, changed files and diff size) or a new tool call in the session's transcript, so a lane that reviews or works in another folder counts as moving. The keeper prompts the lane again once either changes (F46 in `workgraph-failure-modes.md`). The focus prompt says to do the next step, to do other independent work while waiting on a review, CI or another lane, and to answer blocking reviews first; `hunger.focus_prompt` in the config replaces it with the deployment's own line. Acting never closes a focus lane as idle (46.7). Each prompt is a line in the keeper's log. The keeper reads Claude Code's prompt in tmux and iTerm2 windows; a focus lane in another harness or terminal is left alone.
 
 ## 47. Work hosts and runner pools as code
 
@@ -4493,7 +4642,7 @@ Fixed, not inputs: IMDSv2 required; the instance role denied parameter and secre
 
 | Part | Test |
 |---|---|
-| `work-host`, `runner-pool` | `terraform validate` and `terraform test` with mocked providers: no inbound rule by default, IMDSv2 required, a passed `retire_after` and an empty `admin_principals` refused, a public repository refused by `runner-pool` |
+| `work-host`, `runner-pool` | `terraform validate` and `terraform test` with mocked providers: no inbound rule by default, IMDSv2 required, a passed `retire_after` and a deny policy attached to nothing refused, a public repository refused by `runner-pool` |
 | `work_host` role | Applied twice in CI to a fresh Ubuntu container with systemd; the second run changes nothing; `foremain host check` reports nothing missing and nothing undeclared |
 | `foremain host check` | Fixture machines (a directory tree with unit files, scripts and a crontab) with known undeclared pieces; a credential path is never read |
 
@@ -4506,3 +4655,540 @@ Fixed, not inputs: IMDSv2 required; the instance role denied parameter and secre
 | WH3 | `work_host` role and its container test | designed |
 | WH4 | `foremain host check` | designed |
 | WH5 | `runner-pool` module, with the bounds interface agreed with section 46 | designed |
+
+## 48. Placement: where a lane starts and restarts
+
+**Status:** PL1 and PL2 written (48.7): the rule, the placements register, `lane place`, `lane start --place|--on`, `lane restart`, and the keeper starting a lane placed on its machine. PL3, the simulated fleet test, is designed, not built. `lane start --place` needs `fleet.repo`; the single-machine case of 48.5 is designed, not built. `lane place` names the lane's efforts when `status.efforts` is set (50.5).
+
+Every lane start and restart goes to the machine and account with the most measured headroom that the hunger setting (46) allows. One rule makes that choice for every path that starts a lane: a person's `lane start`, goldilocks' start cards (46.4), the failover plan (45.5) and a lane restarted after a hand-off. The rule reads only the fleet store, so placing a lane never waits on another machine over SSH, and the target machine starts the lane itself through its lease (45.4). It replaces interim scripts that score each host over SSH as (cores − load) / cores − 0.01 per session and start the lane there in tmux.
+
+### 48.1 Terms
+
+| Term | Meaning |
+|---|---|
+| placement | the choice of a machine and an account for one lane, recorded in the fleet store |
+| new lane | a lane with no lease yet |
+| restart | a lane that already has a lease: a failover move, or a lane whose session ended (a hand-off, a crash) and starts again |
+| headroom | how far a machine's load per core is under the `high` of its band (46.1), after the lanes placed on it that its load does not show yet |
+| pending | a placement whose lane the target's heartbeat does not show running yet |
+
+### 48.2 Who asks for a placement
+
+| Caller | What is placed | Status |
+|---|---|---|
+| `foremain lane start <lane> --place` | a new lane, or a restart of a lane this machine holds | written |
+| `foremain lane restart <lane>` | a restart: the lane's session has ended, and the lane may go to another machine | written |
+| goldilocks (46.4) | each `start` card's machine and account | written: placed by this rule, as proposals in shadow mode and as placements when acting (46.7) |
+| the failover plan (45.5) | each lane of a severed machine | written: placed by this rule as restarts |
+| limit recovery (31.3) | the account only: a stopped session resumes on its own machine | written; unchanged |
+| session restore at boot (36.3) | nothing: restore brings back this machine's own sessions | written; unchanged |
+
+Lanes are placed only on fleet machines (45.1). A remote worker (23) runs no agent session, so it is never a target; a job a lane sends to a worker (23.8) runs on the worker and does not count against the lane's machine.
+
+### 48.3 Inputs
+
+- **Machines:** each live machine's heartbeat in the fleet store (45.3, 45.7): its five-minute load per core, cores, slots and lanes held, free disk, whether any headroom item is critical, its busy sessions, and each account's room. A heartbeat older than two `fleet.heartbeat` periods is not read for placement; the machine is named with its age.
+- **Pending placements:** `registers/placements/<machine>.jsonl` (45.2), one line per placement written by the machine that placed it: the time, the lane, the target, the account and whether it was a restart. A placement counts as pending on its target for its first 5 minutes, the time the five-minute load average takes to show most of a new session, and after that until a heartbeat of the target newer than the placement shows the lane's session. A placement whose session has not appeared after three `fleet.heartbeat` periods stops counting, and for 24 hours `lane place` and `foremain hunger` name it as not started. Only the newest placement of each lane counts, and a voided one (48.5) never does.
+- **The hunger setting:** what is allowed (46.3): the level, how many machines take lanes, lanes per account, the usage ceiling, the accounts new lanes may use, and whether bursts are on.
+
+### 48.4 The rule
+
+**Candidates.** A machine is a candidate when it is live, no headroom item is critical, it has `fleet.min_disk_gib` free, it has a free slot after its pending placements, its load per core with its pending placements (the headroom below) is under its band's `high`, and one of its accounts has room. A machine whose heartbeat lists no account read nothing about its accounts: it takes a restart, which starts on the account the target finds, and no new lane. When the setting allows fewer machines than are up, only the allowed number take lanes, the ones already carrying the most lanes (46.4).
+
+**Headroom.** For a candidate, headroom = `high` − load per core − pending × lane load ÷ cores. Lane load is the machine's own measure: its load per core times its cores (the five-minute load average), divided by its busy sessions; with no busy session, one core. Counting pending placements keeps two placements in one minute from both choosing the machine whose load has not risen yet.
+
+**Choice.** The lane goes to the candidate with the most headroom; ties go to the most free slots, then the most account room, then the machine's name. On that machine it takes an account with room under 60% used before one past it. Under 60% the account with the fewest sessions goes first, then the least used; past it the least used, then the one with the fewest sessions. Usage rises well after the sessions that cause it start, so ordering by usage alone sends every start of a busy hour to one account. Limit recovery (31.3) chooses its target account in the same order. An account has room when the setting allows it, its usage was read, it is under the ceiling and under the lanes per account, counting each pending placement until the target's heartbeat shows its session (the account's own count holds it from then), and none of its limits is used up. Without bursts an account takes one start per minute, counted from the placements register across every machine.
+
+**New lanes and restarts.** A new lane is placed only at a level that starts new lanes; at `off` it is refused with the level named. `off` lets running lanes finish, so at `off` a lane whose session was running is still restarted: a failover move, and a lane whose session ended without a hand-off or stop card (a crash, a machine restart). A lane handed off or stopped (its lease released, or a `stop` card carried out, 46.7) is not restarted at `off`, so `off` drains. Such a restart is held by the deployment's limits alone: an account has room when it is not used up, is under `max_lanes_per_account` when the limits set one, and is allowed by `accounts`; no level's ceiling or lane count applies, since the restart replaces a session that was already counted. The machine conditions (live, not critical, disk, a free slot, under its band) hold at every level.
+
+**No candidate.** A new lane waits and the answer names each machine's reason (over its band, no free slot, no account with room, heartbeat too old). When adding a machine is all that stands in the way and the limits permit one, goldilocks proposes `add machine` (46.4, 46.6). A restart with no candidate waits and is tried again at each fleet sync; it is named once, as failover names `no room` (45.5), and again only when the reason changes. A lane a failover move left with no room is such a restart (45.5). A person can still start a lane on a named machine with `lane start --on <machine>`, which skips the rule but not the lease.
+
+### 48.5 Starting the lane on its machine
+
+A placement starts a lane by writing its lease, never by reaching into the target.
+
+1. The placing machine syncs the fleet store, places the lane, and writes the lease with the target as `owner` and the placement line to its register, in one sync. The line carries the harness and `--no-launch` when `lane start` was given them, so the target starts the lane as asked. When that sync fails, the placing machine puts the lease back as it was and voids the line in its clone, and reports that the lane was not placed. A new lane's lease starts at generation 1. A restart raises the generation and sets `moved_from`; it is refused, naming the holder, when another machine holds an unexpired lease on the lane, as `lane take` refuses (45.4).
+2. After the sync the placing machine reads the lease again, as `lane take` does. Two machines placing one lane in the same minute both write its lease, and the sync keeps the version pushed first. The machine whose lease is not the one kept appends a line to its register voiding its placement, so it never counts as pending, and reports that the lane was placed by the other machine, naming the target.
+3. The target's keeper, on its next sync, sees a lease it holds with no live session and starts the lane once per generation, as it starts a moved lane (45.5): the checkout, the harness in a tab named after the lane, the brief as the first prompt. It starts a lease only when its machine's placement line for that lane stands at the lease's generation, so the lease format is unchanged. It uses the account the placement named while that account still has room, and otherwise the account on its machine with the most room. When the target is the placing machine, the person's `lane start` starts it at once. Both it and the keeper claim the lane's generation before starting, with a file created only when absent that holds the claiming process's id, and write a mark once the lane started, so it starts once: the one that finds a live claim or the mark leaves it. A start that fails removes its claim and writes no mark, so the keeper tries again on its next pass; the claim of a process that died is taken over.
+
+   A started lane is then checked on each keeper pass until its session shows or its window is at the harness's prompt. Its launcher records the window's terminal device and its own process id first, so the keeper reads the right pane, and only while that process lives. When the window shows the folder-trust check and the folder it names is the lane's own checkout, the keeper answers that it trusts it; the home folder or any other folder is never trusted. Any other dialog, a window that closed, and a lane with no prompt 10 minutes after its start each raise one ask with the last lines the window shows. The keeper reads tmux and iTerm2 windows; a lane in another terminal is seen through its session only.
+4. When the lane ran on another live machine before, that machine reads on its next sync that it no longer holds the lane and stands down (45.6): it ends the lane's local session if one still runs and pushes the lane's unpushed work to a rescue branch for the new holder.
+
+A lane reaches its target within two fleet syncs, about two minutes at the default 60-second sync. Without `fleet.repo` the fleet is this machine alone: `lane start --place` is designed to check this machine against the rule and the setting and start the lane here or refuse; as written it refuses and names `fleet.repo`.
+
+### 48.6 Commands and what a person sees
+
+| Command | Does |
+|---|---|
+| `foremain lane place <lane> [--restart] [--json]` | Shows where the lane would go and writes nothing: every machine with its headroom, free slots, best account and, for a machine that is not a candidate, why |
+| `foremain lane start <lane> --place` | Places the lane and writes its lease (48.5) |
+| `foremain lane start <lane> --on <machine>` | Writes the lease for the named machine without the rule |
+| `foremain lane restart <lane> [--here]` | Places a lane whose session has ended; `--here` keeps it on this machine |
+
+Each placement posts one bus line on the `capacity` topic naming the lane, the target, the account and the headroom it had. `foremain hunger` lists pending placements beside the proposals.
+
+### 48.7 Build order
+
+Each step is one pull request with its tests, as part of HUNGER step 2.
+
+| Step | Builds |
+|---|---|
+| PL1 | The rule in `foremain_core::placement`, with the placements register and `lane place`. `fleet::place` (45.7) and `goldilocks::place` (46.4) call it, so failover, goldilocks and a person's start choose the same way |
+| PL2 | `lane start --place`, `--on` and `lane restart`: the lease written for the target, the target's keeper starting the lane, the earlier machine standing down, the bus line |
+| PL3 | The simulated fleet test of 45.11 (FL7) extended: three machines with different loads, two placements in one minute spread by the pending count, a restart that moves a lane and the earlier machine standing down |
+
+## 49. The zombie hunter
+
+**Status:** written: HZ1 (49.8), `foremain hunt` as a dry run with the rules of 49.2 and 49.3, and the keeper's record of what it watches and of the processes sessions start; tests in `crates/foremain-core/src/hunt.rs`, `crates/foremain/src/hunt_cmd.rs` and `crates/foremain/tests/hunt.rs`. Read so far on Linux for processes, and for issue claims and stall notices; processes on macOS, bus claims and session registry records are designed. Also designed: the hunt log, trend and proposals, cleaning, and the keeper's own hunts (HZ2 to HZ4). Why zombies happen and why the aim is to need the hunter as little as possible: [zombies.md](zombies.md). `foremain hunt` names the efforts of its findings when `status.efforts` is set (50.5).
+
+The hunter finds work that looks alive and is not, saves anything unsaved, clears it, puts the work back where it can be picked up, and records what caused it. It decides with fixed rules over facts foremAIn already reads (session rows, terminal panes, the work graph, leases, claims, the ledger) and makes no model calls. Its first surface is `foremain hunt`, a dry run that lists each finding with its evidence. Its measure is the zombie rate by cause, week over week, and a cause that keeps recurring becomes a proposal to replace the process behind it with a deterministic one.
+
+### 49.1 Terms
+
+| Term | Meaning |
+|---|---|
+| zombie | a session, terminal window, process or registration that looks alive and does no work, of one of the kinds in 49.2 and 49.3 |
+| finding | one zombie, with its kind, its evidence and its cause |
+| cause | what produced the zombie: its kind and its source, the lane, role or run that started it (49.5) |
+| hunt | one pass of the rules: a dry run, or a clean that acts |
+| foremAIn-started session | a session with a ledger entry (36.2) that names a brief or an owner, or that a lane's lease names; every other session is a person's own. `sessions ledger seed --tmux <session> --owner <who>` gives that entry to the sessions another launcher started in one tmux session |
+| open work | uncommitted changes or unpushed commits in the session's folder, a branch or worktree it holds, an open node of a `dag.graphs` program (43) that names it as owner, or a lease (45.4) that names it, except when hunger closes a lane it holds (46.7): closing releases that lease |
+| declared wait | a wait the session view reads for the session (`session_view::declared`): a ledger run in `running` state, an interval loop, an open ask, a job it started |
+| rate | findings per 100 foremAIn-started sessions, by cause, per week |
+
+### 49.2 Idle sessions: one rule
+
+Goldilocks' idle-session step (46.4, step 4) and the hunter use one function for idle sessions, so a session is never stopped by one and spared by the other. The rule covers only foremAIn-started sessions: a session a person opened is never a finding and never gets a card. A session is considered when it has been idle at its prompt for `hunt.idle_after`, counted from the later of its last activity and its last prompt or reply. The first outcome that matches applies:
+
+| Outcome | When | The hunter | Goldilocks' card |
+|---|---|---|---|
+| left alone | a declared wait is still live | nothing; not a finding | none |
+| `waited-past-arrival` | a declared wait ended (its job finished or failed over 120 s ago, its wake is past due) and the session has stayed idle for `hunt.wake_after` since | one bus message to the session naming the wait that ended and its result; the session is not ended | `wake` |
+| `idle-with-work` | it has open work | checkpoint its uncommitted work and unpushed commits to `refs/foremain/wip/<session>` and push them (36.4), then one bus message to its owner (the ledger's `owner`, or the lane's lead) naming the work to pick up; the session is not ended | `hand off` |
+| `idle-unowned` | none of the above: no live or ended wait, no open work | end the session (`/exit`, as a move ends it, 31.3.1), after reading its open work again just before | `stop` |
+
+No record gives the moment a wait ended, so the keeper's minute look, and each `foremain hunt`, keep in `${XDG_STATE_HOME}/foremain/hunt/watch.json` when each ended wait and each lane without a session was first seen so. `hunt.wake_after` and the two heartbeats of `lease-without-session` count from there. After a gap in the looks of more than two heartbeats the first times start again. A session whose folder cannot be read is listed as not judged.
+
+This keeps the rule of 46.4 and 46.6 that a session with open work is handed off and never closed. The one exception is the lease: when hunger closes an idle lane this machine holds (46.7), the lane's lease alone is not open work, since closing releases it first. A lane whose work node is open is still handed off there, never closed. A session that owns an open node is handed off here; the work graph also sees the node go silent and offers its own `wake` or `reassign` (43.6). Goldilocks' `wake` card for an ended wait and its use of this function are built in HZ4.
+
+### 49.3 Other kinds and their rules
+
+| Kind | Rule | Clean | Reset |
+|---|---|---|---|
+| `empty-window` | a tmux window that foremAIn opened (named by a ledger entry's `terminal` or by a lane) whose foreground process is a shell, with no live session of that entry, for `hunt.empty_after` | close the window, unless its folder has open work, which makes it a hand-off as in 49.2 | none |
+| `orphan-process` | a process tied to a session (below) that is alive after that session ended, for `hunt.orphan_after`, and is not exempt. A process running under a live session's own process is not one, since a session may have continued under a new id | `SIGTERM` by pid, `SIGKILL` 10 s later, each only after checking the pid's start time matches the record | none |
+| `stale-claim` | an issue claim (21) or bus claim whose holder session runs on this machine, or on a machine whose heartbeat is fresh (no older than two `fleet.heartbeat` periods), and that machine shows no such session for `hunt.gone_after`. A holder on a machine the hunter cannot see fresh is never judged | release the claim | the issue or node is unassigned, so the reconciler and goldilocks see it as ready work |
+| `lease-without-session` | an unexpired lease held by a live machine whose heartbeat shows no session for the lane for two heartbeats, taken or transferred more than `hunt.start_window` ago, not pending (48.3), and not a lane the holder's keeper is starting | on the holder machine only: release the lease, or start the lane again by placement (48) when the lane has open work | when released, the lane's open nodes are unassigned |
+| `dead-lock` | a lock file that records its pid, whose pid is dead; loop locks also record the start time, and one whose start time differs is dead too. A lock that records only a pid is judged by the pid alone | remove the file | none |
+| `gone-owner-row` | a stall notice (`sessions/keeper/stalled-notified.json`) or a session registry record whose session is gone | drop the entry; close the record | none |
+
+**Tying a process to a session.** The launchers foremAIn writes set `FOREMAIN_SESSION=<session id>` in the harness's environment, and every process the session starts inherits it, also one that forks twice or calls `setsid` to leave its parent. Each keeper pass reads, for this user's processes, the variable from `/proc/<pid>/environ` (Linux) or `ps -E` (macOS), and records each tied process's pid, start time and command in `${XDG_STATE_HOME}/foremain/hunt/procs.json`, kept for `hunt.orphan_keep` after its session ends. A process whose environment cannot be read is tied by the record of the session's descendants alone. A clean acts only on a recorded pid whose start time still matches.
+
+**Exempt processes**, never `orphan-process`: foremAIn's own programs (`foremain`, `abusd`, `foremain-worker`); a process in a service manager's unit: on Linux, one whose cgroup (`/proc/<pid>/cgroup`) ends in a `.service` unit; a `.scope`, such as a login session or a tmux pane (`tmux-spawn-<id>.scope`), is not exempt; on macOS, a loaded launchd job; and a process a session declares it means to leave running, with `foremain sessions ledger run start --keep <pid>` (36.2).
+
+**Never a zombie:** a busy session; a session a person opened; a session with a live declared wait; a window foremAIn did not open; a process the record does not tie to a session; a registration whose holder's machine the hunter cannot see fresh.
+
+### 49.4 Each finding: find, save, clean, reset, record
+
+1. **Find.** The evidence is the facts the rule matched: the times, the owner, the node or lease looked up and not found, the pids with their start times.
+2. **Save.** Just before a clean, the hunter reads the target's open work again. Work found then is checkpointed and pushed (36.4), and the finding becomes a hand-off as in 49.2: nothing with open work is closed. When the checkpoint or push fails, the finding stops there and is logged with the failure.
+3. **Clean** as the kind's row says. Each clean acts on one pid, window, file or record, named in the finding; nothing is matched by pattern.
+4. **Reset** as the kind's row says.
+5. **Record** the finding, its cause and what was done in the hunt log (49.6).
+
+### 49.5 Causes and the loop that shrinks them
+
+Every finding names its cause: its kind and its source. The source is the lane, role or brief that started the session (the ledger's `role`, `owner` and `brief`, 36.2), the ledger run or command name for a process, or the claim's track. Sources are normalised to their name without the per-run suffix, so `review-3772` and `review-3801` count as one source.
+
+A cause seen `hunt.recur_count` times in `hunt.recur_days` (defaults 3 and 7) becomes a proposal: one ask in the needs-you queue (11), raised once per cause per week, proposing that the process named by the source be replaced with a deterministic one (a script, a scheduled job, a check) and listing its findings. `foremain hunt` shows the open proposals. A cause whose findings stop after a proposal was acted on shows as resolved in the trend.
+
+### 49.6 The hunt log, the rate and the trend
+
+Each finding is one line in `${XDG_STATE_HOME}/foremain/hunt/log.jsonl` (`hunt-finding.v1`): the time, machine, kind, cause, evidence, and what was saved, cleaned and reset, or that it was a dry run. A dry run logs a finding only the first time it sees it. With `fleet.repo` the same lines go to `registers/hunts/<machine>.jsonl` (45.2), so the rate and the trend cover the whole fleet.
+
+| Command | Does |
+|---|---|
+| `foremain hunt [--kind <kind>] [--json]` | Dry run: every finding with its evidence, cause and what a clean would do |
+| `foremain hunt --clean [--kind <kind>]` | Acts on every finding, by the steps of 49.4 |
+| `foremain hunt log [--since <time>] [--json]` | The findings, newest first |
+| `foremain hunt trend [--weeks <n>] [--json]` | Per week, the rate overall and by cause, as a table and a line per cause, with the done nodes of `dag.graphs` programs beside it where there are any; open and resolved proposals |
+
+The keeper runs a dry run every 10 minutes when `hunt.keeper: true` and logs new findings. It cleans only the kinds listed in `hunt.auto` (default none). A kind belongs in `hunt.auto` once a week of its logged findings matches what the people running the work cleaned by hand.
+
+### 49.7 Configuration
+
+Section `hunt` of the user config (12):
+
+| Key | Default | Meaning |
+|---|---|---|
+| `keeper` | `false` | the keeper runs a dry run every 10 minutes |
+| `auto` | none | kinds the keeper cleans without asking |
+| `idle_after` | `hunger.idle_after`, else `2h` | idle time before a session is considered (49.2) |
+| `wake_after` | `15m` | idle time after a wait ended before `waited-past-arrival` |
+| `empty_after` | `30m` | time an emptied window stays before `empty-window` |
+| `orphan_after` | `10m` | time after its session ended before a process is `orphan-process` |
+| `orphan_keep` | `7d` | how long a process record outlives its session |
+| `gone_after` | `30m` | time a claim's holder is gone before `stale-claim` |
+| `start_window` | `15m` | time after a lease is taken or transferred in which a lane is still starting, never `lease-without-session` |
+| `recur_count`, `recur_days` | `3`, `7` | how often a cause recurs before it becomes a proposal |
+
+### 49.8 Build order
+
+Each step is one pull request with its tests. The fixtures are hand hunts on a real fleet: 97 orphan listeners, 17 idle sessions on closed work, 5 owners idle again 11 hours after a wake, 40 runner processes alive after their units stopped, empty shell windows, and stall rows for windows that were gone.
+
+| Step | Builds |
+|---|---|
+| HZ1 (written) | `foremain hunt` as a dry run: the rule of 49.2, every kind's rule, the evidence, the cause, `--json`; `FOREMAIN_SESSION` in the launchers and the process record in the keeper |
+| HZ2 | The hunt log, the fleet register, `hunt log`, `hunt trend` and the cause proposals |
+| HZ3 | `hunt --clean`: save, clean and reset per kind |
+| HZ4 | The keeper's dry run and `hunt.auto`; goldilocks' idle-session step calls the rule of 49.2 and gains the `wake` card |
+
+## 50. The status surface: efforts, live
+
+**Status:** written: the effort board and `foremain status efforts` (50.2 to 50.4, step S1), with unit tests in `crates/foremain-core/src/effort_board.rs` and `crates/foremain/src/status_efforts.rs`; the page at `/status` in `foremain serve` with pushed updates (50.5, step S2), with tests in `crates/foremain-core/src/effort_html.rs` and `crates/foremain-serve/tests/server.rs`; asking about an effort, a pull request, a lane or a machine, from `foremain ask` and the page's ask box (50.5, step S3), with tests in `crates/foremain-core/src/effort_ask.rs` and `crates/foremain-serve/tests/server.rs`; links to and from the work graph, the zombie hunter, hunger and placement (50.5, step S4), with tests in `crates/foremain-core/src/effort_links.rs` and `crates/foremain/tests/status_links.rs`.
+
+A program run by many lanes keeps a list of its efforts. A person needs to see, at any moment, which efforts are moving, which are held, which are waiting their turn and which are done, and to ask what is going on with one of them. The status surface answers both from artifacts: the lanes' sessions, the bus, the forge and the work graph. A note in the list is shown and never read as status, so a claim in a note cannot make an effort look done or moving (failure modes F14, F115, F125 and F126 in `docs/workgraph-failure-modes.md`).
+
+### 50.1 Terms
+
+| Term | Meaning |
+|---|---|
+| efforts file | the program's list of efforts, one row each, kept by its coordinator |
+| row | one line of the efforts file: id, owner lane, `open`, `held` or `closed`, title, and a pattern naming the row's jobs, pull requests and bus posts |
+| focus | the efforts a person chose to work first, in priority order, each made of one or more rows |
+| moved | the newest artifact that names a row: a bus post from its owner lane, or a pull request update |
+| stale | an open row that has not moved for an hour |
+
+### 50.2 Inputs
+
+- **The efforts file**, `status.efforts`: tab-separated; lines starting with `#` are comments. The pattern is a regular expression; the row's id always matches as a whole word too. A line that cannot be read (too few fields, an unknown state, a repeated id) is named under the board and skipped; the other rows still show. `[P<n>]` in a title is the row's priority.
+- **The focus**, `status.focus`: a list of `{name, rows}` in priority order. A focus id the file does not hold is named under its effort.
+- **Lanes**: the sessions `top` shows (27.2), on this computer, on `sessions.machines` and from published summaries. A lane is a session's tab name, else its label; the row's owner names it.
+- **Bus posts**: the recent posts of `status.bus`, else `sessions.bus`. Every post that names a row is shown with it; only posts from the row's owner lane move it, so a stall alert or a question naming a quiet row leaves it stale (failure mode F142). A post is the owner lane's when its track is the owner, or when its session is one of the owner lane's live sessions, so a session that posts with no track or another track still moves its own row.
+- **Pull requests**: of each repository in `status.repos`, the newest 100 open ones and the newest 100 in any state (an open list that comes back full is named under the board), through the work graph's GitHub reader (43) with its cache (two minutes) and a budget of 20 calls a read, as `gh` is logged in or with the token `status.token_env` names.
+
+A pull request belongs to a row when the row's pattern finds its title, its head branch, or `owner/name#<n>` ending at the number's last digit, so `#10` never names 101. A pattern that leaves the repository out (`#101`) names a pull request only when `status.repos` holds one repository; with more, it is written with the repository (`app#101`), so the same number in two repositories is never mistaken. Its checks read as one word, `pass`, `fail`, `pending` or `no checks`; a check that ran again is judged by its newest run, as in the work graph's reader.
+
+A source that cannot be read is named under the board; the board is still built from the others.
+
+### 50.3 Status, derived
+
+| Status | When |
+|---|---|
+| complete | the row is `closed` |
+| held | the row is `held` |
+| active | the row is `open`, and something moved within the hour or its owner lane is busy |
+| queued | the row is `open`, nothing moved within the hour and its owner lane is not busy |
+
+A focus effort is complete when all its rows are, active when any open row is, held when all its open rows are, and queued otherwise. Each row and effort shows when it last moved and what moved it (`bus <id>`, `pr <repo>#<n>`). An open row is stale when it has not moved for an hour, even when its lane is busy: a busy lane that names the row in nothing it posts or pushes is not shown as progress.
+
+### 50.4 Order
+
+The board has four groups, each left out when empty: **focus** (the focus efforts in their configured order), **open** (open rows in no focus effort), **parked** (held rows in no focus effort) and **complete** (complete focus efforts and closed rows), always last. Within open, parked and complete, rows are ordered by priority, lower first, untagged after, then by their line in the file.
+
+`foremain status efforts` prints one line per effort, with its rows under a focus effort, and `--json` prints the board as the `status-efforts` output (v1): each row with its lanes, its newest 8 pull requests with state and checks, and its newest 5 bus posts. At a terminal, `foremain status` prints the board above its own lines; piped output and `--json` are unchanged, so the keeper's post on change (25.5) is unaffected.
+
+### 50.5 The page, asking, and links
+
+- **The page** (written) is served by `foremain serve` (11) at `/status`: a left contents rail with every group and effort, a readout of active rows with one cell per row, then one section per group with a verdict line (how many active, queued, held, complete, and how many not moved for an hour) and one card per effort. A card has its status, a stage bar with one segment per row, when it last moved and what moved it, its rows (status, owner lane with its state and machine, last moved, title), its newest pull requests with state and checks, and its newest bus posts. Light and dark follow the system, with a switch. The HTML is rendered in Rust (`foremain_core::effort_html`); the page's script (`web/status.js`, under 100 lines) only swaps it in and counts ages up, turning an open row's age stale at an hour without a reload. The page reads with the device key the phone page stored at pairing (11.3), so only a paired browser sees the board. `GET /api/status` returns `{digest, html, at}`; `GET /api/status/stream` sends it as a server-sent event at once and again each time the digest changes; the digest covers what the page shows, so a lane's own activity, which the page does not show, never sends it again. The server reads the board at most once every 10 seconds however many pages are open (efforts file, sessions, bus, and pull requests through the two-minute cache of 50.2): one read runs at a time, the others take its answer, and the 10 seconds count from when it finished. A change reaches an open page within about 10 seconds, or two minutes for a pull request. The stream checks the device before each event, so a revoked device (`serve revoke`) gets nothing more within 10 seconds; it closes after 30 minutes and the page reconnects.
+- **Asking** (written): `foremain ask <question> [--json]` and the page's ask box call one function, `foremain_core::effort_ask::answer`, over the board's own sources (50.2, uncut) and the nodes of each `dag.graphs` program's last pass (43) that is under an hour old. No model is called. The question is matched, first kind that matches wins:
+
+  | Order | Matches | Answers with |
+  |---|---|---|
+  | 1 | `#n`, `owner/repo#n` or a pull request URL | the pull request's state, checks and title; the efforts its pattern names; work graph nodes with that pull request; then each of those efforts |
+  | 2 | an effort id as a whole word (exact case, any case when the id has 3 letters or more), or a focus name | each effort named |
+  | 3 | a lane name, live or an owner with no session | its state, machine, last active, what it waits on, the efforts it owns |
+  | 4 | a machine name | each lane on it with its state |
+  | 5 | words of 4 letters or more, common ones left out, found in an effort's id, title or pattern | the best 3 efforts by words found, then file order |
+
+  An effort is answered with its status and the file's word, when it last moved and by what (stale past an hour), its owner lane's state and machine or that it has no live session, what the lane waits on, its newest 3 pull requests with state and checks, each open one whose checks fail or are pending as something it waits on, its newest 3 bus posts (text cut to 160 characters), and each work graph node with its id, its owner lane (the graph's `lane:<name>`, or `session:<id>` for one of the lane's live sessions) or one of its pull requests: the node's outcome and its last stage claim, verified, contradicted by the artifacts, or unchecked. Every fact carries its source: a pull request URL, `bus <id>`, `session <id>`, `graph <program>/<id>` or `efforts file line <n>`. A question that matches nothing is answered with the efforts not complete and how many are. A source that cannot be read, or a work graph whose last pass is over an hour old, is named under the answer. `--json` prints the `effort-ask` output (v1). The page's ask box (shown to a paired browser) sends `GET /api/status/ask?q=` with the device key, a question of 1 to 200 characters; the server renders the answer's HTML in Rust with every text escaped and only `https://` sources linked.
+- **Links, both ways** (written): each effort links to its items in four services, and each service's command names the efforts of its items. One index, `foremain_core::effort_links`, decides both directions.
+
+  | Service | An effort's items | Says | Link back from |
+  |---|---|---|---|
+  | work graph (43) | nodes of each `dag.graphs` program's last pass, matched by the effort's id, its owner lane or one of its pull requests | the outcome and the last claim, verified, contradicted by the artifacts or unchecked | `foremain dag status` |
+  | zombie hunter (49) | findings on this machine that name the owner lane or one of its sessions, else whose cause does | the finding's kind and machine, and its evidence | `foremain hunt` |
+  | hunger (46) | proposals for the effort's work nodes or its lane, and each of its ready nodes that has no proposal, as `waits` | what is proposed and where, or why it waits | `foremain hunger` |
+  | placement (48) | the newest standing placement of the owner lane, or of a lane started for one of its work nodes | the machine, the account and when; the headroom it was chosen by, that a person named the machine, or that it has not started there | `foremain hunger`, `foremain lane place` |
+
+  The page shows up to 3 links of each service on a card, with the number more, each to its item in that service's section below the groups; the item's row has the reason, the command that shows it, and links to the cards of its efforts. `foremain ask` lists the links among an effort's facts, and `foremain status efforts --links` prints them under the board (`--json` adds `links` to each row). Without `--links` the command reads no service. The server reads the four services at most once a minute. What the page and the ask box are sent is redacted before the digest and the HTML are made (14.3). A changed reason alone does not send the page again, because it may carry an age or a load; why ready work waits is the exception. A service that cannot be read is named.
+
+  The links back are printed, and added to `--json` as `efforts: {items, not_read}`, only when `status.efforts` is set. They use the lanes known without SSH and the pull requests the board last read, so no command calls GitHub or another computer for them.
+
+### 50.6 Build order
+
+| Step | Builds |
+|---|---|
+| S1 | The board (`foremain_core::effort_board`), `foremain status efforts`, the `status` config section, the board above `foremain status` at a terminal |
+| S2 | The page at `/status` in `foremain serve`, pushed updates, ages that count up |
+| S3 | `foremain ask` and the page's ask box |
+| S4 | Links to and from the work graph, the zombie hunter, hunger and placement |
+
+## 51. Coordination: predicting, learning and reducing it
+
+**Status:** the predictions are written: substrates, `uses` and `substrates` in `work-graph.v1`, the priors, the chance of a block, the expected wait, the exchange rate, the separable test of 51.6, the pull-request file reader and `foremain dag coupling` (`crates/workgraph/src/coupling.rs`, `crates/foremain/src/dag/coupling.rs`). Also written: the `coupling:` settings, `component` and `schema` substrates found from paths, the readers of 51.4, the update and scoring of 51.3 and 51.5, the keeper's step after each pass, and the surprises and provisional kinds in `foremain dag coupling` (`crates/workgraph/src/observe.rs`, `crates/workgraph/src/signals.rs`, `crates/foremain/src/dag/coupling/`). Also written: the moves and the no-harm rule of 51.7, with the forecast run with and without each move (`crates/workgraph/src/moves.rs`, `crates/workgraph/src/moves/sim.rs`). Also written: hunger's holds and offers of 51.8, in shadow mode unless `coupling.hold` is `on`, and the `coupling` block of `status.json` (`crates/workgraph/src/hold.rs`, `crates/foremain/src/dag/coupling/block.rs`). Their tests use fixture input; no estimate has been compared with a real program's waits. It reads the work graph (43), its duration model and forecast ([workgraph.md](workgraph.md)), the actual layer ([drift.md](drift.md)), hunger (46) and placement (48).
+
+Some work can run side by side with nobody talking. Other work shares something, such as a file, a lock or the one person who can sign, and each piece waits for the others however many sessions are added. This section makes the work graph say which is which before the work starts, correct itself from what then happens, run the separate work freely, and propose how to separate the rest without lowering quality or delaying delivery.
+
+For every planned node it answers three questions: what it shares with other work, how likely it is to wait and for how long, and how much its owners will need to talk. Every answer is a count-based estimate with an interval, computed without a model call, that a person can recompute from the counts shown beside it.
+
+### 51.1 Terms
+
+| Term | Meaning |
+|---|---|
+| substrate | a thing two nodes both need, written `<kind>:<name>`, such as `lock:staging` or `path:crates/api/**` |
+| pair substrate | one where the two nodes' own changes meet: `path`, `component`, `schema` |
+| queue substrate | one that nodes take turns on, whoever else is there: `lock`, `signer`, `record`, `branch`, `reviewers` |
+| active | a node that is ready or later and not done |
+| block | an interval in which a node cannot go on because of another node or a queue substrate. It has a start, an end, a waiting node and, when known, a blocking node |
+| exchange | messages between two sessions with no gap over 10 minutes, counted once |
+| overlap | the hours two nodes are forecast to be active together, from the P50 start and finish of each ([workgraph.md](workgraph.md)) |
+
+### 51.2 What nodes share
+
+Substrates come from the graph file and from what the work shows. A node gains one optional field, `uses`, a list of substrates; the graph gains `substrates`, which sets a queue substrate's `capacity` (default 1; `branch` and `reviewers` have none).
+
+| Kind | Two nodes share it when | Found from | Prior chance of a new block, per hour |
+|---|---|---|---|
+| `path` | their changed files or declared globs meet | `uses`; the files of each node's pull request | 0.05 |
+| `component` | they change different files of one crate, package or role | the path rules in `coupling.components` | 0.02 |
+| `schema` | one changes a schema or contract the other reads | `uses`; a changed file under `coupling.schemas` | 0.10 |
+| `lock` | both must hold it | `uses` | 0.15 |
+| `signer` | both need the same key or person to sign | `uses` | 0.10 |
+| `record` | both need an approval or release record from the same authority | `uses` | 0.10 |
+| `branch` | both merge into it or build from its tip | the base of each node's pull request; `uses` | 0.02 |
+| `reviewers` | both wait for the same group's review | the repository of each node's pull request; `uses` | 0.05 |
+| `none` | no shared substrate is known | the remainder | 0.002 |
+
+A path, component or branch belongs to one repository, so `README.md` in two repositories is two files, and `crates/api` in two is two components. One found from a pull request carries its repository, as `path:<owner>/<repo>:<file>`. One written in `uses` may carry it the same way; otherwise it is in the repository of the node's pull request, else of the node's `repo`, else of the graph's `repo`. When none of these names a hosted repository, the path can be in any, and meets the same path everywhere.
+
+The priors are assumptions, each worth 20 observed hours, and can be set in `coupling.priors`. `none` is a kind like the others, so blocks between nodes thought to be unrelated are counted and the estimate for unrelated work rises when they happen.
+
+A `depends_on` edge is not estimated: the later node waits with certainty, and the expected wait is the earlier node's forecast remaining time.
+
+### 51.3 The model
+
+**Chance of a block.** Time is cut into hours. Each hour a node is active and not already blocked on an edge is one trial of that edge, and the trial is a block when one starts in that hour. An hour that begins blocked is not a trial, so a long block counts once. For a pair substrate the edge runs from one node to the other, with each direction counted separately. For a queue substrate the edge runs from the node to the substrate, because the node waits for its turn and not for a particular neighbor; this also keeps the number of edges equal to nodes times queues instead of growing with every pair.
+
+Each kind of edge has a Beta distribution over the hourly chance, updated by adding blocks to `a` and hours without one to `b`. Each single edge has its own, whose prior is its kind's mean (leaving out that edge's own hours) worth 10 hours. A new edge therefore starts at what is typical for its kind, and a day of its own record outweighs that. Counts above the prior lose half their weight every 30 days, as runtime priors do (44.1).
+
+The chance of at least one block in one direction over `w` hours, with the uncertainty in the hourly chance included, is
+
+```
+P(block within w) = 1 − B(a, b + w) / B(a, b)        B is the beta function
+```
+
+`w` is the overlap for a pair edge and the node's forecast remaining hours for a queue edge. A node pair with several pair substrates combines them as `1 − Π(1 − P)`. A queue edge's share for one named blocking node is its chance times that node's share of the blocks observed there, or an equal share among the other active users before any are.
+
+**Expected wait.** The lengths of finished blocks are fitted per kind by the log-normal model of workgraph.md, prior median 1 hour and P90 6 hours. A block still open is scored by its survival, as an open node is. The expected wait shown for an edge is `P(block within w)` times the mean length, with the P10 to P90 length beside it. The mean is that of the log-normal with the fitted median and P90:
+
+```
+mean = median × exp(σ² / 2)        σ = ln(P90 / median) / 1.2816
+```
+
+It is 2.7 hours at the prior. The mean is used because a few long blocks carry most of the waiting, which a median leaves out. The figure covers the first block in `w`; later ones are not added.
+
+**Communication.** Each pair of sessions that own active nodes has a Gamma distribution over exchanges per hour, updated by adding exchanges to its shape and hours both were live to its rate. The prior shape is 1, with a mean of 1 per hour when their nodes share a pair substrate or a `lock`, `signer` or `record`, and 0.1 per hour otherwise. The predicted count over `w` hours is negative binomial. Exchanges are counted because messages come in bursts: over three days of one deployment's bus, hourly message counts of the busier pairs varied up to 3.8 times as much as a Poisson rate allows at the 90th percentile, and hourly exchange counts 1.0 to 1.2 times. One session owning both nodes needs no exchange.
+
+Three assumptions are built in: the hourly chance does not depend on how long the nodes have overlapped, edges are independent given their kind, and blocks are noticed within the hour they start. The coverage of the 90% intervals (51.5) shows when they fail.
+
+### 51.4 What is observed
+
+Each pass reads the sources below and turns them into block starts, block ends and exchanges. One wait seen by two sources is one block: starts for the same waiting node and substrate in the same hour are merged.
+
+| Source | Block starts | Block ends | Reader |
+|---|---|---|---|
+| Open pull requests that share a file | `git merge-tree` of the two heads reports a conflict in a shared file. The pull request opened later waits, since it is the one brought up to date | a later pair of heads merges cleanly, or one is merged or closed | written |
+| Pull request against its base | the forge reports it conflicting or behind a base that requires it up to date | it is neither | written |
+| Merge queue and reviews | required checks are green on a pull request that is not a draft and no verdict names the head for longer than `quiet` (`reviewers`), or the entry waits in the queue behind another (`branch`) | a verdict at the head; the merge | written |
+| Lock history | a node's holder is refused, or asks while another holds it | it takes the lock | written: a git branch whose commits record each take and release, matched by `coupling.locks` |
+| Bus | a message that begins, after its address, with `HOLD` or `WAITS ON` and names a node, pull request or substrate | a message beginning `GO` that names the waiting node, or the waiting node's next artifact that is not a bus message | written |
+| Deployment feeds | a line of `coupling.events` (JSON lines: time, waiting node, substrate, blocking node, `start` or `end`) | the same | written. Hold lists and effort tables are turned into this form by the deployment |
+
+The bus grammar, after the address (`TO <kind> <name>:` and `<sender>:`):
+
+| Message | Means |
+|---|---|
+| `HOLD <node> [<thing>]` | the named node waits on the thing named, a substrate, node or pull request; with none, on the sender's own node |
+| `WAITS ON <thing>` | the sender's own node waits on the thing |
+| `<node> WAITS ON <thing>` | the named node waits on the thing |
+| `GO <node>` | every wait of that node begun on the bus ends |
+
+A node is named by its id, with or without its program, or by its pull request (`#12`, `owner/repo#12`); a word that fits two nodes names neither.
+
+Whatever source began a wait, it ends when the waiting node is no longer active.
+
+The heads of a pair are merged beside the pass, in a mirror under the state folder, so a pass never waits for a fetch. A pair whose answer is not there yet is not read in that pass, and its edge is blind until the next one. The folder and the mirror are created mode 0700; each fetch drops the refs of pull requests no pair asks for, and `git gc --auto` removes what only they held. `events.jsonl` is a store of retention (39.10).
+
+A review verdict of `BLOCK` is a finding about the change, not one node waiting for another, and is not counted. Posts from scripts, stall alerts, acknowledgements and broadcasts are not exchanges; their number is shown beside the exchanges, as noise.
+
+Conflicts are read from open heads on every pass. They cannot be recovered from merged history, because a branch that conflicted was rebased before it merged: in this repository, 308 of 470 merged pairs that were open together and shared a file end with one branch already containing the other, and only 2 of the other 162 still conflict at their last heads. Checking those 470 pairs took 1.2 seconds on 8 threads, so a pass can check every open pair.
+
+The waiting node is never inferred from silence. Silence is the ladder's business (43.6).
+
+### 51.5 Surprise
+
+Every pass scores each edge's last 24 hours against the prediction made before them, so data never scores itself. The predicted interval for the number of blocks is the 5th to 95th percentile of the beta-binomial; for exchanges, of the negative binomial. An edge outside its interval is **surprising**, and its surprise in bits is `−log₂` of the chance of a count at least that extreme.
+
+| Surprise | What it usually means | What is shown |
+|---|---|---|
+| blocks above the interval, substrate known | the substrate is tighter than its kind | the edge, predicted and observed, the blocks with their evidence, the recommendation |
+| blocks or exchanges above the interval, kind `none` | the nodes share something the graph does not know | the same, and the line to add to `uses` |
+| blocks below the interval | the work is more separable than predicted | the edge moves to the separable list once its estimate allows |
+| exchanges above the interval, no blocks | talk that no shared thing explains | the pair and its exchange count |
+
+With many edges some fall outside by chance, so the status shows the number of surprising edges beside the number chance alone allows, at most one in ten. An edge is put to a person only when its bits pass `log₂(20 × edges scored)`, which holds false raises to about one pass in twenty. Coupling surprise has its own total and does not enter drift (drift.md), whose ledger counts nodes.
+
+The share of edges inside their interval is kept per kind. It should be at least 0.90. A day's trials are its hours without a block plus the blocks begun in it, since the hour a block began in was a trial too. A day on which an edge had no trial, because every source was blind or it was blocked throughout, is not scored and does not count as a scored day. The first step of a new model reads only what happens after it: blocks already open are kept open and not counted, since they did not begin then.
+
+A kind is `provisional` until it has 10 scored days, which are days on which at least one of its edges was scored, and again whenever its share falls below 0.80. A provisional kind holds no work back (51.8), so a starting prior never does.
+
+### 51.6 Separable work
+
+A node is **separable** when all three hold:
+
+1. its chance of a block with each active node over their overlap, in either direction, is under 0.10 (`coupling.separable_below`);
+2. it shares no `lock`, `signer` or `record` with as many other active nodes as may hold it at once (its `capacity`);
+3. its pull request and the full list of files it changes were read. Otherwise what it shares is not known, and the output and `--json` give the reason.
+
+Its expected waits on its `branch` and `reviewers` are shown beside it and do not change the answer: almost every node has them, and the owners of two nodes cannot shorten them by talking to each other.
+
+Separable nodes start in parallel as fast as hunger allows. Their brief says that no coordination is needed and names the paths they own; they post their result and nothing else. The estimate used is the mean, because starting separable work wrongly costs one wait, and withholding it costs the whole time it could have run.
+
+At the starting priors, two nodes with nothing in common and 8 hours of overlap have a 2% chance of a block and are separable. Two that change the same file have a 46% chance and are not.
+
+### 51.7 Decoupling without harm (written)
+
+For each coupled edge, worst expected wait first and the critical path ahead of the rest, the pass proposes one move: the first in the table that fits the substrate and passes the no-harm rule. Within a substrate the moves are ordered by how little they change: the order of work, then who owns it, then the shape of the changes, then a process.
+
+| Substrate | Move | Harmless when |
+|---|---|---|
+| `lock` | one owner holds it and runs the waiting nodes' changes, together where they can be | the combined run includes every node's checks, and each change can still be reverted alone |
+| `branch` | changes merge through a queue that tests each result; work that builds from the tip pins a commit and moves it once per run | the queue runs every required check on the merged result |
+| `path` | split by path, when the shared files divide between the nodes | each part builds and passes every check alone |
+| `path`, `component` | stack: the second change builds on the first | the second is reviewed on its own difference and checked again after the first merges |
+| `schema` | the schema change merges first, then both sides proceed | it merges with its own tests and readers of the old form still work |
+| `signer` | finished items are signed in batches at set points | each item is still checked as before; a new signer or key is only ever a person's decision |
+| `record` | one record covers a batch, naming each exact head | the authority judges every head it names |
+| `record`, `branch` | move the check to the point it protects, such as a disclosure check at publication instead of at merge | nothing it guards against can happen before it runs, it reads the same inputs, and it refuses the same cases |
+| `reviewers` | review the critical path first; authors take their next node while waiting | the number and independence of reviews is unchanged |
+| any | **serialize**: one owner, critical path first, then shortest | the fallback when no move above passes. It keeps every check and review, and can finish later than nodes that sometimes wait, so its forecast is printed with it |
+
+**The no-harm rule.** A move is proposed only when all of these hold, and the proposal prints each with its evidence:
+
+| Condition | Checked by |
+|---|---|
+| Every required check still runs on what merges or deploys | the required checks of the target (drift.md), before and after |
+| No change gets fewer or less independent reviews | the repository's review rule; the move table |
+| No test is removed, skipped or weakened | the proposal changes no test |
+| Delivery is no later | the program's forecast is run with the move and without it, on the same draws; neither its P50 nor its P90 finish may move later |
+| It can be undone | the move names its undo |
+
+When a condition fails, the next move is tried. When one cannot be checked by code, the proposal says which, and goes to a person as a question. When no move passes, the pass proposes to serialize under one owner, names the condition that ruled out each of the others, and prints the program's P50 and P90 finish serialized and as it stands. When serialized is later, the proposal says by how much, and a person chooses between the two. Moving a check, changing what a record covers and changing who signs always need a person, whatever the conditions say.
+
+**How it is worked out.** One proposal is made for each queue substrate whose users wait on each other (a full `capacity`, or any other user when it has none) and for each pair of nodes that share something, when its expected wait is at least 0.05 hours. The first 20, critical path first and then by expected wait, are worked out; the output counts the rest. Each proposal prints every condition with its evidence, the move's own condition from the table above as a sixth row, the moves ruled out with the condition that failed, and the questions for a person.
+
+The forecast draws, 1000 times, each node's work left (a log-normal from its forecast, or its kind's durations, or its expected length) and each wait predicted on a coupled edge (51.3); waits between nodes that share nothing are left out, since no move changes them. Every draw is made once, so the runs with and without a move differ only by the move. A move ends the waits on its edges and then:
+
+| Move | In the forecast |
+|---|---|
+| one owner, run together | the nodes finish together, with the last of them |
+| stack, schema first | each node merges no earlier than the one before it |
+| serialize | each node starts after the one before it |
+| sign in batches, one record | each node's item waits for the next batch point; points are one median block apart |
+| critical path first | within a program, the shortest waits go to the nodes with the most work after them |
+
+Delivery is judged on the change the move makes. The 1000 draws are resampled 400 times; each resample gives P50 and P90 with the move and without it, read from the same draws, and the change in each. Delivery counts as later when the 95% interval of the change in P50 or in P90 lies wholly above zero. What the two runs share cancels, so a delay present in every draw counts as later however small it is and however wide the forecast. A move that only reorders waits of the same spread has an interval around zero and is not later. The proposal prints both percentiles and the interval of each change.
+
+Three conditions ask a person because nothing read today answers them. A stack asks whether all the base branch's checks run on the second change once it targets that branch, since some workflows start only for a pull request opened against it. A queue asks whether it runs every required check on the merged result; that a pull request is in a queue does not show it. When nodes with different owners come under one owner, by running together or by serializing, the proposal asks who else reviews each change.
+
+A line names the first 5 nodes of a move and counts the rest; `--json` has them all, in the move's order.
+
+Moves are suggestions (43.7). The reconciler carries out none of them.
+
+### 51.8 What uses the result
+
+**Hunger (46.4).** A ready item is held, which means it gets no `start` card, when one edge meets all of these:
+
+| Condition | Why |
+|---|---|
+| The edge is a `lock`, `signer` or `record` that as many active nodes are using as its `capacity`, or a `path` pair edge with an active node | a second lane cannot make progress there. `branch` and `reviewers` never hold an item, since its author works on while they wait |
+| Its expected wait is at least `coupling.hold_above` (default 0.5) of the item's forecast remaining hours | an hour's wait in a 28-hour item leaves 27 hours of work |
+| Its kind is not `provisional` (51.5) | an assumption holds nothing until it has been scored |
+| No other node waits for the item | holding it would hold them too |
+
+The items are the ready work hunger lists (46.4), taken in its order. A ready item that nobody works on does not count as using a substrate until hunger would start it: of two ready items on one free lock, the first starts and the second is held. Hunger checks that the first does start. When its pass gives the first no `start` card, because the level is `off` or no machine or account has room, or when the first's program does not grant `start`, the pass drops the hold and runs again with the second item free to start. The `coupling` block of `status.json` still lists that hold, since it is written before hunger's pass. The expected wait on a queue edge is its own (51.3); on a `path` pair it is the chance that the item waits on the other node over their overlap, times the mean length of a `path` block. The item's remaining hours are the P50 of its work left.
+
+The card of a held item says what it waits for, and the item is offered to the session that owns the node it would wait on as its next one: an `offer` card, a proposal that hunger never carries out. On a queue substrate that node is the first of its other users with an owner. Separable items take the freed capacity. The hold ends when the substrate is free, or once the expected wait has passed, and an item is held once. It then starts, so its hours become trials and a hold that was wrong is learned from.
+
+Hunger follows the estimates in shadow mode first, as it does its other decisions (46.5). With `coupling.hold` at its default, `shadow`, a held item keeps its `start` card, and its `hold` and `offer` cards say `would hold` and `would offer`; the log of passes (46.5) then shows what holding would have done. With `coupling.hold: on`, the held item gets no `start` card. The keeper's coupling step decides the holds, since it has the predictions, and writes them into each program's `status.json`; hunger reads them there. A hold is kept in `dag/coupling/holds.json` with when it began and when its expected wait passes, so the expected wait is measured from the first pass that held the item, and an item whose hold ended is not held again while it stays active.
+
+**Placement (48).** Its rule is unchanged: it chooses the machine for what hunger starts. Coupling decides whether another lane helps, and has no bearing on where it runs.
+
+**Suggestions (43.7).** The decoupling moves are listed by the expected wait each removes.
+
+**The status surface.** For each program it shows blocks, predicted and observed, the top blocking edges with the recommendation for each, the held items and the separable list. It reads them from the `coupling` block of `status.json`, so every view shows the same numbers. The block holds the 10 edges with a node of the program and the largest expected wait, each with its chance of a block, the 5th to 95th percentile hourly chance, the expected wait with the P10 to P90 length of one block, the blocks and trial hours observed on it, whether its kind is provisional, and the move proposed for it (51.7); the held items; and the program's separable nodes. Exchanges and surprises are shown by `foremain dag coupling`.
+
+### 51.9 Files, settings and commands
+
+| Item | Holds |
+|---|---|
+| `${XDG_STATE_HOME}/foremain/dag/coupling/model.json` | per kind and per edge: `a`, `b`, the wait fit, the last update; per session pair: shape and rate. One file per machine over all of `dag.graphs`, since programs share locks, branches and reviewers; nodes are named `<program>/<node>` |
+| `.../coupling/events.jsonl` | every block start, block end and exchange counted, with its source, so the model can be rebuilt from it |
+| `.../coupling/holds.json` | each item held (51.8): when its hold began, when its expected wait passes, and when the hold ended |
+| `status.json` (43.8) | an optional `coupling` block, written by the keeper's coupling step after the program's pass: the top edges with predictions, intervals, observed counts and moves, the held items, the separable list (51.8) |
+| `coupling:` in the user config | `components` (folders that are each one component, such as `crates/*`), `schemas` (a path or glob and the schema name nodes write in `uses`), `locks` (per lock history: `repo`, an absolute path or `owner/repo`; `branch`; `wait` and `take`, patterns on the commit subject with the groups `lock` and `holder`), `events` (feed files), `priors`, `separable_below`, `hold_above`, `hold` (`shadow` or `on`, 51.8), `enabled`. Written. foremAIn ships no deployment's names; with none set, pull requests, the bus and `uses` are still read |
+
+| Command | Does |
+|---|---|
+| `foremain dag coupling <file> [--json] [--top N] [--offline]` | the top blocking edges with predicted and observed, surprises, the move for each, the separable list. Written; an edge whose expected wait rounds to zero is listed only in `--json`, which also holds every proposal with its conditions, forecasts and the moves ruled out |
+| `foremain dag coupling <file> --node <id>` | one node: what it shares, each estimate with its counts and interval, the events behind it, and which conditions each move passed or failed. Written |
+
+`--json` names nodes by full id, `<program>/<node>`; `--node` takes the id as written in the graph. A program may not be named `coupling`, the name the merged model keeps its state under.
+
+File names, node ids and session names stay in the state folder; nothing here is sent anywhere.
+
+### 51.10 When a part fails
+
+Coupling is advice on top of the reconciler, so every failure falls back to the behavior without it:
+
+| Failure | What happens |
+|---|---|
+| A source cannot be read | It is named in the output, and its hours are not trials, so a blind hour never counts as an hour without a block |
+| A node's pull request or changed files cannot be read in full | The node is listed as not read, with the reason, and is never separable |
+| `model.json` is missing or does not parse | It is rebuilt from `events.jsonl`; a line there that does not parse is named and skipped, and an event that a repeated step wrote twice is counted once |
+| A line of a feed is not UTF-8 or does not parse | It is named and skipped, and the rest of the feed is read |
+| A feed is missing, or one line of it is over 8 MiB | It is a source that cannot be read: any edge could be in it, so no edge has trials until it is fixed |
+| The coupling step fails | It is a line in the keeper's output, the model is left as it was, and hunger holds nothing back |
+| GitHub is still being asked after 20 seconds of one step | It is not asked again in that step; the nodes not yet read are listed as not read and their edges are blind |
+| A graph in `dag.graphs` is refused | No step is taken, since that program's open blocks would look ended |
+| The keeper did not run for longer than 1 hour or two `dag.every`, whichever is longer | Those hours are not trials, since a block in them may have begun and ended unseen |
+| The estimates hold work that could have run | The status counts held items and for how long; `coupling.enabled: false` removes every effect, and the events are kept |
+
+### 51.11 The test day
+
+One invented day of records is the acceptance test of the whole section, with the couplings a busy program shows in practice. Ten scored days come before it, so no kind is provisional unless the row says so. Each row must come out as written, and the five unrelated efforts must never be held.
+
+| In the records | Expected result |
+|---|---|
+| Two sessions deploy under one lock | the expected wait on the `lock` edge is above `hold_above` of the second deploy's hours, so it is held; one owner runs both |
+| A branch moves under trees built by hand from its tip | `branch` blocks above the interval; pin a commit per run |
+| Every change waits for one signer | `signer` is the top edge by expected wait; sign in batches, and a question to a person about a second signer |
+| A release record is needed for each of 100 pull requests | `record` edge; one record per batch, and a question to a person about checking at publication |
+| A rule sends every change through one account's review | `reviewers` blocks above the interval; critical path first, with no proposal to review less |
+| Every node, the five unrelated efforts included, needs the same reviewers, who are busy all day | `reviewers` blocks above the interval; no node is held, and the five stay separable |
+| Two nodes change one file, and nothing has been scored yet | not separable; neither is held, because `path` is provisional |
+| Stall alerts make up most of a busy hour's posts | counted as noise; no exchange, no edge |
+| Five efforts in separate repositories or paths | all separable; no exchange predicted above 0.1 per hour |
+| Two nodes with no shared substrate block each other three times | surprising under `none`; asks for the `uses` line |
+
+### 51.12 Build order
+
+Each step is one pull request with its tests.
+
+| Step | Builds |
+|---|---|
+| CP1, written | `crates/workgraph/src/coupling.rs`: substrates, edges, the priors and the predictions of 51.3, with no I/O; `uses` and `substrates` in `work-graph.v1`; the pull-request file reader; `foremain dag coupling` showing predictions |
+| CP2, written | The readers of 51.4, `events.jsonl`, the update on each pass, the intervals, surprise and coverage; the test day's observed rows |
+| CP3, written | The moves and the no-harm rule, with the forecast run with and without each move; the test day's recommendations |
+| CP4, written | Hunger's hold and offer, in shadow mode, and the `coupling` block in `status.json` for the status surface; the test day's holds |

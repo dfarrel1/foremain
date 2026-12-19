@@ -32,10 +32,24 @@ pub trait Panes {
     fn list(&self) -> Vec<Pane>;
     /// Its visible text.
     fn text(&self, id: &str) -> String;
+    /// Its visible text with styles as escape sequences, where the terminal
+    /// gives them; `None` elsewhere.
+    fn styled(&self, _id: &str) -> Option<String> {
+        None
+    }
     /// The command in its foreground (`claude`, `bash`), where known.
     fn foreground(&self, id: &str) -> Option<String>;
     /// Send one key.
     fn send(&self, id: &str, key: &Key) -> Result<(), String>;
+}
+
+/// The terminals whose panes the keeper can read and type into here.
+pub fn terminals() -> Vec<Box<dyn Panes>> {
+    if cfg!(target_os = "macos") {
+        vec![Box::new(Iterm), Box::new(Tmux)]
+    } else {
+        vec![Box::new(Tmux)]
+    }
 }
 
 /// Send `keys`, or nothing when [`capacity::keys_are_free`] refuses them.
@@ -932,6 +946,9 @@ impl Panes for Tmux {
     }
     fn text(&self, id: &str) -> String {
         run("tmux", &["capture-pane", "-p", "-t", id]).unwrap_or_default()
+    }
+    fn styled(&self, id: &str) -> Option<String> {
+        run("tmux", &["capture-pane", "-p", "-e", "-t", id])
     }
     fn foreground(&self, id: &str) -> Option<String> {
         run(

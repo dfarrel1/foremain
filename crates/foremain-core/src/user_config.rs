@@ -20,9 +20,21 @@ use serde_norway::Value;
 pub const SECTIONS: &[(&str, &str)] = &[
     ("capacity", "sessions: which model a new session starts on"),
     ("context", "sessions: context-window ceilings per role"),
+    (
+        "coupling",
+        "dag: what work shares, and how waits are observed",
+    ),
     ("dag", "dag: the work graph's sources and approvals"),
     ("fleet", "fleet: the store, heartbeats and failover"),
     ("fun", "fun: the highest tier shown"),
+    (
+        "hunger",
+        "hunger: the most machines, lanes and spend any level may use",
+    ),
+    (
+        "hunt",
+        "hunt: when the zombie hunter considers a session, window, process, claim or lease",
+    ),
     (
         "inchworm",
         "hook: where the inchworm gate keeps its records",
@@ -39,6 +51,7 @@ pub const SECTIONS: &[(&str, &str)] = &[
         "serve: the phone server's address, origin and push",
     ),
     ("sessions", "sessions: machines, accounts, terminal and bus"),
+    ("status", "status: the efforts file, focus and repositories"),
     ("team", "team: the membership check"),
     ("wait_in_turn", "hook: the wait-in-turn guard"),
 ];
@@ -61,6 +74,9 @@ pub struct UserConfigFile {
     /// Sessions: context-window ceilings per role.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub context: Option<serde_json::Value>,
+    /// Dag: what work shares, and how waits are observed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub coupling: Option<serde_json::Value>,
     /// Dag: the work graph's sources and approvals.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dag: Option<serde_json::Value>,
@@ -70,6 +86,13 @@ pub struct UserConfigFile {
     /// Fun: the highest tier shown.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fun: Option<serde_json::Value>,
+    /// Hunger: the most machines, lanes and spend any level may use.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hunger: Option<serde_json::Value>,
+    /// Hunt: when the zombie hunter considers a session, window, process,
+    /// claim or lease.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hunt: Option<serde_json::Value>,
     /// Hook: where the inchworm gate keeps its records.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub inchworm: Option<serde_json::Value>,
@@ -100,6 +123,9 @@ pub struct UserConfigFile {
     /// Sessions: machines, accounts, terminal and bus.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sessions: Option<serde_json::Value>,
+    /// Status: the efforts file, focus and repositories.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub status: Option<serde_json::Value>,
     /// Team: the membership check.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub team: Option<serde_json::Value>,
