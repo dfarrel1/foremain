@@ -7,6 +7,8 @@
   become: false
   vars:
     fixtures: /opt/work-host-fixtures
+    session_user: agent
+    session_home: "/home/{{ session_user }}"
   pre_tasks:
     - name: Fixture directory
       ansible.builtin.file:
@@ -25,7 +27,6 @@
         dest: "{{ fixtures }}/pkg/hello"
         content: "#!/bin/sh\necho hello\n"
         mode: "0755"
-
 
     - name: The archive, with tar
       ansible.builtin.command: tar -czf {{ fixtures }}/pkg.tar.gz -C {{ fixtures }} pkg
@@ -50,13 +51,13 @@
       ansible.builtin.include_role:
         name: work_host
       vars:
-        work_host_user: agent
+        work_host_user: "{{ session_user }}"
         work_host_accounts: [one, two]
         work_host_bus: true
         work_host_bus_sync_ssh: [{bus: example, host: peer-a}]
         work_host_lane_session: lanes
         work_host_otel: true
-        work_host_sweep: {enabled: true, repos: [/home/agent/src/example], interval: 15min}
+        work_host_sweep: {enabled: true, repos: ["{{ session_home }}/src/example"], interval: 15min}
         work_host_reviews: [{name: daily-review, command: /bin/true, on_calendar: "*-*-* 06:00:00"}]
         work_host_metadata_root_only: true
         work_host_managed_files: [{path: /etc/example-harness/managed-settings.json, content: {env: {EXAMPLE_ROUTE: "0"}}}]
@@ -65,14 +66,14 @@
     - name: Home and account directories are private
       ansible.builtin.stat:
         path: "{{ item }}"
-      loop: [/home/agent, /home/agent/.claude-acct-one, /home/agent/.claude-acct-two]
+      loop: ["{{ session_home }}", "{{ session_home }}/.claude-acct-one", "{{ session_home }}/.claude-acct-two"]
       register: dirs
     - ansible.builtin.assert:
         that: "dirs.results | map(attribute='stat.mode') | unique == ['0700']"
         quiet: true
 
     - name: Tools are installed and run
-      ansible.builtin.command: /home/agent/.local/bin/hello
+      ansible.builtin.command: "{{ session_home }}/.local/bin/hello"
       register: hello
       changed_when: false
     - ansible.builtin.assert:
@@ -89,7 +90,7 @@
 
     - name: User units are active
       become: true
-      become_user: agent
+      become_user: "{{ session_user }}"
       environment:
         XDG_RUNTIME_DIR: /run/user/{{ work_host_uid }}
       ansible.builtin.command: >-

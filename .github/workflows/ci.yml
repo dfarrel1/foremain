@@ -58,6 +58,16 @@ jobs:
             (cd "$m" && terraform init -backend=false -input=false && terraform validate && terraform test)
           done
 
+  ansible-role:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Apply the work_host role twice in a throwaway systemd container
+        run: bash infra/ansible/tests/run.sh
+
   clippy:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
