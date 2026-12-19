@@ -78,6 +78,8 @@ versioned! {
 /// shape.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Output {
+    /// `foremain ask --json`.
+    EffortAsk,
     /// `foremain bus status --json`.
     BusStatus,
     /// `foremain code-claims check --json`.
@@ -90,8 +92,14 @@ pub enum Output {
     NoPersonal,
     /// `foremain fleet status --json`.
     FleetStatus,
+    /// `foremain hunger --json`.
+    Hunger,
+    /// `foremain hunt --json`.
+    Hunt,
     /// `foremain lane list --json`.
     LaneList,
+    /// `foremain lane place --json`.
+    LanePlace,
     /// `foremain peripheral fleet --json`.
     PeripheralFleet,
     /// `foremain scratch report --json`.
@@ -102,6 +110,8 @@ pub enum Output {
     ServeStatus,
     /// `foremain status --json`.
     Status,
+    /// `foremain status efforts --json`.
+    StatusEfforts,
     /// `foremain track status --json`.
     TrackStatus,
     /// `foremain usage --json`.
@@ -112,19 +122,24 @@ pub enum Output {
 
 impl Output {
     /// Every listed output.
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 20] = [
         Self::BusStatus,
         Self::CodeClaims,
+        Self::EffortAsk,
         Self::Lens,
         Self::NextId,
         Self::NoPersonal,
         Self::FleetStatus,
+        Self::Hunger,
+        Self::Hunt,
         Self::LaneList,
+        Self::LanePlace,
         Self::PeripheralFleet,
         Self::ScratchReport,
         Self::ScratchSweep,
         Self::ServeStatus,
         Self::Status,
+        Self::StatusEfforts,
         Self::TrackStatus,
         Self::Usage,
         Self::UsageScan,
@@ -135,16 +150,21 @@ impl Output {
         match self {
             Self::BusStatus => "bus-status",
             Self::CodeClaims => "code-claims",
+            Self::EffortAsk => "effort-ask",
             Self::Lens => "lens",
             Self::NextId => "next-id",
             Self::NoPersonal => "no-personal-report",
             Self::FleetStatus => "fleet-status",
+            Self::Hunger => "hunger",
+            Self::Hunt => "hunt",
             Self::LaneList => "lane-list",
+            Self::LanePlace => "lane-place",
             Self::PeripheralFleet => "peripheral-fleet",
             Self::ScratchReport => "scratch-report",
             Self::ScratchSweep => "scratch-sweep",
             Self::ServeStatus => "serve-status",
             Self::Status => "status",
+            Self::StatusEfforts => "status-efforts",
             Self::TrackStatus => "track-status",
             Self::Usage => "usage",
             Self::UsageScan => "usage-scan",
@@ -156,16 +176,21 @@ impl Output {
         match self {
             Self::BusStatus
             | Self::CodeClaims
+            | Self::EffortAsk
             | Self::Lens
             | Self::NextId
             | Self::NoPersonal
             | Self::FleetStatus
+            | Self::Hunger
+            | Self::Hunt
             | Self::LaneList
+            | Self::LanePlace
             | Self::PeripheralFleet
             | Self::ScratchReport
             | Self::ScratchSweep
             | Self::ServeStatus
             | Self::Status
+            | Self::StatusEfforts
             | Self::TrackStatus
             | Self::Usage
             | Self::UsageScan => 1,

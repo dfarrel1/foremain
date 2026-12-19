@@ -10,6 +10,9 @@
     "context": {
       "description": "Sessions: context-window ceilings per role."
     },
+    "coupling": {
+      "description": "Dag: what work shares, and how waits are observed."
+    },
     "dag": {
       "description": "Dag: the work graph's sources and approvals."
     },
@@ -18,6 +21,12 @@
     },
     "fun": {
       "description": "Fun: the highest tier shown."
+    },
+    "hunger": {
+      "description": "Hunger: the most machines, lanes and spend any level may use."
+    },
+    "hunt": {
+      "description": "Hunt: when the zombie hunter considers a session, window, process,\nclaim or lease."
     },
     "inchworm": {
       "description": "Hook: where the inchworm gate keeps its records."
@@ -52,6 +61,9 @@
     },
     "sessions": {
       "description": "Sessions: machines, accounts, terminal and bus."
+    },
+    "status": {
+      "description": "Status: the efforts file, focus and repositories."
     },
     "team": {
       "description": "Team: the membership check."

@@ -13,6 +13,8 @@ use foremain_workgraph::{PrRef, refs_in};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::audit::share::encode;
+
 /// One raw `gh` call: its arguments in, its standard output out. A 404 is
 /// `Ok(None)`.
 pub trait GhApi {
@@ -137,15 +139,37 @@ pub struct PrView {
     pub verdicts: Vec<Verdict>,
     /// Why the checks at the head could not be read.
     pub checks_error: String,
+    /// Against its base: `clean`, `conflicting`, `behind`, or empty when
+    /// GitHub has not worked it out.
+    pub base_state: String,
     /// The sha of every commit on the pull request, lowercase.
     pub commits: Vec<String>,
+    /// A draft, not yet asking for review.
+    pub draft: bool,
 }
+
+/// Pages of 100 changed files read of one pull request at most.
+const FILE_PAGES: usize = 10;
 
 /// The GraphQL query for a pull request's merge-queue entry.
 pub const QUEUE_QUERY: &str = "query($owner:String!,$name:String!,$n:Int!){repository(owner:$owner,name:$name){pullRequest(number:$n){mergeQueueEntry{position state enqueuedAt}}}}";
 
 /// The fields `pr` asks `gh pr view` for.
-pub const PR_FIELDS: &str = "state,mergedAt,reviewDecision,statusCheckRollup,commits,comments,reviews,createdAt,headRefOid,baseRefName,headRefName";
+pub const PR_FIELDS: &str = "state,mergedAt,reviewDecision,statusCheckRollup,commits,comments,reviews,createdAt,headRefOid,baseRefName,headRefName,mergeable,mergeStateStatus,isDraft";
+
+/// A commit of a branch.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Commit {
+    /// Its sha.
+    pub sha: String,
+    /// When it was committed (Unix seconds).
+    pub at: i64,
+    /// The first line of its message.
+    pub subject: String,
+}
+
+/// The fields `pr_list` asks `gh pr list` for.
+pub const PR_LIST_FIELDS: &str = "number,title,headRefName,state,updatedAt,url,statusCheckRollup";
 
 /// A workflow run.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -219,9 +243,19 @@ impl<'a> Gh<'a> {
         args: &[String],
         forever: impl Fn(&str) -> bool,
     ) -> Result<Option<String>, String> {
-        let key = args.join(" ");
+        self.get_as(args.join(" "), self.ttl, args, forever)
+    }
+
+    /// [`Gh::get`] under its own cache key and freshness.
+    fn get_as(
+        &mut self,
+        key: String,
+        ttl: i64,
+        args: &[String],
+        forever: impl Fn(&str) -> bool,
+    ) -> Result<Option<String>, String> {
         if let Some(e) = self.cache.entries.get(&key)
-            && (e.forever || self.now - e.at < self.ttl)
+            && (e.forever || self.now - e.at < ttl)
         {
             return Ok(e.body.clone());
         }
@@ -288,6 +322,36 @@ impl<'a> Gh<'a> {
         let mut view = parse_pr(&v, &pr.repo);
         view.checks_error = checks_error;
         Ok(Some(view))
+    }
+
+    /// The newest pull requests of `repo` in `state` (`open`, `all`, ...),
+    /// up to `limit`, as `gh pr list` gives them (`number`, `title`,
+    /// `headRefName`, `state`, `updatedAt`, `url`, `statusCheckRollup`). One
+    /// call, cached.
+    pub fn pr_list(&mut self, repo: &str, state: &str, limit: u32) -> Result<Vec<Value>, String> {
+        let args: Vec<String> = [
+            "pr",
+            "list",
+            "-R",
+            repo,
+            "--state",
+            state,
+            "--limit",
+            &limit.to_string(),
+            "--json",
+            PR_LIST_FIELDS,
+        ]
+        .iter()
+        .map(|s| (*s).to_owned())
+        .collect();
+        let Some(body) = self.get(&args, |_| false)? else {
+            return Ok(Vec::new());
+        };
+        match serde_json::from_str::<Value>(&body) {
+            Ok(Value::Array(v)) => Ok(v),
+            Ok(_) => Err(format!("gh pr list -R {repo}: not a list")),
+            Err(e) => Err(format!("gh pr list -R {repo}: {e}")),
+        }
     }
 
     /// The checks the base branch requires: its rulesets'
@@ -518,6 +582,62 @@ impl<'a> Gh<'a> {
         }))
     }
 
+    /// The newest 100 commits of a branch, newest first.
+    pub fn log(&mut self, repo: &str, branch: &str) -> Result<Vec<Commit>, String> {
+        let args = vec![
+            "api".to_owned(),
+            format!("repos/{repo}/commits?sha={}&per_page=100", encode(branch)),
+            "--jq".to_owned(),
+            "[.[] | {sha, date: .commit.committer.date, message: .commit.message}]".to_owned(),
+        ];
+        let body = self
+            .get(&args, |_| false)?
+            .ok_or_else(|| "not found, or the token cannot read it".to_owned())?;
+        let list: Vec<Value> =
+            serde_json::from_str(&body).map_err(|e| format!("its commits: {e}"))?;
+        Ok(list
+            .iter()
+            .filter_map(|c| {
+                Some(Commit {
+                    sha: s(c, "sha"),
+                    at: ts(c.get("date")?)?,
+                    subject: s(c, "message").lines().next().unwrap_or("").to_owned(),
+                })
+            })
+            .collect())
+    }
+
+    /// The files a pull request changes: all of them, or an error. One call
+    /// reads 100, and a pull request over [`FILE_PAGES`] pages is refused.
+    pub fn files(&mut self, repo: &str, number: u64, head: &str) -> Result<Vec<String>, String> {
+        let mut out = Vec::new();
+        for page in 1..=FILE_PAGES {
+            let args = vec![
+                "api".to_owned(),
+                format!("repos/{repo}/pulls/{number}/files?per_page=100&page={page}"),
+                "--jq".to_owned(),
+                "[.[].filename]".to_owned(),
+            ];
+            // The list changes only when the head does.
+            let (key, ttl) = if head.is_empty() {
+                (args.join(" "), self.ttl)
+            } else {
+                (format!("{} at {head}", args.join(" ")), 86_400)
+            };
+            let body = self
+                .get_as(key, ttl, &args, |_| false)?
+                .ok_or_else(|| "not found, or the token cannot read it".to_owned())?;
+            let files: Vec<String> =
+                serde_json::from_str(&body).map_err(|e| format!("its file list: {e}"))?;
+            let last = files.len() < 100;
+            out.extend(files);
+            if last {
+                return Ok(out);
+            }
+        }
+        Err(format!("it changes {} files or more", FILE_PAGES * 100))
+    }
+
     /// Recent runs of a workflow, newest first.
     pub fn runs(
         &mut self,
@@ -665,10 +785,10 @@ impl<'a> Gh<'a> {
     ) -> Result<Vec<Artifact>, String> {
         let mut url = format!("repos/{repo}/commits?per_page=20");
         if let Some(b) = branch {
-            url.push_str(&format!("&sha={b}"));
+            url.push_str(&format!("&sha={}", encode(b)));
         }
         if let Some(p) = path {
-            url.push_str(&format!("&path={p}"));
+            url.push_str(&format!("&path={}", encode(p)));
         }
         let body = self
             .get(&["api".to_owned(), url], |_| false)?
@@ -701,12 +821,29 @@ impl<'a> Gh<'a> {
     }
 }
 
+/// Whether `checks[i]` was run again: a later run has its name and workflow.
+/// GitHub keeps listing the old run, often as cancelled. An unfinished run
+/// counts as the newest: while queued it may have no start time.
+pub(crate) fn replaced(checks: &[Value], i: usize) -> bool {
+    let id = |c: &Value| (s(c, "name"), s(c, "context"), s(c, "workflowName"));
+    let order = |c: &Value| {
+        let unfinished = s(c, "conclusion").is_empty() && s(c, "state").is_empty();
+        (unfinished, c.get("startedAt").and_then(ts))
+    };
+    checks
+        .iter()
+        .enumerate()
+        .any(|(j, c)| j != i && id(c) == id(&checks[i]) && (order(c), j) > (order(&checks[i]), i))
+}
+
 /// Every check at the head: whether all passed (and there is one), each
-/// one's name and result, and an artifact per check that has a time.
+/// one's name and result, and an artifact per check that has a time. A
+/// check that was run again is judged by its newest run.
 fn check_results(checks: &[Value], arts: &mut Vec<Artifact>) -> (bool, Vec<(String, String)>) {
     let mut green = !checks.is_empty();
     let mut results = Vec::new();
-    for c in checks {
+    for (i, c) in checks.iter().enumerate() {
+        let old = replaced(checks, i);
         let name = if s(c, "name").is_empty() {
             s(c, "context")
         } else {
@@ -722,8 +859,10 @@ fn check_results(checks: &[Value], arts: &mut Vec<Artifact>) -> (bool, Vec<(Stri
             result.to_ascii_uppercase().as_str(),
             "SUCCESS" | "SKIPPED" | "NEUTRAL"
         );
-        green &= ok;
-        results.push((name.clone(), result.clone()));
+        if !old {
+            green &= ok;
+            results.push((name.clone(), result.clone()));
+        }
         if let Some(at) = c
             .get("completedAt")
             .and_then(ts)
@@ -841,11 +980,22 @@ pub fn parse_pr(v: &Value, repo: &str) -> PrView {
             verdicts
         },
         checks_error: String::new(),
+        base_state: match (
+            s(v, "mergeable").as_str(),
+            s(v, "mergeStateStatus").as_str(),
+        ) {
+            ("CONFLICTING", _) | (_, "DIRTY") => "conflicting",
+            (_, "BEHIND") => "behind",
+            ("MERGEABLE", _) => "clean",
+            _ => "",
+        }
+        .to_owned(),
         commits: list("commits")
             .iter()
             .map(|c| s(c, "oid").to_ascii_lowercase())
             .filter(|c| !c.is_empty())
             .collect(),
+        draft: v.get("isDraft").and_then(Value::as_bool) == Some(true),
     }
 }
 
@@ -892,6 +1042,53 @@ mod tests {
         assert_eq!(p.artifacts[0].by, "w0");
         assert_eq!(p.artifacts[0].refs, ["acme/lib#4"]);
         assert_eq!(p.artifacts[1].refs, ["acme/app#9"]);
+    }
+
+    #[test]
+    fn a_branch_and_a_path_are_encoded_in_the_query() {
+        let mut api = Canned::default();
+        for url in [
+            "repos/acme/app/commits?sha=locks%2Fa%26b%23c%2Bd&per_page=100 --jq [.[] | {sha, date: .commit.committer.date, message: .commit.message}]",
+            "repos/acme/app/commits?per_page=20&sha=a%26b&path=docs%2Fx%23y.md",
+        ] {
+            api.answers.insert(format!("api {url}"), Some("[]".into()));
+        }
+        let mut cache = Cache::default();
+        let mut gh = Gh::new(&mut api, &mut cache, 0, 0, 10);
+        // Any other address has no canned answer, which is an error.
+        gh.log("acme/app", "locks/a&b#c+d").unwrap();
+        gh.commits("acme/app", Some("a&b"), Some("docs/x#y.md"))
+            .unwrap();
+    }
+
+    #[test]
+    fn a_rerun_check_is_judged_by_its_newest_run() {
+        let run = |wf: &str, result: &str, at: &str| serde_json::json!({"name": "ci", "workflowName": wf, "conclusion": result, "startedAt": at});
+        let green = |runs: &[Value]| check_results(runs, &mut Vec::new());
+        let old = "2027-01-15T10:00:00Z";
+        let new = "2027-01-15T10:05:00Z";
+        let pass = vec![("ci".to_owned(), "SUCCESS".to_owned())];
+        // A cancelled run that a newer one replaced, in either order.
+        assert_eq!(
+            green(&[run("w", "CANCELLED", old), run("w", "SUCCESS", new)]),
+            (true, pass.clone())
+        );
+        assert_eq!(
+            green(&[run("w", "SUCCESS", new), run("w", "CANCELLED", old)]),
+            (true, pass)
+        );
+        // The newest run failed or is still running: not green.
+        assert!(!green(&[run("w", "SUCCESS", old), run("w", "FAILURE", new)]).0);
+        assert!(!green(&[run("w", "SUCCESS", old), run("w", "", new)]).0);
+        // Queued again, with no start time yet: running, whatever came before.
+        let queued = serde_json::json!({"name": "ci", "workflowName": "w", "conclusion": ""});
+        let running = (false, vec![("ci".to_owned(), String::new())]);
+        assert_eq!(green(&[queued.clone(), run("w", "SUCCESS", old)]), running);
+        assert_eq!(green(&[queued, run("w", "FAILURE", old)]), running);
+        // The same name in two workflows is two checks.
+        let (ok, results) = green(&[run("a", "FAILURE", old), run("b", "SUCCESS", new)]);
+        assert!(!ok);
+        assert_eq!(results.len(), 2);
     }
 
     #[test]

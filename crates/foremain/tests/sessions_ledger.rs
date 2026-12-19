@@ -315,3 +315,177 @@ fn a_long_run_is_recorded_through_its_phases_and_named_in_the_entry() {
     assert!(out(&o).contains("failed"), "{}", out(&o));
     assert_eq!(list_json(&home)[0]["runs"][0]["state"], "failed");
 }
+
+/// Four running sessions behind a `tmux` that answers `-S <socket>
+/// display-message -p -t <pane> <format>` from a table: two in `work`,
+/// one in a person's own window, and one whose pane id is also one of
+/// `work`'s but on another server. Returns the home, the `PATH` that
+/// finds the fake `tmux`, and the processes.
+#[cfg(target_os = "linux")]
+fn seed_fixture() -> (
+    tempfile::TempDir,
+    std::path::PathBuf,
+    String,
+    Vec<std::process::Child>,
+) {
+    use std::os::unix::fs::PermissionsExt;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().canonicalize().unwrap();
+    let w = home.display().to_string();
+    // A `tmux` that answers `-S <socket> display-message -p -t <pane>
+    // <format>` from a table of `socket pane pid session:window`.
+    let bin = home.join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    let panes = home.join("panes");
+    let tmux = bin.join("tmux");
+    fs::write(
+        &tmux,
+        format!(
+            "#!/bin/sh\nwhile read s p pid place; do\n  if [ \"$s\" = \"$2\" ] && [ \"$p\" = \"$6\" ]; then\n    case \"$7\" in '#{{pane_pid}}') echo \"$pid\";; *) echo \"$place\";; esac\n    exit 0\n  fi\ndone < {}\nexit 1\n",
+            panes.display()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&tmux, fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
+
+    let resumed = "Read /h/handoffs/6563d88d-d79d-40d7-a145-b56e6454316f-2026-12-18.md first";
+    let registry = home.join(".claude/sessions");
+    fs::create_dir_all(&registry).unwrap();
+    let mut running = Vec::new();
+    let mut table = String::new();
+    for (sid, socket, pane, place, prompt) in [
+        (
+            "lane-a-1",
+            "/s/a",
+            "%1",
+            "work:lane-a",
+            "Read ~/inbox/lanes/lane-a.md, then begin",
+        ),
+        ("lane-b-2", "/s/a", "%2", "work:lane-b", resumed),
+        (
+            "notes-3",
+            "/s/a",
+            "%3",
+            "mine:notes",
+            "Read ~/notes/mine.md",
+        ),
+        ("other-4", "/s/b", "%1", "other:x", "Read ~/notes/other.md"),
+    ] {
+        let c = Command::new("sh")
+            .args(["-c", "read _; :", "claude", prompt])
+            .env("TMUX", format!("{socket},1,0"))
+            .env("TMUX_PANE", pane)
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        // The child has its own command line once it has run `sh`.
+        let cmdline = format!("/proc/{}/cmdline", c.id());
+        while !fs::read_to_string(&cmdline).unwrap().contains(prompt) {
+            std::thread::yield_now();
+        }
+        fs::write(
+            registry.join(format!("{}.json", c.id())),
+            serde_json::json!({"sessionId": sid, "pid": c.id(), "cwd": w}).to_string(),
+        )
+        .unwrap();
+        table.push_str(&format!("{socket} {pane} {} {place}\n", c.id()));
+        running.push(c);
+    }
+    fs::write(&panes, table).unwrap();
+    (tmp, home, path, running)
+}
+
+/// `seed` reads each running session's window and launch prompt from its
+/// process, so this runs where `/proc` is.
+#[cfg(target_os = "linux")]
+#[test]
+fn seed_adopts_the_sessions_of_one_tmux_session_with_their_owner_and_brief() {
+    let (_tmp, home, path, running) = seed_fixture();
+
+    let seed = |args: &[&str]| {
+        let mut all = vec!["sessions", "ledger", "seed"];
+        all.extend_from_slice(args);
+        fm(&home, &all, None, &[("PATH", path.as_str())])
+    };
+    let seeded = |args: &[&str]| {
+        let o = seed(args);
+        assert!(o.status.success(), "{}", out(&o));
+        out(&o)
+    };
+    let of = |rows: &[serde_json::Value], sid: &str| {
+        rows.iter()
+            .find(|r| r["session_id"] == sid)
+            .unwrap_or_else(|| panic!("no {sid} in {rows:?}"))
+            .clone()
+    };
+
+    // An owner needs sessions to adopt.
+    let o = seed(&["--owner", "track:lead"]);
+    assert!(!o.status.success(), "{}", out(&o));
+    let o = seed(&["--tmux", "work", "--all"]);
+    assert!(!o.status.success(), "{}", out(&o));
+
+    // Plain `seed`, run twice, records every session and adopts none.
+    for _ in 0..2 {
+        let said = seeded(&[]);
+        assert!(said.contains("of 4 running session(s)"), "{said}");
+    }
+    let rows = list_json(&home);
+    assert_eq!(rows.len(), 4, "{rows:?}");
+    for r in &rows {
+        assert!(r["brief"].is_null() && r["owner"].is_null(), "{r}");
+    }
+    assert_eq!(of(&rows, "other-4")["terminal"], "tmux:other:x");
+
+    let said = seeded(&["--tmux", "work", "--owner", "track:lead"]);
+    assert!(
+        said.contains("seeded 2 of 2 running session(s)"),
+        "the person's own session and the other server's are left out: {said}"
+    );
+    let rows = list_json(&home);
+    assert_eq!(of(&rows, "lane-a-1")["owner"], "track:lead");
+    assert_eq!(of(&rows, "lane-a-1")["brief"], "~/inbox/lanes/lane-a.md");
+    assert_eq!(of(&rows, "lane-a-1")["terminal"], "tmux:work:lane-a");
+    assert_eq!(of(&rows, "lane-b-2")["owner"], "track:lead");
+    assert!(
+        of(&rows, "lane-b-2")["brief"].is_null(),
+        "a resume note is no brief"
+    );
+    for sid in ["notes-3", "other-4"] {
+        assert!(of(&rows, sid)["owner"].is_null(), "{sid} adopted");
+    }
+
+    // An owner the launcher gave stays.
+    let o = fm(
+        &home,
+        &[
+            "sessions",
+            "ledger",
+            "record",
+            "--session",
+            "lane-a-1",
+            "--owner",
+            "track:other",
+        ],
+        None,
+        &[],
+    );
+    assert!(o.status.success(), "{}", out(&o));
+    seeded(&["--tmux", "work", "--owner", "track:lead"]);
+    assert_eq!(of(&list_json(&home), "lane-a-1")["owner"], "track:other");
+
+    // `--all` adopts every one.
+    seeded(&["--all", "--owner", "track:lead"]);
+    let rows = list_json(&home);
+    assert_eq!(of(&rows, "lane-a-1")["owner"], "track:other");
+    assert_eq!(of(&rows, "notes-3")["owner"], "track:lead");
+    assert_eq!(of(&rows, "notes-3")["brief"], "~/notes/mine.md");
+    assert_eq!(of(&rows, "other-4")["brief"], "~/notes/other.md");
+
+    for mut c in running {
+        c.kill().unwrap();
+        c.wait().unwrap();
+    }
+}

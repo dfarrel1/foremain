@@ -39,6 +39,8 @@ foremain bus service status  json:-
 foremain bus status  json:json  --bus= --json --line
 foremain bus repair  json:-  --peer= --host= --wait= --force
 foremain status  json:json  --json
+foremain status efforts  json:json  --links --json
+foremain ask  json:json  <question>... --json
 foremain top  json:json  --json --hosts= --once --width= --queue= --machine=
 foremain lens  json:json  --harness= --session= --limit= --once --json --guide --ollama-addr= --ollama-model=
 foremain asks  json:-
@@ -66,7 +68,7 @@ foremain sessions ledger run  json:-  --session= --bus=
 foremain sessions ledger run start  json:-  --id= --what= --phase= --resume= --restart= --record=
 foremain sessions ledger run phase  json:-  --id= <PHASE> --resume=
 foremain sessions ledger run end  json:-  --id= --failed --phase=
-foremain sessions ledger seed  json:-  --dry-run --bus=
+foremain sessions ledger seed  json:-  --tmux= --all --owner= --dry-run --bus=
 foremain sessions checkpoint  json:-  --only= --no-push
 foremain sessions restore  json:-  --dry-run --only= --max-idle-hours= --terminal=
 foremain sessions keeper  json:-
@@ -136,9 +138,19 @@ foremain fleet failover  json:-
 foremain fleet failover plan  json:-  <MACHINE>
 foremain fleet failover apply  json:-  <ID>
 foremain fleet status  json:json  --json
+foremain hunger  json:json  --json --all
+foremain hunger set  json:-  <LEVEL> --max-machines= --max-lanes-per-account= --accounts= --burst= --spend-cap=
+foremain hunger act  json:-  <on|off>
+foremain hunger focus  json:-
+foremain hunger focus add  json:-  <LANE>...
+foremain hunger focus remove  json:-  <LANE>...
+foremain hunger history  json:json  --json
+foremain hunt  json:json  --json --kind=
 foremain lane  json:-
 foremain lane take  json:-  <LANE> --repo= --branch= --pr= --session=
-foremain lane start  json:-  <LANE> --harness= --no-launch
+foremain lane start  json:-  <LANE> --repo= --branch= --place --on= --harness= --no-launch
+foremain lane place  json:json  <LANE> --restart --json
+foremain lane restart  json:-  <LANE> --here --harness= --no-launch
 foremain lane release  json:-  <LANE>
 foremain lane fold  json:-  <LANE>
 foremain lane show  json:-  <LANE>
@@ -205,6 +217,7 @@ foremain dag  json:-
 foremain dag validate  json:-  <file>
 foremain dag status  json:json  <file> --json --offline
 foremain dag drift  json:json  <file> --json --node= --days= --offline
+foremain dag coupling  json:json  <file> --json --node= --top= --offline
 foremain dag reconcile  json:json  <file> --once --dry-run --recheck --json
 foremain dag order  json:-  <file> <node> --to= --text=
 foremain dag claim  json:-  <file> <node> <stage>

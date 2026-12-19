@@ -9,6 +9,17 @@
       "type": "integer",
       "format": "int64"
     },
+    "coupling": {
+      "description": "Coordination (design 51.8): written by the keeper's coupling step\nafter the pass.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Block"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "critical": {
       "description": "Critical path, dependencies first.",
       "type": "array",
@@ -121,6 +132,46 @@
     "nodes"
   ],
   "$defs": {
+    "Block": {
+      "description": "The `coupling` block of a program's `status.json` (51.8).",
+      "type": "object",
+      "properties": {
+        "at": {
+          "description": "The pass it was made from (Unix seconds).",
+          "type": "integer",
+          "format": "int64"
+        },
+        "edges": {
+          "description": "The edges with a node of this program, the largest expected wait\nfirst.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/EdgeLine"
+          }
+        },
+        "held": {
+          "description": "The program's items held, or that would be in shadow mode.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Held"
+          }
+        },
+        "hold": {
+          "description": "`coupling.hold` is `on`: a held item gets no `start` card. Otherwise\nholds are shown and the item starts anyway.",
+          "type": "boolean"
+        },
+        "separable": {
+          "description": "The program's separable nodes (51.6).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "at",
+        "hold"
+      ]
+    },
     "Calibration": {
       "description": "How well one kind's forecasts held on its own samples.",
       "type": "object",
@@ -339,6 +390,97 @@
         "table_version"
       ]
     },
+    "EdgeLine": {
+      "description": "One edge as the status surface shows it.",
+      "type": "object",
+      "properties": {
+        "blocks": {
+          "description": "Blocks observed on it.",
+          "type": "number",
+          "format": "double"
+        },
+        "expected_h": {
+          "description": "Expected wait, hours.",
+          "type": "number",
+          "format": "double"
+        },
+        "hours": {
+          "description": "Trial hours observed on it.",
+          "type": "number",
+          "format": "double"
+        },
+        "interval": {
+          "description": "5th to 95th percentile hourly chance.",
+          "type": "array",
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "type": "number",
+              "format": "double"
+            },
+            {
+              "type": "number",
+              "format": "double"
+            }
+          ]
+        },
+        "kind": {
+          "description": "Its kind; for a pair, the kind of its likeliest part.",
+          "$ref": "#/$defs/SubKind"
+        },
+        "move": {
+          "description": "The move proposed for it (51.7), in words.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "nodes": {
+          "description": "The nodes: the one taking turns, or the pair.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "on": {
+          "description": "A queue substrate, or two nodes as `<a> <-> <b>`.",
+          "type": "string"
+        },
+        "p10_h": {
+          "description": "P10 of one block's length, hours.",
+          "type": "number",
+          "format": "double"
+        },
+        "p90_h": {
+          "description": "P90 of one block's length, hours.",
+          "type": "number",
+          "format": "double"
+        },
+        "p_block": {
+          "description": "Chance of a block over the remaining hours or the overlap.",
+          "type": "number",
+          "format": "double"
+        },
+        "provisional": {
+          "description": "Its kind is provisional (51.5).",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "on",
+        "kind",
+        "nodes",
+        "p_block",
+        "interval",
+        "expected_h",
+        "p10_h",
+        "p90_h",
+        "blocks",
+        "hours",
+        "provisional"
+      ]
+    },
     "Fix": {
       "description": "A root-cause item closed with its fix, as `foremain dag rootcause close`\nrecorded it in `claims.jsonl`.",
       "type": "object",
@@ -397,6 +539,75 @@
       "required": [
         "sha",
         "at"
+      ]
+    },
+    "Held": {
+      "description": "An item held (51.8).",
+      "type": "object",
+      "properties": {
+        "expected_h": {
+          "description": "Expected wait, hours.",
+          "type": "number",
+          "format": "double"
+        },
+        "kind": {
+          "description": "The kind of that edge.",
+          "$ref": "#/$defs/SubKind"
+        },
+        "node": {
+          "description": "The item, `<program>/<node>`.",
+          "type": "string"
+        },
+        "offer_after": {
+          "description": "The node of that owner it follows.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "offer_to": {
+          "description": "The owner the item is offered to as its next.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "on": {
+          "description": "What it waits for: a substrate, or the node it shares files with.",
+          "type": "string"
+        },
+        "remaining_h": {
+          "description": "The item's remaining hours, P50.",
+          "type": "number",
+          "format": "double"
+        },
+        "since": {
+          "description": "When the hold began.",
+          "type": "integer",
+          "format": "int64"
+        },
+        "until": {
+          "description": "When its expected wait has passed and it ends.",
+          "type": "integer",
+          "format": "int64"
+        },
+        "waits_on": {
+          "description": "The nodes it would wait on.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "node",
+        "on",
+        "kind",
+        "waits_on",
+        "expected_h",
+        "remaining_h",
+        "since",
+        "until"
       ]
     },
     "KindStatus": {
@@ -887,9 +1098,17 @@
           "description": "The base branch.",
           "type": "string"
         },
+        "base_state": {
+          "description": "Against its base branch: `clean`, `conflicting`, or `behind` a base\nthat requires it up to date; empty when not known or not open.",
+          "type": "string"
+        },
         "checks_error": {
           "description": "Why the checks at the head could not be read from the pull request;\n`failed` then comes from the workflow runs at the head, and\n`pending` is empty.",
           "type": "string"
+        },
+        "draft": {
+          "description": "An open draft: it does not ask for review yet.",
+          "type": "boolean"
         },
         "error": {
           "description": "Why the pull request itself could not be read: every other field\nis then unknown, no finding is made from it and no claim on it is\nchecked.",
@@ -1123,6 +1342,56 @@
         "at",
         "by",
         "read"
+      ]
+    },
+    "SubKind": {
+      "description": "The kind of a substrate (51.1, 51.2).",
+      "oneOf": [
+        {
+          "description": "Files or globs both change.",
+          "type": "string",
+          "const": "path"
+        },
+        {
+          "description": "Different files of one crate, package or role.",
+          "type": "string",
+          "const": "component"
+        },
+        {
+          "description": "A schema or contract one changes and the other reads.",
+          "type": "string",
+          "const": "schema"
+        },
+        {
+          "description": "A lock both must hold.",
+          "type": "string",
+          "const": "lock"
+        },
+        {
+          "description": "A key or person both need to sign.",
+          "type": "string",
+          "const": "signer"
+        },
+        {
+          "description": "An approval or release record from one authority.",
+          "type": "string",
+          "const": "record"
+        },
+        {
+          "description": "A branch both merge into or build from.",
+          "type": "string",
+          "const": "branch"
+        },
+        {
+          "description": "A group whose review both wait for.",
+          "type": "string",
+          "const": "reviewers"
+        },
+        {
+          "description": "Nothing known in common.",
+          "type": "string",
+          "const": "none"
+        }
       ]
     },
     "Surprise": {

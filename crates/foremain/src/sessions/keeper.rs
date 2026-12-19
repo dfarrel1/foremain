@@ -154,11 +154,14 @@ pub fn overwatch_argv(harness: &str, skip: bool) -> Result<Vec<String>, String> 
 }
 
 /// The fleet store's sync (design 45.2), every 60 seconds with
-/// `fleet.repo` set.
+/// `fleet.repo` set, then goldilocks in shadow mode (design 46.4).
 fn fleet_store_tick(ctx: &Ctx, last: &mut Option<Instant>) {
     if last.is_none_or(|t| t.elapsed() >= Duration::from_secs(60)) {
         *last = Some(Instant::now());
         if let Some(l) = crate::fleet_cmd::keeper_pass(ctx) {
+            eprintln!("keeper: {l}");
+        }
+        if let Some(l) = crate::hunger_cmd::keeper_pass(ctx) {
             eprintln!("keeper: {l}");
         }
     }
@@ -289,6 +292,7 @@ pub fn run(
     let mut last_fleet_store: Option<Instant> = None;
     let mut last_team: Option<Instant> = None;
     let mut last_retention: Option<Instant> = None;
+    let mut last_hunt: Option<Instant> = None;
     loop {
         match ctx_fn() {
             Ok(ctx) => {
@@ -316,6 +320,11 @@ pub fn run(
                     }
                 }
                 drive_and_graph_pass(&ctx, &mut last_dag);
+                // The processes each session started, for the zombie
+                // hunter (design 49.3).
+                if let Some(l) = crate::hunt_cmd::keeper_pass(&ctx, &mut last_hunt) {
+                    eprintln!("keeper: {l}");
+                }
                 if let Some(bus) = ctx.config.bus.clone()
                     && last_publish.is_none_or(|t| t.elapsed() >= Duration::from_secs(300))
                 {
