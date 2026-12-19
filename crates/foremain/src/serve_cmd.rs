@@ -918,6 +918,7 @@ mod tests {
                 bus: "b".into(),
                 at: 90,
                 track: "pump-lane".into(),
+                session: String::new(),
                 text: format!("PUMP uses {token} now"),
             }],
             ..Evidence::default()

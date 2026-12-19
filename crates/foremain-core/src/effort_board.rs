@@ -187,6 +187,9 @@ pub struct Post {
     pub at: i64,
     /// The sender's track.
     pub track: String,
+    /// The sender's session; empty when the post does not say.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub session: String,
     /// Its text.
     pub text: String,
 }
@@ -334,9 +337,17 @@ fn lane_matches(lane: &Lane, owner: &str) -> bool {
     !owner.is_empty() && lane.name.eq_ignore_ascii_case(owner)
 }
 
-/// Whether a post comes from the row's owner lane.
-pub(crate) fn own_post(p: &Post, owner: &str) -> bool {
-    !owner.is_empty() && p.track.eq_ignore_ascii_case(owner)
+/// Whether a post comes from the row's owner lane: its track is the owner,
+/// or its session is a live session of the owner lane (`lanes`, already
+/// matched to the owner). A lane whose sessions post with no track, or with
+/// another track, still moves its own row.
+pub(crate) fn own_post(p: &Post, owner: &str, lanes: &[Lane]) -> bool {
+    !owner.is_empty()
+        && (p.track.eq_ignore_ascii_case(owner)
+            || (!p.session.is_empty()
+                && lanes
+                    .iter()
+                    .any(|l| lane_matches(l, owner) && l.session == p.session)))
 }
 
 /// How many repositories the pull requests come from.
@@ -409,7 +420,7 @@ pub fn effort(row: &EffortRow, ev: &Evidence, now: i64) -> Effort {
     };
     // Only the owner lane's own posts move a row: an alert or a question
     // naming a quiet row is shown with it, and leaves it stale (F142).
-    if let Some(p) = posts.iter().find(|p| own_post(p, &row.owner)) {
+    if let Some(p) = posts.iter().find(|p| own_post(p, &row.owner, &lanes)) {
         consider(p.at, format!("bus {}", p.id));
     }
     if let Some(p) = prs.first() {
@@ -618,6 +629,7 @@ mod tests {
             bus: "b".into(),
             at,
             track: String::new(),
+            session: String::new(),
             text: text.into(),
         }
     }
@@ -759,6 +771,44 @@ mod tests {
         let b = effort(&rows[1], &ev, NOW);
         assert_eq!((b.status, b.stale), (Status::Active, false));
         assert_eq!(b.moved.unwrap().by, "bus now");
+    }
+
+    #[test]
+    fn a_post_from_a_live_session_of_the_owner_lane_moves_its_row() {
+        let (rows, _) = parse(file());
+        let lane = |name: &str, session: &str| Lane {
+            name: name.into(),
+            machine: "m".into(),
+            session: session.into(),
+            state: "idle".into(),
+            waits_on: None,
+            active: NOW - 3600,
+        };
+        let by = |track: &str, session: &str, id: &str| Post {
+            session: session.into(),
+            ..from(track, post(id, NOW - 5, "beta: PR open"))
+        };
+        let moved = |posts: Vec<Post>| {
+            let ev = Evidence {
+                posts,
+                lanes: vec![lane("lane-b", "s-b"), lane("lane-x", "s-x")],
+                ..Evidence::default()
+            };
+            effort(&rows[1], &ev, NOW).moved.map(|m| m.by)
+        };
+        // The owner lane's session posts with no track, or with another one.
+        assert_eq!(
+            moved(vec![by("", "s-b", "bare")]).as_deref(),
+            Some("bus bare")
+        );
+        assert_eq!(
+            moved(vec![by("other", "s-b", "other")]).as_deref(),
+            Some("bus other")
+        );
+        // Another lane's session, an unknown session or none moves nothing.
+        assert_eq!(moved(vec![by("", "s-x", "x")]), None);
+        assert_eq!(moved(vec![by("", "s-gone", "gone")]), None);
+        assert_eq!(moved(vec![by("", "", "none")]), None);
     }
 
     #[test]

@@ -525,6 +525,7 @@ mod tests {
                 bus: "b".into(),
                 at: 10_000 - 4000,
                 track: "w".into(),
+                session: String::new(),
                 text: "alpha <script>".into(),
             }],
             lanes: vec![Lane {
