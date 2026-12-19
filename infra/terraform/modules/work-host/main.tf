@@ -1,7 +1,8 @@
 # A work host: one cloud instance that runs agent sessions (foremAIn design, section 47).
 # No inbound port by default, IMDSv2 only, encrypted disks, an instance role that reaches
 # only its session transport and never reads a parameter or secret, and a deny policy that
-# keeps every principal but one out of the host. No idle stop: agent sessions run for days.
+# keeps the groups and roles it is attached to out of the host, all but one principal. No idle
+# stop: agent sessions run for days.
 
 data "aws_region" "current" {}
 data "aws_caller_identity" "current" {}
@@ -22,7 +23,10 @@ locals {
   partition  = data.aws_partition.current.partition
   volume_arn = "arn:${local.partition}:ec2:${local.region}:${local.account_id}:volume"
   subnet_id  = var.subnet_id != null ? var.subnet_id : data.aws_subnets.default[0].ids[0]
-  vpc_id     = var.subnet_id != null ? data.aws_subnet.given[0].vpc_id : data.aws_vpc.default[0].id
+  # Known before the instance exists. A zone read from the instance is unknown while the
+  # instance is replaced, and the data volume would be destroyed with it.
+  data_volume_az = var.subnet_id != null ? data.aws_subnet.given[0].availability_zone : var.az
+  vpc_id         = var.subnet_id != null ? data.aws_subnet.given[0].vpc_id : data.aws_vpc.default[0].id
 }
 
 data "aws_ami" "this" {
@@ -62,6 +66,11 @@ data "aws_subnets" "default" {
   filter {
     name   = "availability-zone"
     values = [var.az]
+  }
+  # One per zone at most, so a subnet added later never moves, and so replaces, the host.
+  filter {
+    name   = "default-for-az"
+    values = ["true"]
   }
 }
 
@@ -176,7 +185,7 @@ resource "aws_instance" "this" {
 
 resource "aws_ebs_volume" "data" {
   count             = var.data_volume_gb > 0 ? 1 : 0
-  availability_zone = aws_instance.this.availability_zone
+  availability_zone = local.data_volume_az
   size              = var.data_volume_gb
   type              = "gp3"
   encrypted         = true
@@ -192,7 +201,7 @@ resource "aws_volume_attachment" "data" {
 
 resource "aws_iam_policy" "operator_only" {
   name        = "${var.name}-operator-only"
-  description = "Deny shell, command, SSH key, snapshot, image and volume access to work host ${var.name} for every principal but one."
+  description = "Deny shell, command, SSH key, snapshot, image and volume access to work host ${var.name}, for the groups and roles it is attached to, except one principal."
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
@@ -202,10 +211,13 @@ resource "aws_iam_policy" "operator_only" {
         "ssm:StartSession",
         "ssm:SendCommand",
         "ssm:CreateAssociation",
+        "ssm:UpdateAssociation",
         "ec2-instance-connect:SendSSHPublicKey",
         "ec2-instance-connect:SendSerialConsoleSSHPublicKey",
-        "ec2-instance-connect:OpenTunnel",
         "ec2:ModifyInstanceAttribute",
+        "ec2:AssociateIamInstanceProfile",
+        "ec2:ReplaceIamInstanceProfileAssociation",
+        "ec2:CreateReplaceRootVolumeTask",
         "ec2:CreateImage",
         "ec2:CreateSnapshots",
         "ec2:CreateSnapshot",

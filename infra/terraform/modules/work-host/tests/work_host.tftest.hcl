@@ -20,13 +20,13 @@ mock_provider "aws" {
     defaults = { ids = ["subnet-00000000"] }
   }
   mock_data "aws_subnet" {
-    defaults = { vpc_id = "vpc-11111111" }
+    defaults = { vpc_id = "vpc-11111111", availability_zone = "eu-west-3c" }
   }
   mock_resource "aws_instance" {
     defaults = {
       id                = "i-00000000000000000"
       arn               = "arn:aws:ec2:eu-west-3:000000000000:instance/i-00000000000000000"
-      availability_zone = "eu-west-3a"
+      availability_zone = "eu-west-3b" # not az: the data volume must not follow it
       root_block_device = { volume_id = "vol-00000000000000001" }
     }
   }
@@ -123,6 +123,19 @@ run "operator_deny_covers_instance_and_volumes_from_provider_region_and_account"
   }
 }
 
+run "operator_deny_covers_every_way_to_change_the_hosts_role_or_root_disk" {
+  command = apply
+  assert {
+    condition = length(setsubtract([
+      "ssm:UpdateAssociation",
+      "ec2:AssociateIamInstanceProfile",
+      "ec2:ReplaceIamInstanceProfileAssociation",
+      "ec2:CreateReplaceRootVolumeTask",
+    ], jsondecode(aws_iam_policy.operator_only.policy).Statement[0].Action)) == 0
+    error_message = "the deny must cover associations, instance profile changes and root volume replacement"
+  }
+}
+
 run "given_subnet_is_used" {
   command = apply
   variables {
@@ -166,6 +179,70 @@ run "a_malformed_operator_arn_is_refused" {
   command = plan
   variables {
     operator_principal_arn = "operator"
+  }
+  expect_failures = [var.operator_principal_arn]
+}
+
+run "a_host_with_a_data_volume" {
+  command = apply
+  variables {
+    data_volume_gb = 200
+  }
+  assert {
+    condition     = aws_ebs_volume.data[0].availability_zone == var.az
+    error_message = "the data volume's zone comes from az, not from the instance"
+  }
+}
+
+# The zone of a host that is to be replaced is not known in the plan, and a volume whose zone
+# is not known is replaced with it. The assertion needs a known zone.
+run "replacing_the_host_keeps_its_data_volume" {
+  command = plan
+  plan_options {
+    replace = [aws_instance.this]
+  }
+  variables {
+    data_volume_gb = 200
+  }
+  assert {
+    condition     = aws_ebs_volume.data[0].availability_zone == var.az
+    error_message = "replacing the host must keep its data volume"
+  }
+}
+
+run "the_data_volume_is_in_the_given_subnets_zone" {
+  command = plan
+  variables {
+    name           = "example-host-2"
+    subnet_id      = "subnet-22222222"
+    data_volume_gb = 200
+  }
+  assert {
+    condition     = aws_ebs_volume.data[0].availability_zone == "eu-west-3c"
+    error_message = "the data volume must be in the zone of subnet_id"
+  }
+}
+
+run "only_the_zones_default_subnet_is_looked_up" {
+  command = plan
+  assert {
+    condition     = contains([for f in data.aws_subnets.default[0].filter : f.name if contains(f.values, "true")], "default-for-az")
+    error_message = "the lookup must leave one subnet, whatever others the zone has"
+  }
+}
+
+run "a_wildcard_operator_arn_is_refused" {
+  command = plan
+  variables {
+    operator_principal_arn = "arn:aws:iam::000000000000:user/*"
+  }
+  expect_failures = [var.operator_principal_arn]
+}
+
+run "an_operator_arn_that_is_no_user_or_role_is_refused" {
+  command = plan
+  variables {
+    operator_principal_arn = "arn:aws:iam::000000000000:root"
   }
   expect_failures = [var.operator_principal_arn]
 }

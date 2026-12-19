@@ -6,13 +6,19 @@ What it builds, for one host:
 
 | Part | Detail |
 |---|---|
-| Instance | The newest image matching `os_image` at first boot; a new image or an edited `user_data` never replaces the host (`ignore_changes`); replace on purpose with `terraform apply -replace` |
+| Instance | The newest image matching `os_image` at first boot; a new image or an edited `user_data` never replaces the host (`ignore_changes`); replace on purpose with `terraform apply -replace`. A replacement destroys the root disk and what is on it, sign-ins and work included; the data volume stays and is attached to the new host |
 | Network | A security group with egress only; inbound rules only from `ingress` |
 | Metadata service | IMDSv2 required, hop limit 1 (fixed) |
 | Disks | Encrypted gp3 root volume; an encrypted gp3 data volume when `data_volume_gb` is above 0 |
 | Instance role | Session transport only (`AmazonSSMManagedInstanceCore`); parameter and secret reads always denied; `role_deny_actions` denied as well |
-| Operator-only deny | A managed policy that denies sessions, commands, SSH keys, tunnels, images, snapshots, attribute changes and volume detach on the instance and its volumes to every principal but `operator_principal_arn`, attached to `deny_attach_groups` and `deny_attach_roles`. Its resource ARNs take the region and account from the provider |
+| Operator-only deny | A managed policy that denies sessions, commands, SSH keys, images, snapshots, attribute and instance profile changes, root volume replacement and volume detach on the instance and its volumes. It binds only `deny_attach_groups` and `deny_attach_roles`, and in them every principal but `operator_principal_arn`: name every group and role that could otherwise get in. Its resource ARNs take the region and account from the provider |
 | Retirement | A plan after `retire_after` is refused |
+
+The operator-only deny does not stop:
+
+- a principal in none of the named groups and roles, or one that may change IAM and so detach the policy;
+- `ssm:StartAutomationExecution` and maintenance window tasks, which name no instance for a policy to match;
+- a tunnel through an EC2 Instance Connect endpoint (`ec2-instance-connect:OpenTunnel`), which is granted on the endpoint. It reaches the host only through a rule in `ingress`.
 
 There is no idle stop: agent sessions run for days. Workers that should stop when idle use `templates/remote-workers/modules/dev-host`.
 
@@ -48,4 +54,4 @@ terraform init -backend=false
 terraform test
 ```
 
-The tests run on a mocked AWS provider: no account and no credentials.
+The tests run on a mocked AWS provider: no account and no credentials. `.terraform.lock.hcl` pins the provider the tests run with, by checksum; a deployment keeps its own lock file at its root.
