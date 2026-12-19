@@ -325,6 +325,103 @@ fn a_feed_skips_a_bad_line_and_leaves_a_partial_one_for_the_next_step() {
 }
 
 #[test]
+fn a_feed_line_that_is_not_utf8_is_skipped_and_the_next_one_read() {
+    let t = State::new();
+    let feed = t.path().join("feed.jsonl");
+    std::fs::write(&feed, "").unwrap();
+    let cfg = Config {
+        events: vec![feed.display().to_string()],
+        ..Config::default()
+    };
+    let bus = Bus::default();
+    run(t.path(), &cfg, &bus, T0);
+    let mut bytes = b"\xff\n".to_vec();
+    bytes.extend(
+        br#"{"time":"2027-01-15T08:10:00Z","waiting":"b","substrate":"lock:deploy","mark":"start"}"#,
+    );
+    bytes.push(b'\n');
+    std::fs::write(&feed, &bytes).unwrap();
+    let lines = run(t.path(), &cfg, &bus, T0 + H);
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.contains("1 lines skipped, the first: not UTF-8")),
+        "{lines:?}"
+    );
+    let m = model(t.path());
+    assert!(edge(&m, LOCK_B).open.is_some());
+    assert!(edge(&m, LOCK_A).counts.hours > 0.0);
+    assert_eq!(
+        m.readers.feeds[&feed.display().to_string()],
+        bytes.len() as u64
+    );
+}
+
+#[test]
+fn a_feed_line_too_long_to_read_is_named_and_its_hours_not_counted() {
+    let t = State::new();
+    let feed = t.path().join("feed.jsonl");
+    std::fs::write(&feed, "").unwrap();
+    let cfg = Config {
+        events: vec![feed.display().to_string()],
+        ..Config::default()
+    };
+    let bus = Bus::default();
+    run(t.path(), &cfg, &bus, T0);
+    std::fs::write(&feed, vec![b'x'; usize::try_from(FEED_BYTES).unwrap() + 1]).unwrap();
+    let lines = run(t.path(), &cfg, &bus, T0 + H);
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.ends_with("the line at byte 0 is over 8 MiB")),
+        "{lines:?}"
+    );
+    assert_eq!(edge(&model(t.path()), LOCK_A).counts.hours, 0.0);
+}
+
+#[test]
+fn events_a_repeated_step_wrote_twice_are_taken_once() {
+    let t = State::new();
+    let block = |at, mark| Event::Block {
+        at,
+        edge: LOCK_B.into(),
+        kind: SubKind::Lock,
+        mark,
+        source: "bus".into(),
+        detail: String::new(),
+    };
+    let scored = |to| {
+        Event::Scored(foremain_workgraph::observe::Score {
+            key: LOCK_B.into(),
+            kind: Some(SubKind::Lock),
+            from: T0,
+            to,
+            observed: 1,
+            interval: (0, 1),
+            hours: 23.0,
+            bits: 0.0,
+        })
+    };
+    let day = 24 * H;
+    let first = [
+        block(T0 + H, Mark::Start),
+        block(T0 + 2 * H, Mark::End),
+        scored(T0 + day),
+    ];
+    let mut twice = first.to_vec();
+    twice.extend(first[..2].iter().cloned());
+    twice.push(scored(T0 + day + 60));
+    append_jsonl(&t.path().join("events.jsonl"), &twice).unwrap();
+
+    let (events, bad) = read_events(t.path()).unwrap();
+    assert!(bad.is_empty(), "{bad:?}");
+    assert_eq!(events, first);
+    let m = learned(t.path(), T0 + day).unwrap().model;
+    assert!(once(edge(&m, LOCK_B).counts.blocks));
+    assert_eq!(m.waits[&SubKind::Lock].len(), 1);
+}
+
+#[test]
 fn an_unreadable_bus_leaves_the_hours_uncounted() {
     let t = State::new();
     let cfg = Config::default();

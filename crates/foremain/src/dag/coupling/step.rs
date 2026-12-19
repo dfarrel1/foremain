@@ -7,7 +7,7 @@
 //! first and `model.json` written last, so a step that fails is done again
 //! by the next one.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::io::{Read as _, Seek as _, SeekFrom};
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 
 use foremain_workgraph::WorkGraph;
 use foremain_workgraph::coupling::{Prediction, SubKind, predict};
-use foremain_workgraph::observe::{Blind, Event, MODEL_VERSION, Model, hours_between};
+use foremain_workgraph::observe::{Blind, Event, MODEL_VERSION, Mark, Model, hours_between};
 use foremain_workgraph::reconcile::Status;
 use foremain_workgraph::signals::{Msg, Surprises, View, waiting_in};
 
@@ -146,6 +146,8 @@ pub fn learned(dir: &Path, now: i64) -> Result<Learned, String> {
 }
 
 /// The events of `events.jsonl`, and a line for each that does not parse.
+/// A step that failed after adding its events is done again and adds them
+/// again, so each is taken once.
 pub fn read_events(dir: &Path) -> Result<(Vec<Event>, Vec<String>), String> {
     let file = dir.join("events.jsonl");
     let text = match std::fs::read_to_string(&file) {
@@ -154,13 +156,34 @@ pub fn read_events(dir: &Path) -> Result<(Vec<Event>, Vec<String>), String> {
         Err(e) => return Err(format!("{}: {e}", file.display())),
     };
     let (mut events, mut bad) = (Vec::new(), Vec::new());
+    let mut had = HashSet::new();
     for (i, l) in text.lines().enumerate() {
         match serde_json::from_str(l) {
-            Ok(e) => events.push(e),
+            Ok(e) => {
+                if had.insert(identity(&e)) {
+                    events.push(e);
+                }
+            }
             Err(e) => bad.push(format!("events.jsonl line {} skipped: {e}", i + 1)),
         }
     }
     Ok((events, bad))
+}
+
+/// What makes an event the same one when it is written again. A window that
+/// is scored again may end later, so its start stands for it.
+fn identity(e: &Event) -> (&'static str, i64, String) {
+    match e {
+        Event::Block {
+            at,
+            edge,
+            mark: Mark::Start,
+            ..
+        } => ("start", *at, edge.clone()),
+        Event::Block { at, edge, .. } => ("end", *at, edge.clone()),
+        Event::Exchange { at, pair, .. } => ("exchange", *at, pair.clone()),
+        Event::Scored(s) => ("scored", s.from, s.key.clone()),
+    }
 }
 
 /// What the sources showed.
@@ -436,7 +459,7 @@ fn lock_histories(
 /// written is left for the next one.
 fn feed(path: &str, view: &View<'_>, m: &mut Model, floor: i64, seen: &mut Seen) {
     let known = m.readers.feeds.get(path).copied();
-    let (text, from) = match read_from(path, known.unwrap_or(0)) {
+    let (lines, from) = match read_from(path, known.unwrap_or(0)) {
         Ok(r) => r,
         Err(e) => {
             seen.lines.push(format!("events: {path}: {e}"));
@@ -447,7 +470,14 @@ fn feed(path: &str, view: &View<'_>, m: &mut Model, floor: i64, seen: &mut Seen)
     // A feed first read now may hold what is already counted.
     let after = if known.is_none() { floor } else { i64::MIN };
     let mut bad = Vec::new();
-    for line in text.lines().filter(|l| !l.trim().is_empty()) {
+    for line in lines.split(|b| *b == b'\n') {
+        let Ok(line) = std::str::from_utf8(line) else {
+            bad.push("not UTF-8".to_owned());
+            continue;
+        };
+        if line.trim().is_empty() {
+            continue;
+        }
         match view.feed_event(line) {
             Ok(Some(e)) if e.at() > after => seen.events.push(e),
             Ok(_) => {}
@@ -462,12 +492,13 @@ fn feed(path: &str, view: &View<'_>, m: &mut Model, floor: i64, seen: &mut Seen)
     }
     m.readers
         .feeds
-        .insert(path.to_owned(), from + text.len() as u64);
+        .insert(path.to_owned(), from + lines.len() as u64);
 }
 
 /// Whole lines of a file from an offset, and the offset they start at: 0
-/// again when the file is now shorter than that.
-fn read_from(path: &str, offset: u64) -> Result<(String, u64), String> {
+/// again when the file is now shorter than that. A line too long to read in
+/// one step is an error, since nothing after it would ever be read.
+fn read_from(path: &str, offset: u64) -> Result<(Vec<u8>, u64), String> {
     let mut f = std::fs::File::open(path).map_err(|e| e.to_string())?;
     let len = f.metadata().map_err(|e| e.to_string())?.len();
     let from = if offset > len { 0 } else { offset };
@@ -477,9 +508,14 @@ fn read_from(path: &str, offset: u64) -> Result<(String, u64), String> {
         .read_to_end(&mut buf)
         .map_err(|e| e.to_string())?;
     let end = buf.iter().rposition(|b| *b == b'\n').map_or(0, |i| i + 1);
+    if end == 0 && buf.len() as u64 == FEED_BYTES {
+        return Err(format!(
+            "the line at byte {from} is over {} MiB",
+            FEED_BYTES >> 20
+        ));
+    }
     buf.truncate(end);
-    let text = String::from_utf8(buf).map_err(|_| "not UTF-8".to_owned())?;
-    Ok((text, from))
+    Ok((buf, from))
 }
 
 /// The other node of a pair edge, when the key is one.

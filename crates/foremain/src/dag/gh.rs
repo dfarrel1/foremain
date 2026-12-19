@@ -13,6 +13,8 @@ use foremain_workgraph::{PrRef, refs_in};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::audit::share::encode;
+
 /// One raw `gh` call: its arguments in, its standard output out. A 404 is
 /// `Ok(None)`.
 pub trait GhApi {
@@ -584,7 +586,7 @@ impl<'a> Gh<'a> {
     pub fn log(&mut self, repo: &str, branch: &str) -> Result<Vec<Commit>, String> {
         let args = vec![
             "api".to_owned(),
-            format!("repos/{repo}/commits?sha={branch}&per_page=100"),
+            format!("repos/{repo}/commits?sha={}&per_page=100", encode(branch)),
             "--jq".to_owned(),
             "[.[] | {sha, date: .commit.committer.date, message: .commit.message}]".to_owned(),
         ];
@@ -783,10 +785,10 @@ impl<'a> Gh<'a> {
     ) -> Result<Vec<Artifact>, String> {
         let mut url = format!("repos/{repo}/commits?per_page=20");
         if let Some(b) = branch {
-            url.push_str(&format!("&sha={b}"));
+            url.push_str(&format!("&sha={}", encode(b)));
         }
         if let Some(p) = path {
-            url.push_str(&format!("&path={p}"));
+            url.push_str(&format!("&path={}", encode(p)));
         }
         let body = self
             .get(&["api".to_owned(), url], |_| false)?
@@ -1040,6 +1042,23 @@ mod tests {
         assert_eq!(p.artifacts[0].by, "w0");
         assert_eq!(p.artifacts[0].refs, ["acme/lib#4"]);
         assert_eq!(p.artifacts[1].refs, ["acme/app#9"]);
+    }
+
+    #[test]
+    fn a_branch_and_a_path_are_encoded_in_the_query() {
+        let mut api = Canned::default();
+        for url in [
+            "repos/acme/app/commits?sha=locks%2Fa%26b%23c%2Bd&per_page=100 --jq [.[] | {sha, date: .commit.committer.date, message: .commit.message}]",
+            "repos/acme/app/commits?per_page=20&sha=a%26b&path=docs%2Fx%23y.md",
+        ] {
+            api.answers.insert(format!("api {url}"), Some("[]".into()));
+        }
+        let mut cache = Cache::default();
+        let mut gh = Gh::new(&mut api, &mut cache, 0, 0, 10);
+        // Any other address has no canned answer, which is an error.
+        gh.log("acme/app", "locks/a&b#c+d").unwrap();
+        gh.commits("acme/app", Some("a&b"), Some("docs/x#y.md"))
+            .unwrap();
     }
 
     #[test]
