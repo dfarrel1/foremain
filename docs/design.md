@@ -5027,7 +5027,9 @@ Coupling is advice on top of the reconciler, so every failure falls back to the 
 |---|---|
 | A source cannot be read | It is named in the output, and its hours are not trials, so a blind hour never counts as an hour without a block |
 | A node's pull request or changed files cannot be read in full | The node is listed as not read, with the reason, and is never separable |
-| `model.json` is missing or does not parse | It is rebuilt from `events.jsonl`; a line there that does not parse is named and skipped |
+| `model.json` is missing or does not parse | It is rebuilt from `events.jsonl`; a line there that does not parse is named and skipped, and an event that a repeated step wrote twice is counted once |
+| A line of a feed is not UTF-8 or does not parse | It is named and skipped, and the rest of the feed is read |
+| A feed is missing, or one line of it is over 8 MiB | It is a source that cannot be read: any edge could be in it, so no edge has trials until it is fixed |
 | The coupling step fails | It is a line in the keeper's output, the model is left as it was, and hunger holds nothing back |
 | GitHub is still being asked after 20 seconds of one step | It is not asked again in that step; the nodes not yet read are listed as not read and their edges are blind |
 | A graph in `dag.graphs` is refused | No step is taken, since that program's open blocks would look ended |
