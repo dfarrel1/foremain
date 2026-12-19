@@ -55,7 +55,7 @@ jobs:
         run: |
           terraform fmt -check -recursive infra/terraform
           for m in infra/terraform/modules/*/; do
-            (cd "$m" && terraform init -backend=false -input=false && terraform validate && terraform test)
+            (cd "$m" && terraform init -backend=false -input=false -lockfile=readonly && terraform validate && terraform test)
           done
 
   clippy:

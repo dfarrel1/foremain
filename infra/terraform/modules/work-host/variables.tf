@@ -75,22 +75,22 @@ variable "data_volume_gb" {
 }
 
 variable "subnet_id" {
-  description = "Subnet to place the host in. When null, the first subnet of the default VPC in az."
+  description = "Subnet to place the host in. When null, the default VPC's default subnet in az."
   type        = string
   default     = null
 }
 
 variable "az" {
-  description = "Availability zone, used with the default VPC when subnet_id is null, and for the data volume."
+  description = "Availability zone of the host and its data volume when subnet_id is null; with subnet_id, both are in that subnet's zone."
   type        = string
 }
 
 variable "operator_principal_arn" {
-  description = "The one principal the deny policy admits to sessions, commands, keys, images, snapshots and volume detach on this host."
+  description = "The one IAM user or role, named in full, the deny policy admits to sessions, commands, keys, images, snapshots and volume detach on this host."
   type        = string
   validation {
-    condition     = can(regex("^arn:aws[a-z-]*:iam::[0-9]{12}:", var.operator_principal_arn))
-    error_message = "operator_principal_arn: an IAM principal ARN."
+    condition     = can(regex("^arn:aws[a-z-]*:iam::[0-9]{12}:(user|role)/[^*?]+$", var.operator_principal_arn))
+    error_message = "operator_principal_arn: the ARN of one IAM user or role, with no wildcard."
   }
 }
 

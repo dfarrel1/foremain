@@ -4651,7 +4651,7 @@ Fixed, not inputs: IMDSv2 required; the instance role denied parameter and secre
 | Step | What | Status |
 |---|---|---|
 | WH1 | This section and its row in section 19 | designed |
-| WH2 | `work-host` module and its tests (`infra/terraform/modules/work-host/`, 9 `terraform test` runs on a mocked provider, in CI job `terraform-modules`); `templates/remote-workers/` keeps `dev-host` for workers | written |
+| WH2 | `work-host` module and its tests (`infra/terraform/modules/work-host/`, 16 `terraform test` runs on a mocked provider, in CI job `terraform-modules`); `templates/remote-workers/` keeps `dev-host` for workers | written |
 | WH3 | `work_host` role and its container test | designed |
 | WH4 | `foremain host check` | designed |
 | WH5 | `runner-pool` module, with the bounds interface agreed with section 46 | designed |
