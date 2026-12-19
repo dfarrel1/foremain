@@ -1,4 +1,4 @@
-use super::sim::{Finish, Resamples};
+use super::sim::{Finish, Resamples, topo};
 use super::*;
 use crate::actual::{PrFacts, QueueEntry};
 use crate::coupling::{self, Settings, Window, predict};
@@ -98,6 +98,7 @@ impl Day {
             goals: &BTreeMap::new(),
             changes: &self.changes,
         })
+        .unwrap()
     }
 }
 
@@ -357,4 +358,15 @@ fn a_long_list_of_nodes_is_cut_in_the_text_and_whole_in_the_json() {
     assert!(m.text.contains(", 95 more, naming"), "{}", m.text);
     let t = render(&p, 5) + &render_node(&p, "n50");
     assert!(t.lines().all(|l| l.matches(", n").count() <= NAMED), "{t}");
+}
+
+#[test]
+fn nodes_that_wait_for_each_other_are_an_error_not_a_panic() {
+    let after = |d: usize| BTreeSet::from([d]);
+    let err = topo(&[after(1), after(0)], &BTreeMap::new()).unwrap_err();
+    assert!(err.contains("cycle"), "{err}");
+    assert_eq!(
+        topo(&[after(1), BTreeSet::new()], &BTreeMap::new()).unwrap(),
+        [1, 0]
+    );
 }

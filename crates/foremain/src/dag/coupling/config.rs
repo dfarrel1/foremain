@@ -17,6 +17,12 @@ pub struct Config {
     pub priors: BTreeMap<SubKind, f64>,
     /// The chance of a block below which work is separable [default 0.10].
     pub separable_below: Option<f64>,
+    /// The share of an item's remaining hours its expected wait must reach
+    /// to hold it (51.8) [default 0.5].
+    pub hold_above: Option<f64>,
+    /// `on`: a held item gets no `start` card; `shadow`: it is shown and
+    /// starts anyway [default shadow].
+    pub hold: Option<HoldMode>,
     /// Folders that are each one component, such as `crates/*`.
     pub components: Vec<String>,
     /// A path or glob of a schema, and the name nodes that read it write in
@@ -26,6 +32,16 @@ pub struct Config {
     pub locks: Vec<LockSource>,
     /// JSON-lines files of blocks seen by other tools.
     pub events: Vec<String>,
+}
+
+/// Whether holds take effect (51.8).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HoldMode {
+    /// Holds are shown and logged; the item starts.
+    Shadow,
+    /// A held item gets no `start` card.
+    On,
 }
 
 /// Where a lock's history is and how its commits are read.
@@ -77,6 +93,11 @@ impl Config {
         if let Some(p) = c.separable_below {
             chance("separable_below", p)?;
         }
+        if let Some(h) = c.hold_above
+            && !(h.is_finite() && h > 0.0)
+        {
+            return Err(format!("hold_above: {h} is not above 0"));
+        }
         for l in &c.locks {
             l.rule().map_err(|e| format!("locks: {e}"))?;
             if l.folder().is_none() && l.repo.split('/').count() != 2 {
@@ -92,6 +113,17 @@ impl Config {
     /// Whether the keeper observes and learns.
     pub fn enabled(&self) -> bool {
         self.enabled.unwrap_or(true)
+    }
+
+    /// `hold_above`, or its default.
+    pub fn hold_above(&self) -> f64 {
+        self.hold_above
+            .unwrap_or(foremain_workgraph::hold::HOLD_ABOVE)
+    }
+
+    /// Whether holds take effect.
+    pub fn holds(&self) -> bool {
+        self.hold == Some(HoldMode::On)
     }
 
     /// The model's settings: the defaults with what is set here over them.
@@ -161,6 +193,22 @@ mod tests {
         );
         let lock = json!({"repo": "acme/locks", "branch": "log", "wait": "(", "take": "x"});
         assert!(refused(json!({"locks": [lock]})).starts_with("locks: acme/locks:log: wait: "));
+    }
+
+    #[test]
+    fn hold_is_shadow_unless_turned_on_and_its_share_is_above_zero() {
+        let read = |t: &str| Config::parse(serde_norway::from_str(t).unwrap());
+        assert!(!Config::default().holds());
+        assert!(!read("hold: shadow").unwrap().holds());
+        // A plain `on` in the config file is the word, not a boolean.
+        let c = read("hold: on\nhold_above: 0.8").unwrap();
+        assert!(c.holds());
+        assert_eq!(c.hold_above(), 0.8);
+        assert_eq!(Config::default().hold_above(), 0.5);
+        assert_eq!(
+            read("hold_above: 0").unwrap_err(),
+            "hold_above: 0 is not above 0"
+        );
     }
 
     #[test]

@@ -179,7 +179,7 @@ impl Resamples {
 }
 
 impl<'a> Sim<'a> {
-    pub fn new(input: &'a Input<'a>) -> Sim<'a> {
+    pub fn new(input: &'a Input<'a>) -> Result<Sim<'a>, String> {
         let ids: Vec<&str> = input.graph.nodes.iter().map(|n| n.id.as_str()).collect();
         let idx: BTreeMap<&str, usize> = ids.iter().enumerate().map(|(i, k)| (*k, i)).collect();
         let deps: Vec<Vec<usize>> = input
@@ -210,7 +210,7 @@ impl<'a> Sim<'a> {
             .collect();
         let mut sim = Sim {
             input,
-            ahead: ahead(input, &ids, &deps),
+            ahead: ahead(input, &ids, &deps)?,
             waits: waits(input, &idx, &mut rng),
             resamples: Resamples::new(&mut rng),
             ids,
@@ -220,8 +220,8 @@ impl<'a> Sim<'a> {
             phase,
             stands: BTreeMap::new(),
         };
-        sim.stands = sim.run(&Variant::default());
-        sim
+        sim.stands = sim.run(&Variant::default())?;
+        Ok(sim)
     }
 
     /// The waits on a queue substrate.
@@ -277,19 +277,19 @@ impl<'a> Sim<'a> {
 
     /// The finish of every program with one of these nodes, as it stands
     /// and with the move.
-    pub fn compare(&self, v: &Variant, nodes: &[&str]) -> Vec<Delivery> {
-        let with = self.run(v);
+    pub fn compare(&self, v: &Variant, nodes: &[&str]) -> Result<Vec<Delivery>, String> {
+        let with = self.run(v)?;
         let touched: BTreeSet<&String> = nodes
             .iter()
             .filter_map(|id| self.input.programs.get(*id))
             .collect();
-        touched
+        Ok(touched
             .into_iter()
             .filter_map(|p| {
                 let now = self.stands.get(p)?;
                 Some(self.resamples.compare(p, now, with.get(p)?))
             })
-            .collect()
+            .collect())
     }
 
     fn at(&self, ids: &[String]) -> Vec<usize> {
@@ -299,7 +299,7 @@ impl<'a> Sim<'a> {
     }
 
     /// Each program's finish in every draw.
-    fn run(&self, v: &Variant) -> BTreeMap<String, Finish> {
+    fn run(&self, v: &Variant) -> Result<BTreeMap<String, Finish>, String> {
         let together = self.at(&v.together);
         let start_after = pairs(&self.at(&v.one_by_one));
         let merge_after = pairs(&self.at(&v.merge_in_order));
@@ -316,7 +316,7 @@ impl<'a> Sim<'a> {
                 d
             })
             .collect();
-        let order = topo(&starts, &merge_after);
+        let order = topo(&starts, &merge_after)?;
         let ends = self.ends_of_programs();
         let mut finishes: Vec<Vec<f64>> = vec![Vec::with_capacity(SAMPLES); ends.len()];
         let mut fin = vec![0.0f64; self.ids.len()];
@@ -346,10 +346,11 @@ impl<'a> Sim<'a> {
                 finishes[p].push(nodes.iter().map(of).fold(0.0, f64::max));
             }
         }
-        ends.into_iter()
+        Ok(ends
+            .into_iter()
             .zip(finishes)
             .map(|((name, _), f)| (name, Finish::new(f)))
-            .collect()
+            .collect())
     }
 
     /// Each program and the nodes whose finish is its finish.
@@ -392,16 +393,16 @@ impl<'a> Sim<'a> {
     }
 }
 
-fn ahead(input: &Input<'_>, ids: &[&str], deps: &[Vec<usize>]) -> Vec<f64> {
+fn ahead(input: &Input<'_>, ids: &[&str], deps: &[Vec<usize>]) -> Result<Vec<f64>, String> {
     let starts: Vec<BTreeSet<usize>> = deps.iter().map(|d| d.iter().copied().collect()).collect();
     let mut after = vec![0.0f64; ids.len()];
-    for i in topo(&starts, &BTreeMap::new()).into_iter().rev() {
+    for i in topo(&starts, &BTreeMap::new())?.into_iter().rev() {
         after[i] += input.lengths.get(ids[i]).map_or(0.0, |l| l.p50);
         for &d in &deps[i] {
             after[d] = after[d].max(after[i]);
         }
     }
-    after
+    Ok(after)
 }
 
 /// Each node after the one before it.
@@ -409,8 +410,13 @@ fn pairs(order: &[usize]) -> BTreeMap<usize, usize> {
     order.windows(2).map(|w| (w[1], w[0])).collect()
 }
 
-/// An order in which everything a node waits for comes first.
-fn topo(starts: &[BTreeSet<usize>], merge_after: &BTreeMap<usize, usize>) -> Vec<usize> {
+/// An order in which everything a node waits for comes first. A validated
+/// graph and an order from `linear` have one; without one it is an error,
+/// since the keeper runs this.
+pub(super) fn topo(
+    starts: &[BTreeSet<usize>],
+    merge_after: &BTreeMap<usize, usize>,
+) -> Result<Vec<usize>, String> {
     let mut out = Vec::with_capacity(starts.len());
     let mut placed = vec![false; starts.len()];
     while out.len() < starts.len() {
@@ -425,10 +431,11 @@ fn topo(starts: &[BTreeSet<usize>], merge_after: &BTreeMap<usize, usize>) -> Vec
                 out.push(i);
             }
         }
-        // A validated graph and an order from `linear` have no cycle.
-        assert!(out.len() > before, "a move made a cycle");
+        if out.len() == before {
+            return Err("the nodes wait for each other in a cycle".to_owned());
+        }
     }
-    out
+    Ok(out)
 }
 
 /// The predicted waits of every coupled edge. Those between nodes that

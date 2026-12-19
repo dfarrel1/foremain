@@ -100,7 +100,7 @@ impl View {
             programs: &merged.programs,
             goals: &merged.goals,
             changes: &changes,
-        });
+        })?;
         Ok(View {
             moves,
             provisional: provisional(&prediction, &model),

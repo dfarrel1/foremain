@@ -20,7 +20,7 @@ use foremain_workgraph::reconcile::Status;
 use foremain_workgraph::signals::{Msg, Surprises, View, waiting_in};
 
 use super::config::{Config, LockSource};
-use super::{found, heads, input, merge};
+use super::{block, found, heads, input, merge};
 use crate::dag::gh::{Cache, Commit, Gh, GhApi, GhCli};
 use crate::dag::{append_jsonl, read_bus, state_dir, write_json};
 use crate::sessions::ctx::Ctx;
@@ -218,6 +218,7 @@ pub fn step(
         .collect();
     let found = found(&merged.status, cfg, &mut gh);
     let unread = found.not_read.clone();
+    let changes = found.substrates.clone();
     let p = predict(&input(
         &merged.graph,
         &merged.status,
@@ -245,14 +246,7 @@ pub fn step(
     let left = view.left(&model, &seen.events);
     seen.events.extend(left);
 
-    let gap = w.now - model.updated;
-    if gap > NOTICED_WITHIN.max(2 * w.every) {
-        seen.blind.all = true;
-        seen.lines.push(format!(
-            "no step for {:.1} h; those hours are not counted",
-            hours_between(model.updated, w.now)
-        ));
-    }
+    long_gap(model.updated, w, &mut seen);
     seen.events.sort_by_key(Event::at);
     let hours = hours_between(model.updated, w.now);
     let scored = model.add(
@@ -280,7 +274,31 @@ pub fn step(
     if let Err(e) = write_json(&cache_file, &cache) {
         seen.lines.push(e);
     }
+    seen.lines.extend(block::lines(
+        dir,
+        cfg,
+        &block::From {
+            passes,
+            merged: &merged,
+            prediction: &p,
+            model: &model,
+            changes: &changes,
+            now: w.now,
+        },
+    ));
     Ok(seen.lines)
+}
+
+/// After a long gap between steps, its hours are not counted: a block may
+/// have come and gone in them.
+fn long_gap(last: i64, w: &World<'_>, seen: &mut Seen) {
+    if w.now - last > NOTICED_WITHIN.max(2 * w.every) {
+        seen.blind.all = true;
+        seen.lines.push(format!(
+            "no step for {:.1} h; those hours are not counted",
+            hours_between(last, w.now)
+        ));
+    }
 }
 
 /// Every edge of a node whose pull request or files were not read is

@@ -4404,7 +4404,7 @@ foremAIn ships no deployment values. Each deployment states its own limits in th
 | allowed | what the level and the values set on their own permit, each held under the limits |
 | band | the load per core (5-minute load average) a machine is held within; below `low` it has room, above `high` it gets no new lane |
 | ready work | a work graph node (43) whose dependencies are met and that no live session or person holds |
-| card | one proposal: start, add machine, hold, hand off, stop |
+| card | one proposal: start, add machine, hold, offer, hand off, stop |
 
 ### 46.2 Levels
 
@@ -4456,7 +4456,7 @@ A value that cannot be used (a window that is not `HH:MM-HH:MM`, a negative cap,
 **Decisions**, in this order:
 
 1. **Machines.** A machine over its band's `high`, critical, or under `fleet.min_disk_gib` free gets no new lane (`hold`, with the reason). Its free slots are its slots minus its lanes or busy sessions, whichever is more, since a session started by hand holds no lease and still takes a slot. Only the allowed number of machines take lanes; under fewer than are up, lanes stay where most already run.
-2. **Starts.** Each ready item, most urgent first (the critical path, then least slack), gets a `start` card on the machine and account the placement rule chooses (48.4), each card of the pass counting as pending for the next.
+2. **Starts.** Each ready item, most urgent first (the critical path, then least slack), gets a `start` card on the machine and account the placement rule chooses (48.4), each card of the pass counting as pending for the next. An item that coordination holds (51.8) gets a `hold` card naming what it would wait for, and an `offer` card to the session that owns that work; in shadow mode for holds, the default, it keeps its start.
 3. **Ready work left over** gets one card saying why it waits: no account has room, one start per account per pass, no account with room is signed in on a machine with a free slot, every allowed machine is full, or no spend cap allows another machine. When adding a machine is all that stands in its way and the limits permit one, the card is `add machine`.
 4. **Idle sessions.** A session idle past `idle_after` that holds nothing gets `stop`. One that holds open work (uncommitted or unpushed changes, an open branch) gets `hand off`: push or pass the work on first, never close it. One waiting on something still alive, working, or recently active is left alone. The zombie hunter's rule (49.2), written in `foremain hunt`, replaces this step in HZ4 (designed), so both use one: a `wake` card for a wait that has ended, and only sessions foremAIn started.
 
@@ -4485,7 +4485,7 @@ Acting keeps every rule of 46.4: a session holding open work is handed off befor
 
 ### 46.7 Acting on lanes
 
-When acting is on, the keeper carries out goldilocks' `start` and `stop` cards itself: it starts a lane for ready work on the machine and account the placement rule chose, and it closes a lane's session that has sat idle holding nothing. `hand off`, `hold` and `add machine` cards stay proposals for a person.
+When acting is on, the keeper carries out goldilocks' `start` and `stop` cards itself: it starts a lane for ready work on the machine and account the placement rule chose, and it closes a lane's session that has sat idle holding nothing. `hand off`, `hold`, `offer` and `add machine` cards stay proposals for a person.
 
 **The switch.** `foremain hunger act on` and `foremain hunger act off` append a line to the setting's register (46.3) that keeps the current level and values and sets `act`. `hunger set` carries the current `act` forward, so changing the level never turns acting on or off. With no line that sets it, acting is off and the pass runs in shadow mode (46.5). `foremain hunger` shows `acting: on` or `shadow mode`, with who set it and when, and `hunger history` lists each change. The level still bounds what acting does: at `off` no new lane starts (48.4).
 
@@ -4797,7 +4797,7 @@ The board has four groups, each left out when empty: **focus** (the focus effort
 
 ## 51. Coordination: predicting, learning and reducing it
 
-**Status:** the predictions are written: substrates, `uses` and `substrates` in `work-graph.v1`, the priors, the chance of a block, the expected wait, the exchange rate, the separable test of 51.6, the pull-request file reader and `foremain dag coupling` (`crates/workgraph/src/coupling.rs`, `crates/foremain/src/dag/coupling.rs`). Also written: the `coupling:` settings, `component` and `schema` substrates found from paths, the readers of 51.4, the update and scoring of 51.3 and 51.5, the keeper's step after each pass, and the surprises and provisional kinds in `foremain dag coupling` (`crates/workgraph/src/observe.rs`, `crates/workgraph/src/signals.rs`, `crates/foremain/src/dag/coupling/`). Also written: the moves and the no-harm rule of 51.7, with the forecast run with and without each move (`crates/workgraph/src/moves.rs`, `crates/workgraph/src/moves/sim.rs`). Their tests use fixture input; no estimate has been compared with a real program's waits. Designed, not built: the uses in 51.8. It reads the work graph (43), its duration model and forecast ([workgraph.md](workgraph.md)), the actual layer ([drift.md](drift.md)), hunger (46) and placement (48).
+**Status:** the predictions are written: substrates, `uses` and `substrates` in `work-graph.v1`, the priors, the chance of a block, the expected wait, the exchange rate, the separable test of 51.6, the pull-request file reader and `foremain dag coupling` (`crates/workgraph/src/coupling.rs`, `crates/foremain/src/dag/coupling.rs`). Also written: the `coupling:` settings, `component` and `schema` substrates found from paths, the readers of 51.4, the update and scoring of 51.3 and 51.5, the keeper's step after each pass, and the surprises and provisional kinds in `foremain dag coupling` (`crates/workgraph/src/observe.rs`, `crates/workgraph/src/signals.rs`, `crates/foremain/src/dag/coupling/`). Also written: the moves and the no-harm rule of 51.7, with the forecast run with and without each move (`crates/workgraph/src/moves.rs`, `crates/workgraph/src/moves/sim.rs`). Also written: hunger's holds and offers of 51.8, in shadow mode unless `coupling.hold` is `on`, and the `coupling` block of `status.json` (`crates/workgraph/src/hold.rs`, `crates/foremain/src/dag/coupling/block.rs`). Their tests use fixture input; no estimate has been compared with a real program's waits. It reads the work graph (43), its duration model and forecast ([workgraph.md](workgraph.md)), the actual layer ([drift.md](drift.md)), hunger (46) and placement (48).
 
 Some work can run side by side with nobody talking. Other work shares something, such as a file, a lock or the one person who can sign, and each piece waits for the others however many sessions are added. This section makes the work graph say which is which before the work starts, correct itself from what then happens, run the separate work freely, and propose how to separate the rest without lowering quality or delaying delivery.
 
@@ -4988,13 +4988,17 @@ Moves are suggestions (43.7). The reconciler carries out none of them.
 | Its kind is not `provisional` (51.5) | an assumption holds nothing until it has been scored |
 | No other node waits for the item | holding it would hold them too |
 
-The card of a held item says what it waits for, and the item is offered to the session that owns the node it would wait on as its next one. Separable items take the freed capacity. The hold ends when the substrate is free, or once the expected wait has passed, and an item is held once. It then starts, so its hours become trials and a hold that was wrong is learned from. Hunger follows the estimates in shadow mode first, as it does its other decisions (46.5).
+The items are the ready work hunger lists (46.4), taken in its order. A ready item that nobody works on does not count as using a substrate until hunger would start it: of two ready items on one free lock, the first starts and the second is held. Hunger checks that the first does start. When its pass gives the first no `start` card, because the level is `off` or no machine or account has room, or when the first's program does not grant `start`, the pass drops the hold and runs again with the second item free to start. The `coupling` block of `status.json` still lists that hold, since it is written before hunger's pass. The expected wait on a queue edge is its own (51.3); on a `path` pair it is the chance that the item waits on the other node over their overlap, times the mean length of a `path` block. The item's remaining hours are the P50 of its work left.
+
+The card of a held item says what it waits for, and the item is offered to the session that owns the node it would wait on as its next one: an `offer` card, a proposal that hunger never carries out. On a queue substrate that node is the first of its other users with an owner. Separable items take the freed capacity. The hold ends when the substrate is free, or once the expected wait has passed, and an item is held once. It then starts, so its hours become trials and a hold that was wrong is learned from.
+
+Hunger follows the estimates in shadow mode first, as it does its other decisions (46.5). With `coupling.hold` at its default, `shadow`, a held item keeps its `start` card, and its `hold` and `offer` cards say `would hold` and `would offer`; the log of passes (46.5) then shows what holding would have done. With `coupling.hold: on`, the held item gets no `start` card. The keeper's coupling step decides the holds, since it has the predictions, and writes them into each program's `status.json`; hunger reads them there. A hold is kept in `dag/coupling/holds.json` with when it began and when its expected wait passes, so the expected wait is measured from the first pass that held the item, and an item whose hold ended is not held again while it stays active.
 
 **Placement (48).** Its rule is unchanged: it chooses the machine for what hunger starts. Coupling decides whether another lane helps, and has no bearing on where it runs.
 
 **Suggestions (43.7).** The decoupling moves are listed by the expected wait each removes.
 
-**The status surface.** For each program it shows blocks and exchanges, predicted and observed, the top blocking edges with the recommendation for each, and the separable list. It reads them from `status.json`, so every view shows the same numbers.
+**The status surface.** For each program it shows blocks, predicted and observed, the top blocking edges with the recommendation for each, the held items and the separable list. It reads them from the `coupling` block of `status.json`, so every view shows the same numbers. The block holds the 10 edges with a node of the program and the largest expected wait, each with its chance of a block, the 5th to 95th percentile hourly chance, the expected wait with the P10 to P90 length of one block, the blocks and trial hours observed on it, whether its kind is provisional, and the move proposed for it (51.7); the held items; and the program's separable nodes. Exchanges and surprises are shown by `foremain dag coupling`.
 
 ### 51.9 Files, settings and commands
 
@@ -5002,8 +5006,9 @@ The card of a held item says what it waits for, and the item is offered to the s
 |---|---|
 | `${XDG_STATE_HOME}/foremain/dag/coupling/model.json` | per kind and per edge: `a`, `b`, the wait fit, the last update; per session pair: shape and rate. One file per machine over all of `dag.graphs`, since programs share locks, branches and reviewers; nodes are named `<program>/<node>` |
 | `.../coupling/events.jsonl` | every block start, block end and exchange counted, with its source, so the model can be rebuilt from it |
-| `status.json` (43.8) | an optional `coupling` block: edges, predictions with intervals, observed counts, surprises, moves, the separable list |
-| `coupling:` in the user config | `components` (folders that are each one component, such as `crates/*`), `schemas` (a path or glob and the schema name nodes write in `uses`), `locks` (per lock history: `repo`, an absolute path or `owner/repo`; `branch`; `wait` and `take`, patterns on the commit subject with the groups `lock` and `holder`), `events` (feed files), `priors`, `separable_below`, `enabled`. Written; `hold_above` is designed, not built. foremAIn ships no deployment's names; with none set, pull requests, the bus and `uses` are still read |
+| `.../coupling/holds.json` | each item held (51.8): when its hold began, when its expected wait passes, and when the hold ended |
+| `status.json` (43.8) | an optional `coupling` block, written by the keeper's coupling step after the program's pass: the top edges with predictions, intervals, observed counts and moves, the held items, the separable list (51.8) |
+| `coupling:` in the user config | `components` (folders that are each one component, such as `crates/*`), `schemas` (a path or glob and the schema name nodes write in `uses`), `locks` (per lock history: `repo`, an absolute path or `owner/repo`; `branch`; `wait` and `take`, patterns on the commit subject with the groups `lock` and `holder`), `events` (feed files), `priors`, `separable_below`, `hold_above`, `hold` (`shadow` or `on`, 51.8), `enabled`. Written. foremAIn ships no deployment's names; with none set, pull requests, the bus and `uses` are still read |
 
 | Command | Does |
 |---|---|
@@ -5055,4 +5060,4 @@ Each step is one pull request with its tests.
 | CP1, written | `crates/workgraph/src/coupling.rs`: substrates, edges, the priors and the predictions of 51.3, with no I/O; `uses` and `substrates` in `work-graph.v1`; the pull-request file reader; `foremain dag coupling` showing predictions |
 | CP2, written | The readers of 51.4, `events.jsonl`, the update on each pass, the intervals, surprise and coverage; the test day's observed rows |
 | CP3, written | The moves and the no-harm rule, with the forecast run with and without each move; the test day's recommendations |
-| CP4 | Hunger's hold and offer, in shadow mode, and the `coupling` block in `status.json` for the status surface |
+| CP4, written | Hunger's hold and offer, in shadow mode, and the `coupling` block in `status.json` for the status surface; the test day's holds |
