@@ -1,31 +1,39 @@
 ---
 name: good-not-good-loop
-description: Run a recurring "is it good, and if not, make it good" check toward one stated goal, every tick, without drift. Use whenever someone asks for a loop, a recurring check, a watch, a "check every N minutes and fix it" job, or "keep it moving until it is done"; and at EVERY tick of such a loop (the scheduled prompt must invoke this skill, so the whole procedure is read fresh each time). Gives the tick a fixed shape: verdict first, evidence gathered anew, every gap driven to closure that tick, a self-audit at the end.
+description: Constant overwatch of a running process: every tick, say truthfully whether it is GOOD and, when it is NOT GOOD, make it good, with no drift between ticks. Use whenever someone asks for a recurring check, a watch, an overwatch, or a "check every N minutes and fix what is wrong" job; and at EVERY tick of such a loop (the scheduled prompt must invoke this skill, so the whole procedure is read fresh each time). Gives the tick a fixed shape: verdict first, evidence gathered anew, every gap driven to closure that tick, a self-audit at the end. Not for driving a task to a finished end state.
 ---
 
 # good-not-good-loop
 
-A recurring check has one job: say truthfully whether things are GOOD, and when they are NOT GOOD, make them good.
+An overwatch has one job: say truthfully, every tick, whether the process it watches is GOOD, and when it is NOT GOOD,
+make it good. It watches a process that keeps running; it is not working toward a finished end state, so it has no
+finish line and does not stop itself.
+
+It borrows two mechanics from Ralph loops (an agent re-run on the same full prompt until a task is done): the whole
+prompt is fed again at every iteration with nothing carried over in the agent's head, and state lives in files. It
+differs in purpose: a Ralph loop is teleological and ends when its end state is reached; this loop keeps a running
+process good for as long as it runs, and only the user ends it.
+
 This skill exists because agents running such loops drift: the verdict disappears, "waiting on X" replaces action,
 yesterday's conclusion is repeated as today's evidence, and a message to someone is counted as progress. Every rule
 below closes one of those drifts. None of it is optional, and none of it relaxes on later ticks.
 
 ## Read this whole file at every tick
 
-The scheduled prompt invokes this skill by name, with the goal, each time. Do not run a tick from memory of earlier
-ticks, from a summary, or from your own last report. Treat each tick as the first: re-read the goal, re-read these
-rules, gather evidence again. A conclusion from an earlier tick is a hypothesis to re-check, never evidence.
+The scheduled prompt invokes this skill by name, with the watch file, each time. Do not run a tick from memory of
+earlier ticks, from a summary, or from your own last report. Treat each tick as the first: re-read the watch file,
+re-read these rules, gather evidence again. A conclusion from an earlier tick is a hypothesis to re-check, never evidence.
 
 ## Setting up the loop
 
-1. Write the GOAL and the GOOD CRITERIA down once, in the user's words where they gave them, in a goal file
-   (`<work dir>/goal.md`) or in the scheduled prompt itself. Each criterion must be checkable from evidence a command
+1. Write down once, in the user's words where they gave them, the PROCESS being watched and its GOOD CRITERIA, in a
+   watch file (`<work dir>/watch.md`) or in the scheduled prompt itself. Each criterion must be checkable from evidence a command
    can produce: "every runner process is alive", "no ready item has sat failed over 2 h without a new commit".
    Not "things are progressing".
-2. Schedule the tick so its prompt is: `Invoke the good-not-good-loop skill. GOAL: <goal file path or text>.`
-   The prompt carries the goal; the skill carries the procedure. Never paste a shortened version of these rules into
+2. Schedule the tick so its prompt is: `Invoke the good-not-good-loop skill. WATCH: <watch file path or text>.`
+   The prompt carries what is watched; the skill carries the procedure. Never paste a shortened version of these rules into
    the prompt: the full file is read each time.
-3. Tell the user the cadence, where the goal is written, and that each report opens with GOOD or NOT GOOD.
+3. Tell the user the cadence, where the watch file is, and that each report opens with GOOD or NOT GOOD.
 
 ## The tick, in this order
 
@@ -81,8 +89,9 @@ self-description.
 - Lowering the GOOD criteria to make a verdict come out GOOD. The criteria change only when the user changes them.
 - Re-asking the user for an approval or decision they already gave.
 
-## When the goal is reached
+## The loop does not end itself
 
-When every criterion is met and the goal itself is done, say GOOD with the evidence, and stop the loop. When the goal
-cannot be reached by anything you or your workers can do (it needs something only the user can give and has never
-given), say NOT GOOD, name that one thing in one line, keep driving everything else.
+GOOD is a state of the watched process at this tick, not a finish line: report GOOD with its evidence and keep
+watching. The loop ends only when the user ends it, or when the process it watches is shut down by the user. When a
+gap can only be closed by something the user alone can give and has never given, say NOT GOOD, name that one thing in
+one line, and keep driving every other gap.
