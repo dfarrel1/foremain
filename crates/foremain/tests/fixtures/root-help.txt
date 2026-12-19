@@ -66,6 +66,7 @@ Peripheral awareness:
 
 Team mode:
   fleet        The fleet store: what every machine shares so another can take over its work
+  host         A work host against what its role declares
   hunger       How hard foremAIn uses the machines and accounts it has, within this deployment's limits
   hunt         Find work that looks alive and is not, with its evidence and cause; a dry run
   lane         Lanes and their leases in the fleet store: which machine may work each lane

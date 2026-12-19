@@ -92,6 +92,8 @@ pub enum Output {
     NoPersonal,
     /// `foremain fleet status --json`.
     FleetStatus,
+    /// `foremain host check --json`.
+    HostCheck,
     /// `foremain hunger --json`.
     Hunger,
     /// `foremain hunt --json`.
@@ -122,7 +124,7 @@ pub enum Output {
 
 impl Output {
     /// Every listed output.
-    pub const ALL: [Self; 20] = [
+    pub const ALL: [Self; 21] = [
         Self::BusStatus,
         Self::CodeClaims,
         Self::EffortAsk,
@@ -130,6 +132,7 @@ impl Output {
         Self::NextId,
         Self::NoPersonal,
         Self::FleetStatus,
+        Self::HostCheck,
         Self::Hunger,
         Self::Hunt,
         Self::LaneList,
@@ -155,6 +158,7 @@ impl Output {
             Self::NextId => "next-id",
             Self::NoPersonal => "no-personal-report",
             Self::FleetStatus => "fleet-status",
+            Self::HostCheck => "host-check",
             Self::Hunger => "hunger",
             Self::Hunt => "hunt",
             Self::LaneList => "lane-list",
@@ -181,6 +185,7 @@ impl Output {
             | Self::NextId
             | Self::NoPersonal
             | Self::FleetStatus
+            | Self::HostCheck
             | Self::Hunger
             | Self::Hunt
             | Self::LaneList

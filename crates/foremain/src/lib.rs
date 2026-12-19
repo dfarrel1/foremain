@@ -34,6 +34,7 @@ pub mod forge_cmd;
 pub mod fun_cmd;
 pub mod git_hook;
 pub mod hook;
+pub mod host_cmd;
 pub mod hunger_act;
 pub mod hunger_cmd;
 pub mod hunt_cmd;
@@ -467,6 +468,14 @@ pub const COMMANDS: &[CommandSpec] = &[
         verbs: &["sync", "path", "status", "failover"],
         command: |_| fleet_cmd::command(),
         run: |m, ctx, io| Code::Injected(fleet_cmd::run(m, ctx, io)),
+    },
+    CommandSpec {
+        name: "host",
+        area: Area::Team,
+        about: "A work host against what its role declares: what is missing and what was put there by hand (design 47.6)",
+        verbs: &["check"],
+        command: |_| host_cmd::command(),
+        run: |m, ctx, io| Code::Injected(host_cmd::run(m, ctx, io)),
     },
     CommandSpec {
         name: "hunger",
