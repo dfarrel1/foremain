@@ -11,3 +11,6 @@
 - name: Desired-state repository
   ansible.builtin.import_tasks: converge.yml
   when: work_host_converge.repo | default('') | length > 0
+
+- name: What this host declares
+  ansible.builtin.import_tasks: declared.yml

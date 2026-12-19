@@ -1,0 +1,17 @@
+---
+# What the role put on this host, for `foremain host check` (design 47.6). Names only.
+- name: Declaration directory
+  ansible.builtin.file:
+    path: /etc/foremain
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Declaration
+  ansible.builtin.template:
+    src: work-host.json.j2
+    dest: /etc/foremain/work-host.json
+    owner: root
+    group: root
+    mode: "0644"

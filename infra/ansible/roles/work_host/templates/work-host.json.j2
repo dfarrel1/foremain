@@ -1,0 +1,11 @@
+{{ {
+  'schema_version': 1,
+  'user': work_host_user,
+  'home': work_host_user_entry.home,
+  'user_units': (work_host_units | map(attribute='name') | map('regex_replace', '$', '.service') | list
+                 + work_host_units | selectattr('schedule', 'defined') | map(attribute='name') | map('regex_replace', '$', '.timer') | list
+                 + (['foremain-sessions-keeper.service'] if work_host_keeper else [])) | sort,
+  'system_units': ['metadata-root-only.service'] if work_host_metadata_root_only else [],
+  'tools': work_host_tools | map(attribute='name') | sort,
+  'files': work_host_managed_files | map(attribute='path') | sort,
+} | to_nice_json }}
