@@ -4614,10 +4614,12 @@ The role and the modules never hold, template or copy a credential. A credential
 
 | It looks at | It leaves out |
 |---|---|
-| Unit files in the session user's `~/.config/systemd/user` and in `/etc/systemd/system` | Links, snap's units, and files a package owns |
+| Unit files and drop-ins (`*.d/*.conf`) in the session user's `~/.config/systemd/user` and `~/.local/share/systemd/user`, in `/etc/systemd` and in `/usr/local/lib/systemd` | Links to `/dev/null`, to systemd's own unit folders or to a neighbour; units snapd wrote; files as their package shipped them |
 | Programs in `~/bin`, `~/.local/bin`, `/usr/local/bin` and `/usr/local/sbin` | Directories |
-| The session user's crontab and `/etc/cron.d` | Files a package owns |
-| Every script a unit's `Exec` line or a cron line runs, under the home directory, `/usr/local`, `/opt`, `/srv` or `/root` | Programs a package installs |
+| The crontabs of the session user and of root, `/etc/crontab`, `/etc/cron.d`, and the scripts in `/etc/cron.hourly`, `daily`, `weekly`, `monthly` and `yearly` | Files as their package shipped them |
+| Every script an `Exec` line or a cron line runs, under the home directory, `/usr/local`, `/opt`, `/srv` or `/root` | Programs a package installs |
+
+A package's configuration file that was edited since counts as hand-built: dpkg's record holds the sum of what was shipped. Only root can read every crontab, so run by anyone else the check lists the ones it could not see as not read, and `--strict` is clean only as root.
 
 It prints names, descriptions, schedules, the paths of the scripts that run and the first comment line of each script. It never prints the rest of an `Exec` or cron line, which may carry a secret, and it never opens a file under a credential path, also when a link leads there. The deployment keeps its first inventory beside its instance of the role, with each item's purpose and the row of 47.4 that replaces it.
 

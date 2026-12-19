@@ -34,6 +34,11 @@ fn machine() -> Fixture {
     f
 }
 
+fn md5(f: &Fixture, rel: &str) -> String {
+    use md5::{Digest as _, Md5};
+    hex::encode(Md5::digest(fs::read(f.root.join(rel)).unwrap()))
+}
+
 fn check(f: &Fixture, more: &[&str]) -> Run {
     let root = f.root.to_str().unwrap();
     let mut args = vec!["host", "check", "--root", root];
@@ -136,13 +141,37 @@ fn hand_built_pieces_are_listed_with_the_scripts_they_run() {
 fn links_snaps_and_package_files_are_not_hand_built() {
     let f = machine();
     let sys = f.root.join("etc/systemd/system");
-    f.write("etc/systemd/system/snap-core-1.mount", "[Mount]\n");
+    f.write(
+        "etc/systemd/system/snap-core-1.mount",
+        "[Mount]\nWhere=/snap/core/1\n",
+    );
     f.write("etc/systemd/system/packaged.service", "[Service]\n");
     f.write("etc/cron.d/e2scrub_all", "30 3 * * 0 root /sbin/e2scrub\n");
+    f.write("etc/cron.daily/logrotate", "#!/bin/sh\n");
+    f.write(
+        "etc/crontab",
+        "17 * * * * root run-parts /etc/cron.hourly\n",
+    );
     f.write(
         "var/lib/dpkg/status",
-        "Package: x\nConffiles:\n /etc/cron.d/e2scrub_all abc\n /etc/systemd/system/packaged.service def\n",
+        &format!(
+            "Package: x\nConffiles:\n{}",
+            [
+                "etc/cron.d/e2scrub_all",
+                "etc/cron.daily/logrotate",
+                "etc/crontab",
+                "etc/systemd/system/packaged.service",
+            ]
+            .map(|p| format!(" /{p} {}\n", md5(&f, p)))
+            .concat()
+        ),
     );
+    std::os::unix::fs::symlink("/dev/null", sys.join("masked.service")).unwrap();
+    std::os::unix::fs::symlink(
+        "../../../lib/systemd/system/y.service",
+        sys.join("y.service"),
+    )
+    .unwrap();
     std::os::unix::fs::symlink("/usr/lib/systemd/system/x.service", sys.join("x.service")).unwrap();
     assert_eq!(check(&f, &["--strict"]).code, 0, "{}", check(&f, &[]).out);
     f.write("etc/cron.d/mine", "0 1 * * * root /usr/bin/true\n");
@@ -168,7 +197,7 @@ fn a_file_under_a_credential_path_is_never_opened() {
     );
     // A harmless name that leads into a credential directory.
     std::os::unix::fs::symlink(
-        f.root.join(HOME).join(".ssh/helper"),
+        "/srv/agent/.ssh/helper",
         f.root.join(HOME).join("bin/harmless"),
     )
     .unwrap();
@@ -193,4 +222,104 @@ fn a_bad_or_absent_declaration_is_refused() {
     let r = check(&f, &["--declared", p.to_str().unwrap()]);
     assert_eq!(r.code, 2);
     assert!(r.err.contains("surprise"), "{}", r.err);
+}
+
+/// `--strict` fails, and the piece is in the third list.
+fn caught(f: &Fixture, path: &str) -> Value {
+    assert_eq!(check(f, &["--strict"]).code, 1, "{path}");
+    find(&json(f), "undeclared", path).clone()
+}
+
+#[test]
+fn a_unit_linked_from_elsewhere_is_hand_built() {
+    let f = machine();
+    script(&f, "opt/hand/run.sh", "#!/bin/sh\n");
+    f.write(
+        "opt/hand/linked.service",
+        "[Unit]\nDescription=by hand\n[Service]\nExecStop=/opt/hand/run.sh\n",
+    );
+    let sys = f.root.join("etc/systemd/system");
+    fs::create_dir_all(&sys).unwrap();
+    std::os::unix::fs::symlink("/opt/hand/linked.service", sys.join("linked.service")).unwrap();
+    let unit = caught(&f, "/etc/systemd/system/linked.service");
+    assert_eq!(unit["purpose"], "by hand");
+    assert_eq!(unit["runs"][0], "/opt/hand/run.sh");
+}
+
+#[test]
+fn a_drop_in_is_hand_built() {
+    for dir in ["etc/systemd/system", "srv/agent/.config/systemd/user"] {
+        let f = machine();
+        script(&f, "opt/hand/pre.sh", "#!/bin/sh\n");
+        f.write(
+            &format!("{dir}/ssh.service.d/hand.conf"),
+            "[Service]\nExecStartPre=/opt/hand/pre.sh\n",
+        );
+        let piece = caught(&f, &format!("/{dir}/ssh.service.d/hand.conf"));
+        assert_eq!(piece["runs"][0], "/opt/hand/pre.sh");
+    }
+}
+
+#[test]
+fn every_folder_a_unit_can_be_put_in_is_read() {
+    for dir in [
+        "srv/agent/.local/share/systemd/user",
+        "etc/systemd/user",
+        "usr/local/lib/systemd/user",
+        "usr/local/lib/systemd/system",
+    ] {
+        let f = machine();
+        f.write(&format!("{dir}/hand.service"), "[Service]\n");
+        caught(&f, &format!("/{dir}/hand.service"));
+    }
+}
+
+#[test]
+fn a_unit_only_named_like_a_snap_is_hand_built() {
+    let f = machine();
+    f.write("etc/systemd/system/snap-cleanup.service", "[Service]\n");
+    caught(&f, "/etc/systemd/system/snap-cleanup.service");
+}
+
+#[test]
+fn the_cron_directories_and_etc_crontab_are_read() {
+    let f = machine();
+    script(&f, "etc/cron.daily/mine", "#!/bin/sh\n# Mine, daily.\n");
+    let piece = caught(&f, "/etc/cron.daily/mine");
+    assert_eq!(piece["schedule"], "daily");
+    assert_eq!(piece["purpose"], "Mine, daily.");
+
+    let f = machine();
+    f.write(
+        "etc/crontab",
+        "17 * * * * root run-parts /etc/cron.hourly\n",
+    );
+    let shipped = md5(&f, "etc/crontab");
+    f.write(
+        "var/lib/dpkg/status",
+        &format!("Conffiles:\n /etc/crontab {shipped}\n"),
+    );
+    assert_eq!(check(&f, &["--strict"]).code, 0);
+    f.write(
+        "etc/crontab",
+        "17 * * * * root run-parts /etc/cron.hourly\n5 4 * * * root /usr/bin/true\n",
+    );
+    caught(&f, "/etc/crontab");
+}
+
+#[test]
+fn the_crontab_of_root_is_read_too() {
+    let f = machine();
+    f.write("var/spool/cron/crontabs/root", "0 1 * * * /usr/bin/true\n");
+    caught(&f, "crontab of root");
+}
+
+#[test]
+fn a_declared_tool_that_is_a_broken_link_is_missing() {
+    let f = machine();
+    let tool = f.root.join(HOME).join(".local/bin/abusd");
+    fs::remove_file(&tool).unwrap();
+    std::os::unix::fs::symlink("/srv/agent/gone", &tool).unwrap();
+    find(&json(&f), "missing", "/srv/agent/.local/bin/abusd");
+    assert_eq!(check(&f, &["--strict"]).code, 1);
 }

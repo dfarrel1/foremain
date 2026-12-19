@@ -35,6 +35,8 @@ serde_norway.workspace = true
 flate2 = "1.1.11"
 hex.workspace = true
 sha2.workspace = true
+# dpkg records the MD5 sum of each configuration file it ships (design 47.6).
+md-5 = "0.11"
 # The share image of `foremain audit` (design 35.9): SVG to PNG in-process,
 # with the fonts compiled in and no system fonts.
 resvg = { version = "0.50", default-features = false, features = ["text", "raster-images"] }
