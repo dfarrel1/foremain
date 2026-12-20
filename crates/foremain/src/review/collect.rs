@@ -725,9 +725,16 @@ fn transcripts(s: &Source, w: &Window) -> Result<String, String> {
     let long = s.long_seconds.unwrap_or(60);
     let idle = s.idle_gap_seconds.unwrap_or(1800);
     let mut sessions = Vec::new();
+    // Several Claude config directories can share one projects tree (a symlink
+    // per account); the glob then lists each transcript once per directory.
+    // One real file is one session.
+    let mut seen = std::collections::HashSet::new();
     #[allow(clippy::cast_precision_loss)]
     for p in glob(&pat) {
         if mtime(&p).is_none_or(|m| m < w.since) {
+            continue;
+        }
+        if !seen.insert(std::fs::canonicalize(&p).unwrap_or_else(|_| p.clone())) {
             continue;
         }
         let Ok(b) = std::fs::read(&p) else { continue };
@@ -1036,6 +1043,40 @@ mod tests {
         assert_eq!(stem("build-i3-njump-4"), "build-i3-njump");
         assert_eq!(stem("probe"), "probe");
         assert_eq!(stem("x-"), "x-");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn transcripts_count_a_file_reached_through_two_directories_once() {
+        let t = tempfile::tempdir().unwrap();
+        let real = t.path().join("real/projects/proj");
+        std::fs::create_dir_all(&real).unwrap();
+        let line = concat!(
+            r#"{"type":"assistant","timestamp":"2026-01-02T03:04:05Z","message":{"id":"m1","content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"sleep 90"}}]}}"#,
+            "\n",
+            r#"{"type":"user","timestamp":"2026-01-02T03:05:40Z","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"ok"}]}}"#,
+            "\n"
+        );
+        std::fs::write(real.join("abcd1234.jsonl"), line).unwrap();
+        std::fs::create_dir_all(t.path().join("link")).unwrap();
+        std::os::unix::fs::symlink(t.path().join("real/projects"), t.path().join("link/projects"))
+            .unwrap();
+        let s = Source {
+            name: "t".into(),
+            kind: "transcripts".into(),
+            glob: Some(format!("{}/*/projects/*/*.jsonl", t.path().display())),
+            ..Default::default()
+        };
+        let w = Window {
+            since: 0,
+            now: 4_102_444_800,
+            home: PathBuf::new(),
+            host: String::new(),
+            bus: None,
+            otel_url: String::new(),
+        };
+        let out = transcripts(&s, &w).unwrap();
+        assert_eq!(out.matches("### session abcd1234").count(), 1, "{out}");
     }
 
     #[test]
