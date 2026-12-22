@@ -1059,8 +1059,11 @@ mod tests {
         );
         std::fs::write(real.join("abcd1234.jsonl"), line).unwrap();
         std::fs::create_dir_all(t.path().join("link")).unwrap();
-        std::os::unix::fs::symlink(t.path().join("real/projects"), t.path().join("link/projects"))
-            .unwrap();
+        std::os::unix::fs::symlink(
+            t.path().join("real/projects"),
+            t.path().join("link/projects"),
+        )
+        .unwrap();
         let s = Source {
             name: "t".into(),
             kind: "transcripts".into(),
