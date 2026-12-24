@@ -628,8 +628,10 @@ pub struct Call {
 /// One session's shell calls and idle gaps in the window.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Session {
-    /// Session id (the transcript's file stem).
+    /// The transcript's file stem; for a helper, its parent's stem.
     pub id: String,
+    /// The helper's file stem, when this is a subagent transcript.
+    pub helper: Option<String>,
     /// The transcript's folder name.
     pub project: String,
     /// First record in the window.
@@ -729,8 +731,30 @@ fn transcripts(s: &Source, w: &Window) -> Result<String, String> {
     // per account); the glob then lists each transcript once per directory.
     // One real file is one session.
     let mut seen = std::collections::HashSet::new();
+    // A session's helpers (subagents) write beside it, in
+    // `<session>/subagents/`. They are listed before the age filter: a helper
+    // can be newer than its parent.
+    let files = glob(&pat).into_iter().flat_map(|p| {
+        let id = p
+            .file_stem()
+            .map_or_default(|n| n.to_string_lossy().into_owned());
+        let project = p
+            .parent()
+            .and_then(Path::file_name)
+            .map_or_default(|n| n.to_string_lossy().into_owned());
+        let helpers = glob(&p.with_extension("").join("subagents/*.jsonl"));
+        std::iter::once((p, None))
+            .chain(helpers.into_iter().map(|h| {
+                let name = h
+                    .file_stem()
+                    .map_or_default(|n| n.to_string_lossy().into_owned());
+                (h, Some(name))
+            }))
+            .map(move |(f, helper)| (f, id.clone(), project.clone(), helper))
+            .collect::<Vec<_>>()
+    });
     #[allow(clippy::cast_precision_loss)]
-    for p in glob(&pat) {
+    for (p, id, project, helper) in files {
         if mtime(&p).is_none_or(|m| m < w.since) {
             continue;
         }
@@ -745,13 +769,9 @@ fn transcripts(s: &Source, w: &Window) -> Result<String, String> {
         }
         let Some((first, last)) = span else { continue };
         sessions.push(Session {
-            id: p
-                .file_stem()
-                .map_or_default(|n| n.to_string_lossy().into_owned()),
-            project: p
-                .parent()
-                .and_then(Path::file_name)
-                .map_or_default(|n| n.to_string_lossy().into_owned()),
+            id,
+            helper,
+            project,
             first,
             last,
             calls,
@@ -818,8 +838,11 @@ pub fn transcripts_text(sessions: &mut [Session], min_long_secs: u64, idle_s: u6
         tot_long += longs.iter().map(|c| c.secs).sum::<f64>();
         tot_wait += longs.iter().filter(|c| c.wait).map(|c| c.secs).sum::<f64>();
         out.push(format!(
-            "### session {} ({})",
+            "### session {}{} ({})",
             short(&s.id, 8),
+            s.helper
+                .as_ref()
+                .map_or_default(|h| format!(" helper {}", short(h, 60))),
             tail_chars(&s.project, 60)
         ));
         out.push(format!(
@@ -1009,6 +1032,7 @@ mod tests {
         let (first, last) = span.unwrap();
         let mut sessions = vec![Session {
             id: "0123456789abcdef".into(),
+            helper: None,
             project: "-home-x-src-proj".into(),
             first,
             last,
@@ -1080,6 +1104,42 @@ mod tests {
         };
         let out = transcripts(&s, &w).unwrap();
         assert_eq!(out.matches("### session abcd1234").count(), 1, "{out}");
+    }
+
+    #[test]
+    fn transcripts_read_the_helpers_beside_a_session() {
+        let t = tempfile::tempdir().unwrap();
+        let proj = t.path().join("projects/proj");
+        let sub = proj.join("abcd1234-parent/subagents");
+        std::fs::create_dir_all(&sub).unwrap();
+        // The parent has no record of its own; the helper still counts.
+        std::fs::write(proj.join("abcd1234-parent.jsonl"), "").unwrap();
+        let text = [
+            line("2026-01-02T03:00:00Z", &serde_json::json!({"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": "sleep 90"}})),
+            line("2026-01-02T03:01:30Z", &serde_json::json!({"type": "tool_result", "tool_use_id": "t1"})),
+        ]
+        .join("\n");
+        std::fs::write(sub.join("agent-a1b2c3d4e5f6.jsonl"), text).unwrap();
+        let s = Source {
+            name: "t".into(),
+            kind: "transcripts".into(),
+            glob: Some(format!("{}/projects/*/*.jsonl", t.path().display())),
+            ..Default::default()
+        };
+        let w = Window {
+            since: 0,
+            now: 4_102_444_800,
+            home: PathBuf::new(),
+            host: String::new(),
+            bus: None,
+            otel_url: String::new(),
+        };
+        let out = transcripts(&s, &w).unwrap();
+        assert!(
+            out.contains("### session abcd1234 helper agent-a1b2c3d4e5f6 (proj)"),
+            "{out}"
+        );
+        assert!(out.contains("1 sessions active"), "{out}");
     }
 
     #[test]
