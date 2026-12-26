@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+`foremain job run --any -- <command>` runs a command on whichever of your machines has the most room and returns its
+output and exit code; `--on <machine>` names one. It sends the committed tree, or `--send <folder>`, over plain SSH, and
+says why each other machine was passed over. Machines are those with the role `build` under `placement.roles`; foremAIn
+need not be installed on them. A job goes on when the connection drops: `foremain job list`, `logs`, `stop` and `get`
+(design 23.19).
+
 `foremain status efforts` shows a program's efforts from its efforts file (`status.efforts` in the user config),
 grouped focus, open, parked and complete, by priority. Each row's status is derived from its owner lane's session, the
 bus posts and the pull requests its pattern names, never from notes in the file; each shows when it last moved and

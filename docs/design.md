@@ -1709,7 +1709,7 @@ Defaults follow 13.1: nothing here spends, connects or installs until a person t
 | An agent session on a worker | A session needs the model provider sign-in, and usually push rights; either one on a worker breaks the rule |
 | Any credential on a worker, including short-lived or scoped ones | The rule stays checkable only while it has no exception (23.2) |
 | A scheduler, queue or worker pool | One controller sends jobs to workers it names; `max_jobs` and an explicit `--worker` are all it needs. A queue adds a resident service and a second place where jobs are decided |
-| Choosing a worker automatically | Sending code to another machine and starting a machine that costs money are a person's or a named command's decision |
+| Choosing a worker automatically | Sending code to another machine and starting a machine that costs money are a person's or a named command's decision. The person's own machines are not workers in this sense: `job run --any` chooses among those (23.19) |
 | Provisioning or deleting machines | Creating and destroying cloud resources belongs to the person's own infrastructure tooling; foremAIn checks a machine against its declaration and starts and stops it |
 | Workers on the bus or in a team directory | Bus membership is a machine key and a trust entry: a credential that reaches other machines |
 | Sharing one worker between people | Each person's controller holds the key to their own workers; a shared worker would need an access model this design does not have |
@@ -1800,6 +1800,28 @@ A failed job is fixed before it runs again, and a failure that keeps coming back
 | Seen in `foremain top` | Failed jobs that failed the same way show as one row, `same failure x<N> · <the failure line> · jobs <a, b, …>`, from the queue's repeat records and from jobs with the same failure fingerprint; the summary's stuck list carries each such row | built |
 
 The job runner of this section is not built. The rules above run today in a queue relay in another repository of the maintainer's, which hands jobs to cloud build hosts: it fingerprints failed jobs, refuses an identical resubmission without a reason and an unpushed commit, and warns the submitter and the lead once per repeated failure. `foremain top --queue` reads its folders (`done/<job>/failure-fingerprint`, `failure-tail`, `repeats/<fingerprint>/`), so the grouping above is built against it. The runner takes the same rules, and the same file names, when it is built.
+
+### 23.19 Your own machines: `foremain job run`
+
+Written, and run between three Linux machines. It is separate from the workers above: a machine here belongs to the person, may hold their sign-ins, and is reached with their own SSH configuration. Nothing in 23.2 is claimed for it. foremAIn need not be installed there; the machine needs a POSIX shell, tar, gzip, ps, nice and setsid, so today it is a Linux machine.
+
+`foremain job run --any -- cargo test` runs the command on whichever machine has the most room and returns its output and exit code. The candidates are the machines with the role `build` under `placement.roles` (30.9); the role is the opt-in, and there is no other setting to make. `sessions.routes` gives a machine more than one SSH name, and this computer runs the job without SSH when it has the role itself.
+
+**Choice.** Every candidate is asked at once for its load, memory, free disk and jobs started in the last 5 minutes. `place_job` in the placement rule (48) passes over a machine that does not answer, lacks a tool, has less free disk than `--disk` (`fleet.min_disk_gib` without it) or less free memory than `--memory` (4 GiB without it), or whose load per core reaches its band's `high` (`hunger.band`, `hunger.machine_bands`). The load is the greater of the 1 and 5 minute averages, and a job started in the last 5 minutes counts as 4 cores. The rest are ordered by headroom. The command says which machine it took and why each other one was not. `--on MACHINE` skips the load rule only. When no machine can take the job, nothing is sent.
+
+**What is sent.** The committed tree of `HEAD`, by `git archive`, and the command runs in the same subfolder as here. There is no `.git` folder, no submodule, and no path marked `export-ignore`. Uncommitted changes are refused, because the command would not see them; `--send FOLDER` sends a folder as it is, without the files git ignores, and `--no-files` sends nothing. A file named like a credential (`.env`, `*.pem`, `.ssh/` and the rest of the list in 23.3) is left out and named. File contents are not scanned. No variable, SSH agent or port is forwarded: the command gets the machine's own login PATH, `HOME`, user name, locale and a `TMPDIR` in its folder, and nothing of this computer's environment.
+
+**On the machine.** Each job is a folder, `~/.local/state/foremain/placed-jobs/<id>`. A supervisor in a session of its own runs the command under `nice -n 10`, ends it at `--time` or on `job stop` (TERM, KILL after 10 seconds), packs the `--get` paths, writes the exit code and deletes the files sent. The next job sent removes folders over 7 days old. The record exists only there, so any computer that reaches the machine can use `job list`, `job logs`, `job stop` and `job get`.
+
+**A dropped connection.** Files are sent and unpacked first, and the job is started by a second step that does nothing when repeated, so a command never runs twice. If the first step fails, nothing has run. After the start, the command here only reads the log; it connects again for 10 minutes and goes on from the byte it had.
+
+| Ended | Exit code |
+|---|---|
+| By itself | The command's own |
+| `--time` reached | 3 |
+| `job stop` | The command's own, 143 when TERM ended it |
+| The machine restarted, or the supervisor was killed | 1 |
+| Not started, or the connection did not return in 10 minutes | 1, with the reason on standard error |
 
 ## 24. Token economy
 
