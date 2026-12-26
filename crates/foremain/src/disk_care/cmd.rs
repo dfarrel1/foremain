@@ -5,6 +5,7 @@ use std::fs;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command as Process, Stdio};
+use std::time::{Duration, Instant};
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use foremain_core::peripheral_resources::{DISK_FULL_DAY_SECS, Disk, Resources, bytes};
@@ -61,6 +62,14 @@ pub fn command() -> Command {
                 .help("Show every row, not the largest of each kind"),
         )
         .arg(
+            Arg::new("minutes")
+                .long("minutes")
+                .value_name("N")
+                .default_value("5")
+                .value_parser(clap::value_parser!(u64).range(1..=600))
+                .help("Look through folders for at most this long"),
+        )
+        .arg(
             Arg::new("auto")
                 .long("auto")
                 .action(ArgAction::SetTrue)
@@ -87,9 +96,15 @@ fn clean(
 ) -> Result<bool, String> {
     let home = PathBuf::from(ctx.vars.get("HOME").ok_or("HOME is unset")?);
     let config = config(&ctx.user_config().required()?, &home)?;
+    // Nobody waits for the keeper's run.
+    let minutes = match m.get_one::<u64>("minutes") {
+        Some(n) if !m.get_flag("auto") => *n,
+        _ => 30,
+    };
     let run = Run {
         places: Places::new(&home, ctx.vars.get("TMPDIR"), &config),
         now: foremain_sys::clock::unix_secs(),
+        until: Instant::now() + Duration::from_secs(60 * minutes),
         state: ctx.vars.paths().state().map_err(|e| e.to_string())?,
         config,
     };
@@ -105,15 +120,23 @@ fn clean(
         .collect();
     let wanted = |k: Kind| kinds.is_empty() || kinds.contains(&k);
     let mut used = InUse::read(&home)?;
-    let folders: Vec<(Candidate, Item)> = run.folders(&used, wanted);
+    let with_docker = kinds.is_empty() || kinds.iter().any(|k| k.docker());
+    let (folders, dockers) = std::thread::scope(|s| {
+        let d = s.spawn(|| with_docker.then(|| docker::find(run.now)));
+        (run.folders(&used, wanted), d.join())
+    });
     let mut errors = Vec::new();
-    let mut items: Vec<Item> = if kinds.is_empty() || kinds.iter().any(|k| k.docker()) {
-        docker::find(run.now).unwrap_or_else(|e| {
+    if Instant::now() >= run.until {
+        errors.push("everything: the time was up; --minutes gives it more".to_owned());
+    }
+    let mut items: Vec<Item> = match dockers {
+        Ok(Some(Ok(v))) => v,
+        Ok(Some(Err(e))) => {
             errors.push(e);
             Vec::new()
-        })
-    } else {
-        Vec::new()
+        }
+        Ok(None) => Vec::new(),
+        Err(_) => return Err("looking at docker failed".into()),
     };
     if wanted(Kind::Journal) {
         items.extend(super::journal());
@@ -484,7 +507,7 @@ fn free_up(run: &Run, low: &[Low], io: &mut crate::repo::Io<'_>) -> Result<Vec<I
         }
         // Found when its turn comes: gentler kinds may free enough first.
         let mut found: Vec<(Candidate, Item)> =
-            find::candidates(&run.places, &run.config, &|k| k == kind)
+            find::candidates(&run.places, &run.config, &|k| k == kind, run.until)
                 .iter()
                 .filter(|c| dev(&c.path).is_some_and(|d| short.contains(&d)))
                 .map(|c| {

@@ -2679,15 +2679,15 @@ unchanged for 6 hours go too. The list also names garbage used too lately to rem
 
 | Kind | What it is | Unchanged for |
 |---|---|---|
-| `leftover` | Temp folders of browsers started for automation, and of go, pip and cargo | 6 hours |
+| `leftover` | Temp folders of browsers started for automation, and of go, pip and cargo; empty temp folders | 6 hours; 7 days |
 | `named` | Entries of the temp folder matching `disk.temp` | 1 day |
 | `log` | `*.log` files at the top of the temp folder, rotated ones too | 7 days |
 | `docker-cache` | Docker build cache | 2 days |
-| `image` | Untagged images no container uses | 2 days |
+| `image` | Untagged images no container uses | 7 days |
 | `package` | The npm and pip download caches; the go build cache | 14 days; 4 days |
 | `target` | cargo target folders, known by cargo's tag and `.rustc_info.json`, with no file git tracks | 4 days |
 | `session` | Temp folders of sessions with no live process | 3 days |
-| `volume` | Volumes docker named itself, that no container uses | 2 days |
+| `volume` | Volumes docker named itself, that no container uses, and that are empty or a Postgres folder with no table of its own | 2 days |
 
 A folder is kept, whatever its kind, when any of these holds or cannot be read:
 
@@ -2698,6 +2698,10 @@ A folder is kept, whatever its kind, when any of these holds or cannot be read:
 - a link in a program folder, a service file, the crontab or a shell start-up file points into it;
 - something in it belongs to another user, or another disk is mounted in it;
 - `disk.skip` names it.
+
+An unnamed volume holding anything else is kept, with the names of its databases. Volumes are read through one container
+with no network that mounts them read-only. The list looks through folders for 5 minutes (`--minutes`) and says when that
+was not enough.
 
 Named volumes, temp entries nothing recognises and a system journal over 500 MB (root's) are listed and never removed.
 `foremain scratch sweep --apply` and the removal at session end keep a folder holding git work by the same check. Docker's own refusal to remove what is in

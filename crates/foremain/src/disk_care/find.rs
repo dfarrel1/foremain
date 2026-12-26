@@ -5,10 +5,15 @@
 use std::fs;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::Instant;
 
 use foremain_core::scratch::SweepAction;
 
-use super::{Config, Kind};
+use super::{Config, Kind, lock};
+
+/// How many threads read folders.
+pub const THREADS: usize = 4;
 
 const HOUR: i64 = 3600;
 const DAY: i64 = 24 * HOUR;
@@ -51,7 +56,12 @@ impl Places {
 
 /// Everything of the `wanted` kinds that may go, and top entries of the temp folders nothing
 /// here recognises ([`Kind::Unknown`], never removed).
-pub fn candidates(p: &Places, c: &Config, wanted: &dyn Fn(Kind) -> bool) -> Vec<Candidate> {
+pub fn candidates(
+    p: &Places,
+    c: &Config,
+    wanted: &dyn Fn(Kind) -> bool,
+    until: Instant,
+) -> Vec<Candidate> {
     let mut out = Vec::new();
     for t in &p.temp {
         temp_entries(t, c, &mut out);
@@ -60,13 +70,14 @@ pub fn candidates(p: &Places, c: &Config, wanted: &dyn Fn(Kind) -> bool) -> Vec<
         sessions(p, &mut out);
     }
     packages(&p.home, &mut out);
-    let mut targets = Vec::new();
+    let targets = Mutex::new(Vec::new());
     // This reads every folder of the home folder, which takes minutes.
     if wanted(Kind::Target) {
         for root in p.temp.iter().chain([&p.home]) {
-            find_targets(root, &mut targets);
+            find_targets(root, until, &targets);
         }
     }
+    let targets = std::mem::take(&mut *lock(&targets));
     out.extend(targets.into_iter().map(|path| Candidate {
         kind: Kind::Target,
         path,
@@ -153,6 +164,8 @@ fn temp_entries(temp: &Path, c: &Config, out: &mut Vec<Candidate>) {
             (Kind::Named, DAY)
         } else if m.is_file() && is_log(&name) {
             (Kind::Log, 7 * DAY)
+        } else if m.is_dir() && fs::read_dir(&path).is_ok_and(|mut d| d.next().is_none()) {
+            (Kind::Leftover, 7 * DAY)
         } else if m.is_dir() && is_target(&path) {
             continue;
         } else {
@@ -221,35 +234,70 @@ pub fn is_target(dir: &Path) -> bool {
             .is_ok_and(|t| t.contains("created by cargo"))
 }
 
-fn find_targets(root: &Path, out: &mut Vec<PathBuf>) {
-    const SKIP: &[&str] = &[
-        ".git",
-        "node_modules",
-        ".rustup",
-        ".cargo",
-        ".npm",
-        ".Trash",
-        "Library",
-    ];
+/// Folders that hold no target folder and hold very many others.
+const SKIP: &[&str] = &[
+    ".git",
+    "node_modules",
+    "site-packages",
+    "__pycache__",
+    ".terraform",
+    ".rustup",
+    ".cargo",
+    ".npm",
+    ".Trash",
+    "Library",
+    "go-build",
+];
+
+/// Every target folder under `root` reached before `until`. A home folder
+/// holds millions of folders, so several threads read it.
+fn find_targets(root: &Path, until: Instant, out: &Mutex<Vec<PathBuf>>) {
     let Ok(top) = fs::symlink_metadata(root) else {
         return;
     };
-    let mut stack = vec![root.to_path_buf()];
-    while let Some(d) = stack.pop() {
-        if is_target(&d) {
-            out.push(d);
-            continue;
+    // Folders to read, and how many threads are reading one.
+    let work = Mutex::new((vec![root.to_path_buf()], 0_usize));
+    std::thread::scope(|s| {
+        for _ in 0..THREADS {
+            s.spawn(|| {
+                while Instant::now() < until {
+                    let next = {
+                        let mut w = lock(&work);
+                        let d = w.0.pop();
+                        w.1 += usize::from(d.is_some());
+                        if d.is_none() && w.1 == 0 {
+                            break;
+                        }
+                        d
+                    };
+                    let Some(d) = next else {
+                        std::thread::sleep(std::time::Duration::from_millis(1));
+                        continue;
+                    };
+                    let mut inside = Vec::new();
+                    if is_target(&d) {
+                        lock(out).push(d);
+                    } else {
+                        folders_in(&d, MetadataExt::dev(&top), &mut inside);
+                    }
+                    let mut w = lock(&work);
+                    w.0.append(&mut inside);
+                    w.1 -= 1;
+                }
+            });
         }
-        let Ok(rd) = fs::read_dir(&d) else { continue };
-        for e in rd.flatten() {
-            // Neither links nor other disks are followed.
-            if e.file_type().is_ok_and(|t| t.is_dir())
-                && !SKIP.iter().any(|s| *e.file_name() == **s)
-                && e.metadata()
-                    .is_ok_and(|m| MetadataExt::dev(&m) == MetadataExt::dev(&top))
-            {
-                stack.push(e.path());
-            }
+    });
+}
+
+/// The folders in `d` worth reading; neither links nor other disks.
+fn folders_in(d: &Path, dev: u64, out: &mut Vec<PathBuf>) {
+    let Ok(rd) = fs::read_dir(d) else { return };
+    for e in rd.flatten() {
+        if e.file_type().is_ok_and(|t| t.is_dir())
+            && !SKIP.iter().any(|s| *e.file_name() == **s)
+            && e.metadata().is_ok_and(|m| MetadataExt::dev(&m) == dev)
+        {
+            out.push(e.path());
         }
     }
 }

@@ -277,6 +277,11 @@ fn fake_docker(fx: &Fx, ps_fails: bool) -> (String, PathBuf) {
         "BuildCache": [],
     });
     let asked = fx.p("docker-asked");
+    file(&fx.p("docker-look"), "0 empty\n");
+    file(
+        &fx.p("docker-made"),
+        &format!("{anon} 2020-01-01T00:00:00Z\n"),
+    );
     file(&fx.p("docker-df.json"), &df.to_string());
     let ps = if ps_fails {
         "echo broken >&2; exit 1"
@@ -284,9 +289,11 @@ fn fake_docker(fx: &Fx, ps_fails: bool) -> (String, PathBuf) {
         "echo c1"
     };
     let script = format!(
-        "#!/bin/sh\ncase \"$1 $2\" in\n'ps '*) {ps} ;;\n'inspect '*) echo 'true true {}' ;;\n'system df') cat {} ;;\n'volume inspect') echo 2020-01-01T00:00:00Z ;;\n'info '*) echo {} ;;\n*) echo \"$@\" >> {} ;;\nesac\n",
+        "#!/bin/sh\ncase \"$1 $2\" in\n'ps '*) {ps} ;;\n'images '*) echo busybox:latest ;;\n'run '*) cat {} ;;\n'inspect '*) echo 'true true {}' ;;\n'system df') cat {} ;;\n'volume inspect') cat {} ;;\n'info '*) echo {} ;;\n*) echo \"$@\" >> {} ;;\nesac\n",
+        fx.p("docker-look").display(),
         mounted.display(),
         fx.p("docker-df.json").display(),
+        fx.p("docker-made").display(),
         fx.root.display(),
         asked.display()
     );
@@ -314,6 +321,34 @@ fn docker_loses_only_unnamed_and_unused_things_and_mounted_folders_stay() {
     assert!(kept(&v, &mounted).contains("a running container mounts"));
     assert!(mounted.exists());
     assert_eq!(log(&fx).len(), 2);
+}
+
+#[test]
+fn an_empty_volume_made_lately_or_at_an_unknown_time_is_kept() {
+    for made in ["", "2099-01-01T00:00:00Z"] {
+        let fx = world();
+        let (anon, asked) = fake_docker(&fx, false);
+        file(&fx.p("docker-made"), &format!("{anon} {made}\n"));
+        let v = json(&fx, &["--apply", "--kind", "volume"]);
+        assert_eq!(v["recent"][0]["what"], anon, "{v:#}");
+        assert!(!asked.exists(), "docker was asked to remove something");
+    }
+}
+
+#[test]
+fn an_unnamed_volume_with_anything_in_it_or_that_cannot_be_read_is_kept() {
+    for (said, why) in [
+        ("0 files dump.sql\n", "dump.sql"),
+        ("0 data \n", "a Postgres database"),
+        ("", "could not be read"),
+    ] {
+        let fx = world();
+        let (anon, asked) = fake_docker(&fx, false);
+        file(&fx.p("docker-look"), said);
+        let v = json(&fx, &["--apply", "--kind", "volume"]);
+        assert!(kept(&v, Path::new(&anon)).contains(why), "{v:#}");
+        assert!(!asked.exists(), "docker was asked to remove something");
+    }
 }
 
 #[test]

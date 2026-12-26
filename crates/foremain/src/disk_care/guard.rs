@@ -56,8 +56,9 @@ pub struct Survey {
     pub blocked: Option<String>,
 }
 
-/// Read `dir` (or one file) without following symbolic links.
-pub fn survey(dir: &Path) -> Survey {
+/// Read `dir` (or one file) without following symbolic links. With `since`,
+/// reading ends at the first thing changed after it.
+pub fn survey(dir: &Path, since: Option<i64>) -> Survey {
     let mut s = Survey::default();
     let top = match fs::symlink_metadata(dir) {
         Ok(m) => m,
@@ -82,6 +83,10 @@ pub fn survey(dir: &Path) -> Survey {
             }
         };
         s.newest = s.newest.max(m.mtime());
+        if since.is_some_and(|t| s.newest > t) {
+            s.blocked = None;
+            return s;
+        }
         if m.uid() != uid {
             block(&mut s, format!("{} belongs to another user", p.display()));
         }
@@ -176,7 +181,7 @@ pub fn unsaved(root: &Path, s: &Survey) -> Result<Option<String>, String> {
 /// Why removing `dir` would lose work, or that it cannot be told; `None`
 /// when nothing in it would be missed.
 pub fn holds_work(dir: &Path) -> Option<String> {
-    let s = survey(dir);
+    let s = survey(dir, None);
     s.blocked
         .clone()
         .or_else(|| unsaved(dir, &s).unwrap_or_else(Some))
@@ -349,7 +354,7 @@ mod tests {
     }
 
     fn why(dir: &Path) -> Option<String> {
-        unsaved(dir, &survey(dir)).unwrap()
+        unsaved(dir, &survey(dir, None)).unwrap()
     }
 
     #[test]
@@ -465,7 +470,7 @@ mod tests {
     fn a_repository_git_cannot_read_is_an_error_not_a_clean_answer() {
         let tmp = tempfile::tempdir().unwrap();
         fs::write(tmp.path().join(".git"), "gitdir: /no/such/place\n").unwrap();
-        assert!(unsaved(tmp.path(), &survey(tmp.path())).is_err());
+        assert!(unsaved(tmp.path(), &survey(tmp.path(), None)).is_err());
     }
 
     #[test]
@@ -473,14 +478,14 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         fs::write(tmp.path().join("f"), vec![1; 100_000]).unwrap();
         fs::hard_link(tmp.path().join("f"), tmp.path().join("g")).unwrap();
-        let s = survey(tmp.path());
+        let s = survey(tmp.path(), None);
         assert!((100_000..180_000).contains(&s.bytes), "{}", s.bytes);
         assert!(s.newest > 0 && s.blocked.is_none());
         let link = tmp.path().join("l");
         std::os::unix::fs::symlink("/", &link).unwrap();
-        assert!(survey(&link).blocked.is_some());
+        assert!(survey(&link, None).blocked.is_some());
         assert!(
-            survey(tmp.path()).blocked.is_none(),
+            survey(tmp.path(), None).blocked.is_none(),
             "a link inside is not followed"
         );
     }

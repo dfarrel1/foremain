@@ -11,9 +11,12 @@ pub mod docker;
 pub mod find;
 pub mod guard;
 pub mod in_use;
+pub mod volumes;
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::Instant;
 
 use foremain_core::user_config::UserConfig;
 use serde::{Deserialize, Serialize};
@@ -65,7 +68,7 @@ impl Kind {
             Self::Package => "package download caches",
             Self::Target => "cargo target folders",
             Self::Session => "temp folders of finished sessions",
-            Self::Volume => "docker volumes",
+            Self::Volume => "unnamed docker volumes with nothing in them",
             Self::Journal => "the system journal",
             Self::Unknown => "not recognised",
         }
@@ -81,7 +84,7 @@ impl Kind {
             Self::Package => "its package manager fetches it again",
             Self::Target => "unused build output; cargo builds it again",
             Self::Session => "its session has ended",
-            Self::Volume => "no name and no container",
+            Self::Volume => "no name, no container, and nothing in it",
             Self::Journal | Self::Unknown => "",
         }
     }
@@ -218,6 +221,8 @@ pub struct Run {
     pub places: Places,
     pub config: Config,
     pub now: i64,
+    /// Looking stops then, and what was not reached is not listed.
+    pub until: Instant,
     /// `${XDG_STATE_HOME}/foremain`.
     pub state: PathBuf,
 }
@@ -230,7 +235,9 @@ pub fn log_path(state: &Path) -> PathBuf {
 impl Run {
     /// Check one candidate.
     fn judge(&self, c: &Candidate, used: &InUse) -> Item {
-        let s = guard::survey(&c.path);
+        // New files of a kind nobody knows are not listed: not sized either.
+        let since = (c.kind == Kind::Unknown).then_some(self.now - c.idle);
+        let s = guard::survey(&c.path, since);
         let idle_secs = self.now - s.newest;
         let mut i = Item {
             kind: c.kind,
@@ -264,12 +271,22 @@ impl Run {
 
     /// Everything of the `wanted` kinds found in folders, checked.
     pub fn folders(&self, used: &InUse, wanted: impl Fn(Kind) -> bool) -> Vec<(Candidate, Item)> {
-        find::candidates(&self.places, &self.config, &wanted)
+        let found = find::candidates(&self.places, &self.config, &wanted, self.until);
+        let (next, out) = (Mutex::new(found.into_iter()), Mutex::new(Vec::new()));
+        std::thread::scope(|s| {
+            for _ in 0..find::THREADS {
+                s.spawn(|| {
+                    while Instant::now() < self.until {
+                        let Some(c) = lock(&next).next() else { break };
+                        let i = self.judge(&c, used);
+                        lock(&out).push((c, i));
+                    }
+                });
+            }
+        });
+        out.into_inner()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .into_iter()
-            .map(|c| {
-                let i = self.judge(&c, used);
-                (c, i)
-            })
             // Someone's new files are nobody's business yet.
             .filter(|(c, i)| !(i.recent && c.kind == Kind::Unknown))
             .collect()
@@ -326,6 +343,10 @@ impl Run {
             .and_then(|()| foremain_sys::fsx::append_line(&path, &line.to_string(), LOG_CAP))
             .map_err(|e| format!("{}: {e}", path.display()))
     }
+}
+
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// Why a target folder is not only build output: git tracks a file in it.
