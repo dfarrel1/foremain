@@ -415,6 +415,7 @@ Every subcommand prints `--json` where its output is data. Every refusal prints 
 | `foremain instructions render <harness>` | Write or refresh the managed block in that harness's instruction file | New |
 | `foremain memory seed` / `budget` | Copy missing memory seeds (harnesses with a memory directory); report the memory index size against its cap | `aw-seed-memories`; generic part of a personal `audit.sh` |
 | `foremain scratch sweep\|watch\|report` | Report and clean session temp space under section 13's rules | `scratch-sweep` |
+| `foremain scratch clean` | List this computer's garbage and what is kept and why; `--apply` removes the garbage (30.10) | none |
 | `foremain pr overlap` | Predict which open PRs conflict with trunk and each other | `pr-overlap` |
 | `foremain issue take\|release\|list\|check` | One holder per issue, for teammates and their agents (21.5) | New |
 | `foremain prose scan <file>...` | Advisory scan of a draft: phrases from the `unschmuckify` word list, acronyms never spelled out, short codes; always exits 0 | New |
@@ -702,6 +703,7 @@ The rule is net positive, do no harm: installing foremAIn must never cost a pers
 | Scratch removal at session end | Off | `FOREMAIN_SCRATCH_REMOVE_ON_END=1` |
 | Refusing links opened on the person's screen (37.4) | Off | `policies.links: route` |
 | Stale scratch sweep | Report only; removing another session's dir needs 72 h idle and no live process | `foremain scratch sweep --apply` |
+| Cleaning a low disk of garbage by itself (30.10) | Off; the keeper warns and names the command | `disk.clean: on` in the user config, or `foremain scratch clean --apply` by hand |
 | `worktree reap` | Dry run | `--apply`, then a confirmation |
 | Autonomous worktree permissions | No allowlist; `--autonomous` refuses | `autonomous_allowlist`; an existing local settings file is never overwritten |
 | Container-VM guard, agent-reference guard, tab-title rule | Off | `policies` in the marker |
@@ -2631,6 +2633,51 @@ placement:
 On an `interactive` computer the watch also reads each `build` computer's headroom from its `top --json` (over SSH, as `top` does) into `${XDG_STATE_HOME}/foremain/peripheral/machines.json`, and `guard.build-placement` (9) refuses a heavy command there with `ssh <build machine> 'cd <same folder under ~> && <command>'` for the build computer with the lowest 5-minute load per core read in the last 30 minutes (else the first named). No roles, or no `build` computer: nothing is refused. Written.
 
 **The home folder.** `guard.home-root` (9, on) refuses a command that would make a new entry directly in the home folder, and says where it goes instead: a build folder under the worktree's own `target/` or `~/.cache/cargo-target/<name>`, a folder or file in the session's scratch folder or the worktree, a clone under `~/src/<host>/<owner>/<repo>`. Entries that exist are untouched. Written.
+
+### 30.10 Disk care
+
+`foremain scratch clean` lists the garbage on this computer with its size, and what is kept for the person with the
+reason. `--apply` removes the garbage, checking each thing again just before. With `disk.clean: on` in the user config
+the keeper (and `foremain peripheral resources watch`) does it when a disk is low: less than `free_below` percent free
+(15), or full within a day at the last hour's rate. It works through the kinds below in order and stops once the disk
+has `free_to` percent free (25) and room for a day at that rate. Runs are 10 minutes apart, or an hour when the last one
+could not free enough, and each posts one bus line.
+
+| Kind | What it is | Unchanged for |
+|---|---|---|
+| `leftover` | Temp folders of browsers started for automation, and of go, pip and cargo | 6 hours |
+| `named` | Entries of the temp folder matching `disk.temp` | 1 day |
+| `log` | `*.log` files at the top of the temp folder, rotated ones too | 7 days |
+| `docker-cache` | Docker build cache | 2 days |
+| `image` | Untagged images no container uses | 2 days |
+| `package` | The npm and pip download caches; the go build cache | 14 days; 4 days |
+| `target` | cargo target folders, known by cargo's tag and `.rustc_info.json`, with no file git tracks | 4 days |
+| `session` | Temp folders of sessions with no live process | 3 days |
+| `volume` | Volumes docker named itself, that no container uses | 2 days |
+
+A folder is kept, whatever its kind, when any of these holds or cannot be read:
+
+- a git repository anywhere in it has an uncommitted, untracked or unusual ignored file, a stash, a half-done rebase or
+  merge, or a commit (reflog included) that no remote outside the folder has;
+- a running process has its working folder, program or an open or mapped file in it, or names it on its command line;
+- a container mounts it, or a running container can write to a folder above it;
+- a link in a program folder, a service file, the crontab or a shell start-up file points into it;
+- something in it belongs to another user, or another disk is mounted in it;
+- `disk.skip` names it.
+
+Named volumes and temp entries nothing recognises are listed and never removed. Docker's own refusal to remove what is in
+use is never forced. Each removal is one line in `${XDG_STATE_HOME}/foremain/disk/cleaned.jsonl` (what, kind, size, why),
+written before the removal; when it cannot be written nothing is removed.
+
+```yaml
+disk:
+  clean: on            # default off: warn only
+  free_below: 15
+  free_to: 25
+  skip: [~/experiments]
+  temp: ["one-*"]      # names in the temp folder that are garbage after a day
+  temp_dirs: [/tmp]    # default TMPDIR, else /tmp
+```
 
 ## 31. Capacity awareness
 

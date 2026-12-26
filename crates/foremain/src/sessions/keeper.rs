@@ -153,6 +153,17 @@ pub fn overwatch_argv(harness: &str, skip: bool) -> Result<Vec<String>, String> 
     Ok(v)
 }
 
+/// The resource warnings, then disk care.
+fn resources_tick(ctx: &Ctx) {
+    let warned = crate::peripheral::resources::keeper_pass(ctx);
+    for l in warned
+        .iter()
+        .chain(&crate::disk_care::cmd::keeper_pass(ctx))
+    {
+        eprintln!("keeper: {l}");
+    }
+}
+
 /// The fleet store's sync (design 45.2), every 60 seconds with
 /// `fleet.repo` set, then goldilocks in shadow mode (design 46.4).
 fn fleet_store_tick(ctx: &Ctx, last: &mut Option<Instant>) {
@@ -351,9 +362,8 @@ pub fn run(
                 // reading turns yellow or red (30.8).
                 if last_resources.is_none_or(|t| t.elapsed() >= Duration::from_secs(300)) {
                     last_resources = Some(Instant::now());
-                    if let Some(l) = crate::peripheral::resources::keeper_pass(&ctx) {
-                        eprintln!("keeper: {l}");
-                    }
+                    // And a low disk cleaned of garbage, with disk.clean on (30.10).
+                    resources_tick(&ctx);
                 }
                 // Status lines, posted to the bus only when one changes (25.5).
                 if let Some(l) = crate::status_cmd::keeper_pass(&ctx, &mut last_status) {

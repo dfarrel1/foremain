@@ -90,7 +90,7 @@ fn mtime(p: &Path) -> Option<u64> {
 }
 
 /// Every session directory under the root.
-fn sessions(root: &Path) -> Vec<SessionDir> {
+pub(crate) fn sessions(root: &Path) -> Vec<SessionDir> {
     let now = now_secs();
     let transcripts = config_dir().map(|c| c.join("projects"));
     let mut out = Vec::new();
@@ -137,7 +137,7 @@ fn sessions(root: &Path) -> Vec<SessionDir> {
 /// Session ids with a live process: the harness's registry where the pid is
 /// alive, and every id named on a running command line. `Err` when the
 /// process list could not be read.
-fn live_sessions() -> Result<BTreeSet<String>, String> {
+pub(crate) fn live_sessions() -> Result<BTreeSet<String>, String> {
     let mut live = procs::session_ids_on_command_lines()?;
     if let Some(reg) = config_dir().map(|c| c.join("sessions"))
         && let Ok(rd) = fs::read_dir(reg)

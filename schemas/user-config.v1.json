@@ -16,6 +16,9 @@
     "dag": {
       "description": "Dag: the work graph's sources and approvals."
     },
+    "disk": {
+      "description": "Disk care: what is garbage, and whether the keeper cleans it."
+    },
     "fleet": {
       "description": "Fleet: the store, heartbeats and failover."
     },

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+`foremain scratch clean` lists the garbage on a computer (temp folders browsers and build tools left, finished sessions'
+temp folders, unused cargo target folders, package caches, docker build cache, untagged images, unnamed volumes) and what
+it keeps and why; `--apply` removes the garbage and logs each removal. Folders holding uncommitted or unpushed git work,
+or in use, are never removed. With `disk.clean: on` in the user config the keeper does this when a disk runs low (design
+30.10). The resource warnings now cover a `/tmp` kept in memory.
+
 `foremain status efforts` shows a program's efforts from its efforts file (`status.efforts` in the user config),
 grouped focus, open, parked and complete, by priority. Each row's status is derived from its owner lane's session, the
 bus posts and the pull requests its pattern names, never from notes in the file; each shows when it last moved and

@@ -64,7 +64,7 @@ fn store_files(state: &Path) -> Vec<PathBuf> {
     ] {
         out.push(f.join(name));
     }
-    for dir in ["otel", "usage", "peripheral"] {
+    for dir in ["otel", "usage", "peripheral", "disk"] {
         walk(&f.join(dir), &mut out, &is_jsonl);
     }
     walk(&f.join("sessions"), &mut out, &|n| {
