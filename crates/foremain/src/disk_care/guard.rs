@@ -173,6 +173,15 @@ pub fn unsaved(root: &Path, s: &Survey) -> Result<Option<String>, String> {
     Ok(None)
 }
 
+/// Why removing `dir` would lose work, or that it cannot be told; `None`
+/// when nothing in it would be missed.
+pub fn holds_work(dir: &Path) -> Option<String> {
+    let s = survey(dir);
+    s.blocked
+        .clone()
+        .or_else(|| unsaved(dir, &s).unwrap_or_else(Some))
+}
+
 /// Changes in a work tree that no commit holds.
 fn changes(w: &Path) -> Result<Option<String>, String> {
     let status = git(
@@ -428,6 +437,18 @@ mod tests {
         sh(&tree, &["checkout", "-q", "--detach"]);
         sh(&tree, &["commit", "-q", "--allow-empty", "-m", "c"]);
         assert!(why(&tree).unwrap().contains("is on no branch"));
+    }
+
+    #[test]
+    fn removal_at_session_end_keeps_unpushed_work() {
+        let (r, scratch, work) = pushed();
+        let end = || crate::tools::scratch::remove_own(&r.root, "deep", "scratch");
+        sh(&work, &["commit", "-q", "--allow-empty", "-m", "b"]);
+        assert!(end().unwrap_err().contains("is on no remote"));
+        assert!(work.exists());
+        sh(&work, &["push", "-q", "origin", "HEAD:main"]);
+        assert_eq!(end(), Ok(true));
+        assert!(scratch.exists() && !work.exists());
     }
 
     #[test]
