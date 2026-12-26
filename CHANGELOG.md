@@ -8,6 +8,13 @@ says why each other machine was passed over. Machines are those with the role `b
 need not be installed on them. A job goes on when the connection drops: `foremain job list`, `logs`, `stop` and `get`
 (design 23.19).
 
+`guard.build-placement` knows more heavy work than cargo: test suites, bundlers and app builds, video, picture and
+sound work, headless browsers, Python with a model library, and searches of the whole home folder. On a computer marked
+`interactive` it refuses them with the `foremain job run --any -- ...` line to use instead of an `ssh` line; the
+`foremain job` command itself is not in this version yet. `xcodebuild` runs, with a line saying that only a Mac can do
+it. `placement.light` in the user config lists commands that always pass, and an override with its reason is logged as
+`guard.override` in the audit log (design 30.9).
+
 `foremain status efforts` shows a program's efforts from its efforts file (`status.efforts` in the user config),
 grouped focus, open, parked and complete, by priority. Each row's status is derived from its owner lane's session, the
 bus posts and the pull requests its pattern names, never from notes in the file; each shows when it last moved and

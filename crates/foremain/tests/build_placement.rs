@@ -14,17 +14,16 @@ fn placement() -> Placement {
         machine: "laptop".into(),
         interactive: true,
         heavy: vec![Regex::new(r"^make\b").unwrap()],
+        light: Vec::new(),
         targets: vec![
             Target {
                 machine: "build-2".into(),
-                route: "build-2".into(),
                 load_per_core: Some(0.6),
                 disk_free: Some(50_000_000_000),
                 age_min: Some(4),
             },
             Target {
                 machine: "build-1".into(),
-                route: "build-1".into(),
                 load_per_core: Some(0.05),
                 disk_free: Some(400_000_000_000),
                 age_min: Some(2),
@@ -40,7 +39,7 @@ fn ctx() -> GuardContext {
 }
 
 fn run(cmd: &str, p: &Placement) -> Option<Refusal> {
-    check(&parse(cmd), p, &ctx())
+    check(cmd, &parse(cmd), p, &ctx(), &|_| None).refusal
 }
 
 #[test]
@@ -53,19 +52,16 @@ fn a_cargo_build_on_an_interactive_machine_names_the_least_loaded_build_machine(
     assert_eq!(r.guard, GuardId::BuildPlacement);
     assert_eq!(r.what, "cargo test");
     assert!(
-        r.text
-            .contains("Run it on build-1 (load 0.05 per core, 400 GB free, read 2 min ago)"),
+        r.text.contains(
+            "Build machines: build-1 (load 0.05 per core, 400 GB free, read 2 min ago), build-2 ("
+        ),
         "{}",
         r.text
     );
     assert!(
-        r.text
-            .contains("ssh build-1 'cd ~/src/repo && cargo +nightly -q test --workspace'"),
-        "{}",
-        r.text
-    );
-    assert!(
-        r.text.contains("Other build machines: build-2."),
+        r.text.contains(
+            "cd crates && foremain job run --any -- cargo +nightly -q test --workspace\n"
+        ),
         "{}",
         r.text
     );
@@ -110,7 +106,6 @@ fn a_build_machine_with_no_reading_comes_after_those_with_one() {
         0,
         Target {
             machine: "spare".into(),
-            route: "spare".into(),
             load_per_core: None,
             disk_free: None,
             age_min: None,
