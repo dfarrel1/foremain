@@ -556,7 +556,7 @@ mod tests {
     fn credentials_are_told_from_source_files() {
         for p in [
             ".env",
-            "app/.env.local",
+            "app/.env.production",
             "deploy/tls.key",
             "a/.ssh/config",
             "id_ed25519",
