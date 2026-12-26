@@ -1117,7 +1117,7 @@ mod tests {
                 )),
                 ..Resources::default()
             };
-            capacity_of(&r, Path::new("/home/a"), None, 0, Vec::new()).critical
+            capacity_of(&r, Path::new("/srv/a"), None, 0, Vec::new()).critical
         };
         assert!(at(20) && !at(500));
     }
