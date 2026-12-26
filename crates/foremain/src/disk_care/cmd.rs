@@ -444,7 +444,7 @@ fn enough(l: &Low) -> bool {
 }
 
 fn free_up(run: &Run, low: &[Low], io: &mut crate::repo::Io<'_>) -> Result<Vec<Item>, String> {
-    let dev = |p: &Path| fs::metadata(p).ok().map(|m| m.dev());
+    let dev = |p: &Path| fs::metadata(p).ok().map(|m| MetadataExt::dev(&m));
     let mut used = InUse::read(&run.places.home)?;
     let mut out = Vec::new();
     let mut dockers: Option<Vec<Item>> = None;

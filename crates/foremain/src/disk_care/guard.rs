@@ -85,7 +85,7 @@ pub fn survey(dir: &Path) -> Survey {
         if m.uid() != uid {
             block(&mut s, format!("{} belongs to another user", p.display()));
         }
-        if m.dev() != top.dev() {
+        if MetadataExt::dev(&m) != MetadataExt::dev(&top) {
             block(
                 &mut s,
                 format!("another disk is mounted at {}", p.display()),

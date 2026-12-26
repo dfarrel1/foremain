@@ -245,7 +245,8 @@ fn find_targets(root: &Path, out: &mut Vec<PathBuf>) {
             // Neither links nor other disks are followed.
             if e.file_type().is_ok_and(|t| t.is_dir())
                 && !SKIP.iter().any(|s| *e.file_name() == **s)
-                && e.metadata().is_ok_and(|m| m.dev() == top.dev())
+                && e.metadata()
+                    .is_ok_and(|m| MetadataExt::dev(&m) == MetadataExt::dev(&top))
             {
                 stack.push(e.path());
             }
