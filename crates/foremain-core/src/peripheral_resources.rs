@@ -236,7 +236,7 @@ pub fn fix(key: &str) -> &'static str {
         }
         "mem" => "close idle sessions or move them to the computer with room in `foremain top`",
         _ => {
-            "free space: `foremain scratch report`, then old build target folders and container images"
+            "free space: `foremain scratch clean` lists the garbage, and with `--apply` removes it"
         }
     }
 }
@@ -416,7 +416,7 @@ pub fn parse_vm_stat(text: &str) -> Option<u64> {
     )
 }
 
-/// `df -kP`: real filesystems only (a device under `/dev`, not a loop or
+/// `df -kP`: real filesystems only (a memory disk at `/tmp`, or a device under `/dev`, not a loop or
 /// snap mount, not boot or system scratch), one row per device. On macOS
 /// `/` stands for its APFS container: its free space is the container's,
 /// so the `/System/Volumes/*` rows add nothing.
@@ -429,7 +429,9 @@ pub fn parse_df(text: &str) -> Vec<Disk> {
             continue;
         }
         let (dev, mount) = (f[0], f[5..].join(" "));
-        let real = dev.starts_with("/dev/") && !dev.starts_with("/dev/loop");
+        // A temp folder kept in memory fills up like a disk.
+        let memory = dev == "tmpfs" && mount == "/tmp";
+        let real = memory || (dev.starts_with("/dev/") && !dev.starts_with("/dev/loop"));
         let skipped = mount.starts_with("/snap")
             || mount.starts_with("/boot")
             || mount.starts_with("/run")
@@ -546,6 +548,24 @@ mod tests {
     }
 
     #[test]
+    fn a_memory_disk_at_tmp_counts_as_a_disk_and_others_do_not() {
+        let d = parse_df(
+            "Filesystem 1024-blocks Used Available Capacity Mounted on\n\
+             tmpfs 1000 990 10 99% /tmp\n\
+             tmpfs 1000 990 10 99% /run/user/1000\n\
+             tmpfs 1000 990 10 99% /dev/shm\n\
+             /dev/sda1 1000 100 900 10% /\n",
+        );
+        let mounts: Vec<&str> = d.iter().map(|d| d.mount.as_str()).collect();
+        assert_eq!(mounts, ["/tmp", "/"]);
+        let r = Resources {
+            disks: d,
+            ..Resources::default()
+        };
+        assert!(r.headroom().iter().any(|i| i.level == Level::Critical));
+    }
+
+    #[test]
     fn a_slow_fill_within_a_day_is_yellow() {
         let d = Disk {
             mount: "/".into(),
@@ -608,7 +628,7 @@ tmpfs 6553600 0 6553600 0% /run\n\
         let rose = rising(&BTreeMap::new(), &first);
         assert_eq!(
             warning_line("buildbox", &rose).unwrap(),
-            "resources on buildbox: / 87% (yellow). Fix: free space: `foremain scratch report`, then old build target folders and container images."
+            "resources on buildbox: / 87% (yellow). Fix: free space: `foremain scratch clean` lists the garbage, and with `--apply` removes it."
         );
         let last = levels(&first);
         assert_eq!(rising(&last, &r.warnings()).len(), 0);
