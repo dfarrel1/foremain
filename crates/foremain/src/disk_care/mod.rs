@@ -48,6 +48,8 @@ pub enum Kind {
     Session,
     /// A docker volume.
     Volume,
+    /// The system journal: root's, so only listed.
+    Journal,
     /// Not recognised: never removed.
     Unknown,
 }
@@ -64,6 +66,7 @@ impl Kind {
             Self::Target => "cargo target folders",
             Self::Session => "temp folders of finished sessions",
             Self::Volume => "docker volumes",
+            Self::Journal => "the system journal",
             Self::Unknown => "not recognised",
         }
     }
@@ -79,7 +82,7 @@ impl Kind {
             Self::Target => "unused build output; cargo builds it again",
             Self::Session => "its session has ended",
             Self::Volume => "no name and no container",
-            Self::Unknown => "",
+            Self::Journal | Self::Unknown => "",
         }
     }
 
@@ -175,6 +178,40 @@ pub fn config(u: &UserConfig, home: &Path) -> Result<Config, String> {
     Ok(c)
 }
 
+/// The journal shows on the list from this size.
+const JOURNAL_BYTES: u64 = 500_000_000;
+
+/// The system journal, when it is large. Trimming it needs root, which
+/// nothing here asks for.
+pub fn journal() -> Option<Item> {
+    let t = std::time::Duration::from_secs(30);
+    let said = foremain_git::run("journalctl", ["--disk-usage"], None, t).stdout()?;
+    let bytes = journal_bytes(&said).filter(|b| *b >= JOURNAL_BYTES)?;
+    Some(Item {
+        kind: Kind::Journal,
+        what: "the system journal".into(),
+        bytes,
+        idle_secs: 0,
+        kept: Some("root's; `sudo journalctl --vacuum-size=500M` trims it".into()),
+        recent: false,
+    })
+}
+
+/// `Archived and active journals take up 3.9G in the file system.`
+fn journal_bytes(said: &str) -> Option<u64> {
+    let w = said.split("take up ").nth(1)?.split_whitespace().next()?;
+    let at = w.find(|c: char| c.is_ascii_alphabetic())?;
+    let unit = match &w[at..=at] {
+        "K" => 1024.0,
+        "M" => 1024.0 * 1024.0,
+        "G" => 1024.0 * 1024.0 * 1024.0,
+        "T" => 1024.0 * 1024.0 * 1024.0 * 1024.0,
+        _ => 1.0,
+    };
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    w[..at].parse::<f64>().ok().map(|n| (n * unit) as u64)
+}
+
 /// One run: where, when, and by which rules.
 #[derive(Debug)]
 pub struct Run {
@@ -227,9 +264,8 @@ impl Run {
 
     /// Everything of the `wanted` kinds found in folders, checked.
     pub fn folders(&self, used: &InUse, wanted: impl Fn(Kind) -> bool) -> Vec<(Candidate, Item)> {
-        find::candidates(&self.places, &self.config)
+        find::candidates(&self.places, &self.config, &wanted)
             .into_iter()
-            .filter(|c| wanted(c.kind))
             .map(|c| {
                 let i = self.judge(&c, used);
                 (c, i)
@@ -320,6 +356,15 @@ mod tests {
 
     fn parse(text: &str) -> Result<Config, String> {
         config(&UserConfig::parse(text).unwrap(), Path::new("/h"))
+    }
+
+    #[test]
+    fn the_journals_size_is_read_from_what_it_says() {
+        let said =
+            |s: &str| format!("Archived and active journals take up {s} in the file system.");
+        assert_eq!(journal_bytes(&said("1.5G")), Some(1_610_612_736));
+        assert_eq!(journal_bytes(&said("48.0M")), Some(50_331_648));
+        assert_eq!(journal_bytes("No journal files were found."), None);
     }
 
     #[test]
