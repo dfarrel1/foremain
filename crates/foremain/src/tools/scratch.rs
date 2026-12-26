@@ -16,6 +16,7 @@ use serde_json::json;
 
 use super::common::{dir_size, free_bytes, now_secs, refuse_to, state_dir, write_private};
 use super::procs;
+use crate::disk_care::guard::holds_work;
 
 fn common_args(c: Command) -> Command {
     c.arg(
@@ -184,12 +185,18 @@ fn sweep(m: &ArgMatches, io: &mut crate::repo::Io<'_>) -> u8 {
         }
         Err(_) => BTreeSet::new(),
     };
-    let rows = core::decide_sweep(
+    let mut rows = core::decide_sweep(
         &sessions(&root),
         &live,
         m.get_one::<String>("except").map(String::as_str),
         hours,
     );
+    for r in rows.iter_mut().filter(|r| r.action == SweepAction::Remove) {
+        r.why = holds_work(Path::new(&r.dir.path));
+        if r.why.is_some() {
+            r.action = SweepAction::KeepUnsaved;
+        }
+    }
     let mut failed = 0;
     for r in rows.iter().filter(|r| r.action == SweepAction::Remove) {
         if apply && let Err(e) = fs::remove_dir_all(&r.dir.path) {
@@ -218,6 +225,11 @@ fn sweep(m: &ArgMatches, io: &mut crate::repo::Io<'_>) -> u8 {
                 r.dir.bytes as f64 / GIB,
                 r.dir.idle_hours
             );
+        }
+        for r in &rows {
+            if let Some(why) = &r.why {
+                crate::say!(io.out, "kept {}: {why}", r.dir.session);
+            }
         }
         crate::say!(
             io.out,
@@ -309,7 +321,8 @@ pub fn stale_report(root: &Path, except: Option<&str>) -> Option<String> {
 }
 
 /// Remove this session's own temp dir, `<root>/<project>/<session>`. Refuses
-/// names that could reach outside it.
+/// names that could reach outside it, and a directory holding git work found
+/// nowhere else.
 pub fn remove_own(root: &Path, session: &str, project: &str) -> Result<bool, String> {
     let ok =
         |s: &str| !s.is_empty() && s != "." && s != ".." && !s.contains('/') && !s.contains('\\');
@@ -321,6 +334,9 @@ pub fn remove_own(root: &Path, session: &str, project: &str) -> Result<bool, Str
     let dir = root.join(project).join(session);
     if !dir.is_dir() {
         return Ok(false);
+    }
+    if let Some(why) = holds_work(&dir) {
+        return Err(format!("kept {}: {why}", dir.display()));
     }
     fs::remove_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     Ok(true)
