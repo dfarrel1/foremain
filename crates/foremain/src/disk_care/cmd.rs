@@ -32,6 +32,8 @@ const KINDS: &[(&str, Kind)] = &[
 const EVERY_SECS: i64 = 600;
 /// And this far when the last one could not free enough.
 const EVERY_STUCK_SECS: i64 = 3600;
+/// On a disk over 95 % full, a target folder unchanged this long may go.
+const HASTY_SECS: i64 = 6 * 3600;
 /// Rows shown per kind without `--all`.
 const SHOWN: usize = 5;
 
@@ -133,8 +135,9 @@ fn clean(
     }
     items.sort_by_key(|i| (i.kind, std::cmp::Reverse(i.bytes)));
     if m.get_flag("json") {
+        let (recent, old): (Vec<&Item>, Vec<&Item>) = items.iter().partition(|i| i.recent);
         let (kept, garbage): (Vec<&Item>, Vec<&Item>) =
-            items.iter().partition(|i| i.kept.is_some());
+            old.into_iter().partition(|i| i.kept.is_some());
         crate::say!(
             io.out,
             "{}",
@@ -145,6 +148,7 @@ fn clean(
                     "bytes": garbage.iter().map(|i| i.bytes).sum::<u64>(),
                     "garbage": garbage,
                     "kept": kept,
+                    "recent": recent,
                     "errors": errors,
                 })
             ))
@@ -162,7 +166,7 @@ fn clean(
     Ok(!errors.is_empty())
 }
 
-fn days(secs: i64) -> String {
+pub(super) fn days(secs: i64) -> String {
     match secs / 3600 {
         h if h < 48 => format!("{h} h"),
         h => format!("{} days", h / 24),
@@ -202,7 +206,29 @@ fn render(items: &[Item], applied: bool, all: bool) -> String {
         }
         s.extend(more(v.len()));
     }
-    let mut kept: Vec<&Item> = items.iter().filter(|i| i.kept.is_some()).collect();
+    let mut recent: Vec<&Item> = items.iter().filter(|i| i.recent).collect();
+    recent.sort_by_key(|i| std::cmp::Reverse(i.bytes));
+    if !recent.is_empty() {
+        s.push_str(&format!(
+            "\nused too lately to remove: {}, {}",
+            recent.len(),
+            bytes(sum(&recent))
+        ));
+        for i in recent.iter().take(shown) {
+            s.push_str(&format!(
+                "\n  {:>9}  {}  changed {} ago, {}",
+                bytes(i.bytes),
+                i.what,
+                days(i.idle_secs),
+                i.kept.as_deref().unwrap_or("")
+            ));
+        }
+        s.extend(more(recent.len()));
+    }
+    let mut kept: Vec<&Item> = items
+        .iter()
+        .filter(|i| i.kept.is_some() && !i.recent)
+        .collect();
     kept.sort_by_key(|i| std::cmp::Reverse(i.bytes));
     if !kept.is_empty() {
         s.push_str(&format!(
@@ -236,6 +262,7 @@ fn render(items: &[Item], applied: bool, all: bool) -> String {
 pub struct Low {
     pub mount: String,
     pub enough: u64,
+    pub total: u64,
 }
 
 /// The disks with too little free, or full within a day at the last hour's
@@ -256,6 +283,7 @@ pub fn low(r: &Resources, c: &Config) -> Vec<Low> {
             });
             Some(Low {
                 mount: d.mount.clone(),
+                total: d.total,
                 enough: (d.total / 100 * c.free_to).max(day).min(d.total),
             })
         })
@@ -403,6 +431,11 @@ fn auto(run: &Run, ctx: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>) {
     crate::peripheral::resources::post_to_sessions(&ctx, &line);
 }
 
+/// Under a twentieth free.
+fn full(l: &Low) -> bool {
+    free_bytes(Path::new(&l.mount)).is_some_and(|f| f < l.total / 20)
+}
+
 fn enough(l: &Low) -> bool {
     free_bytes(Path::new(&l.mount)).is_some_and(|f| f >= l.enough)
 }
@@ -413,10 +446,13 @@ fn free_up(run: &Run, low: &[Low], io: &mut crate::repo::Io<'_>) -> Result<Vec<I
     let mut out = Vec::new();
     let all = find::candidates(&run.places, &run.config);
     let mut dockers: Option<Vec<Item>> = None;
-    for (name, kind) in KINDS {
+    // Last, on a disk all but full: target folders unused for hours, not days.
+    let hasty = std::iter::once(("target", Kind::Target, true));
+    let steps = KINDS.iter().map(|(n, k)| (*n, *k, false)).chain(hasty);
+    for (name, kind, hasty) in steps {
         let short: Vec<u64> = low
             .iter()
-            .filter(|l| !enough(l))
+            .filter(|l| !enough(l) && (!hasty || full(l)))
             .filter_map(|l| dev(Path::new(&l.mount)))
             .collect();
         if short.is_empty() {
@@ -436,7 +472,7 @@ fn free_up(run: &Run, low: &[Low], io: &mut crate::repo::Io<'_>) -> Result<Vec<I
                     Vec::new()
                 })
             });
-            for i in items.iter().filter(|i| i.kind == *kind && i.kept.is_none()) {
+            for i in items.iter().filter(|i| i.kind == kind && i.kept.is_none()) {
                 match run.remove_docker(i) {
                     Ok(i) => out.push(i),
                     Err(e) => crate::say!(io.err, "disk care: kept {}: {e}", i.what),
@@ -446,8 +482,15 @@ fn free_up(run: &Run, low: &[Low], io: &mut crate::repo::Io<'_>) -> Result<Vec<I
         }
         let mut found: Vec<(Candidate, Item)> = all
             .iter()
-            .filter(|c| c.kind == *kind && dev(&c.path).is_some_and(|d| short.contains(&d)))
-            .filter_map(|c| Some((c.clone(), run.judge(c, &used)?)))
+            .filter(|c| c.kind == kind && dev(&c.path).is_some_and(|d| short.contains(&d)))
+            .map(|c| {
+                let mut c = c.clone();
+                if hasty {
+                    c.idle = HASTY_SECS;
+                }
+                let i = run.judge(&c, &used);
+                (c, i)
+            })
             .filter(|(_, i)| i.kept.is_none())
             .collect();
         found.sort_by_key(|(_, i)| std::cmp::Reverse(i.bytes));

@@ -2641,7 +2641,8 @@ reason. `--apply` removes the garbage, checking each thing again just before. Wi
 the keeper (and `foremain peripheral resources watch`) does it when a disk is low: less than `free_below` percent free
 (15), or full within a day at the last hour's rate. It works through the kinds below in order and stops once the disk
 has `free_to` percent free (25) and room for a day at that rate. Runs are 10 minutes apart, or an hour when the last one
-could not free enough, and each posts one bus line.
+could not free enough, and each posts one bus line. On a disk still over 95 percent full after all of them, target folders
+unchanged for 6 hours go too. The list also names garbage used too lately to remove, largest first.
 
 | Kind | What it is | Unchanged for |
 |---|---|---|

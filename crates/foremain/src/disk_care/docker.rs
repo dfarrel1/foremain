@@ -111,6 +111,7 @@ fn items(v: &Value, now: i64) -> Vec<Item> {
             bytes,
             idle_secs: cache.iter().map(|c| c.1).min().unwrap_or(0),
             kept: None,
+            recent: false,
         });
     }
     for r in rows("Images") {
@@ -126,6 +127,7 @@ fn items(v: &Value, now: i64) -> Vec<Item> {
                 bytes: size(&text(&r, "UniqueSize")),
                 idle_secs,
                 kept: None,
+                recent: false,
             });
         }
     }
@@ -143,6 +145,7 @@ fn items(v: &Value, now: i64) -> Vec<Item> {
             bytes: size(&text(&r, "Size")),
             idle_secs: 0,
             kept: (!unnamed).then(|| "a named volume no container uses".into()),
+            recent: false,
         });
     }
     out

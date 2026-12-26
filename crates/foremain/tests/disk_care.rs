@@ -120,6 +120,9 @@ fn a_list_removes_nothing_and_a_run_removes_and_logs_the_garbage() {
         assert!(g.exists(), "a list removes nothing");
     }
     assert!(!goes(&v, &fresh));
+    let recent = &v["recent"][0];
+    assert_eq!(recent["what"], fresh.display().to_string());
+    assert_eq!(recent["kept"], "goes after 4 days unchanged");
     assert_eq!(log(&fx).len(), 0);
 
     let out = fx.run(&fx.root, &["scratch", "clean", "--apply"]);

@@ -100,6 +100,9 @@ pub struct Item {
     /// Why it is kept; absent when it can go.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub kept: Option<String>,
+    /// Garbage by its kind, and changed too lately to go.
+    #[serde(skip)]
+    pub recent: bool,
 }
 
 /// The user config's `disk:` section.
@@ -188,14 +191,23 @@ pub fn log_path(state: &Path) -> PathBuf {
 }
 
 impl Run {
-    /// Check one candidate; `None` when it changed too lately to say.
-    fn judge(&self, c: &Candidate, used: &InUse) -> Option<Item> {
+    /// Check one candidate.
+    fn judge(&self, c: &Candidate, used: &InUse) -> Item {
         let s = guard::survey(&c.path);
         let idle_secs = self.now - s.newest;
-        if s.blocked.is_none() && idle_secs < c.idle {
-            return None;
+        let mut i = Item {
+            kind: c.kind,
+            what: c.path.display().to_string(),
+            bytes: s.bytes,
+            idle_secs,
+            kept: None,
+            recent: s.blocked.is_none() && idle_secs < c.idle,
+        };
+        if i.recent {
+            i.kept = Some(format!("goes after {} unchanged", cmd::days(c.idle)));
+            return i;
         }
-        let kept = if let Some(p) = self
+        i.kept = if let Some(p) = self
             .config
             .skip
             .iter()
@@ -210,13 +222,7 @@ impl Run {
                 .or_else(|| guard::unsaved(&c.path, &s).unwrap_or_else(Some))
                 .or_else(|| (c.kind == Kind::Unknown).then(|| "not recognised as garbage".into()))
         };
-        Some(Item {
-            kind: c.kind,
-            what: c.path.display().to_string(),
-            bytes: s.bytes,
-            idle_secs,
-            kept,
-        })
+        i
     }
 
     /// Everything of the `wanted` kinds found in folders, checked.
@@ -224,7 +230,12 @@ impl Run {
         find::candidates(&self.places, &self.config)
             .into_iter()
             .filter(|c| wanted(c.kind))
-            .filter_map(|c| self.judge(&c, used).map(|i| (c, i)))
+            .map(|c| {
+                let i = self.judge(&c, used);
+                (c, i)
+            })
+            // Someone's new files are nobody's business yet.
+            .filter(|(c, i)| !(i.recent && c.kind == Kind::Unknown))
             .collect()
     }
 
@@ -232,9 +243,7 @@ impl Run {
     /// `Err` why nothing was.
     pub fn remove_folder(&self, c: &Candidate, used: &mut InUse) -> Result<Item, String> {
         used.refresh()?;
-        let i = self
-            .judge(c, used)
-            .ok_or("it changed since it was listed")?;
+        let i = self.judge(c, used);
         if let Some(why) = &i.kept {
             return Err(why.clone());
         }
