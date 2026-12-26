@@ -15,10 +15,12 @@ impl Machine {
         let root = base.join(name);
         let config = root.join("config/foremain");
         std::fs::create_dir_all(&config).unwrap();
+        // A band no real load reaches, so the runner's own load never decides
+        // where a lane goes.
         std::fs::write(
             config.join("config.yaml"),
             format!(
-                "machine: {name}\nfleet:\n  repo: {}\nsessions:\n  machines: [host-a, host-b, host-c]\n",
+                "machine: {name}\nfleet:\n  repo: {}\nsessions:\n  machines: [host-a, host-b, host-c]\nhunger:\n  band: {{low: 0.4, high: 1000}}\n",
                 remote.display()
             ),
         )
