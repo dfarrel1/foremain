@@ -42,6 +42,31 @@ pub fn command() -> Cli {
         .subcommand_required(true)
         .arg_required_else_help(true)
         .subcommand(run_command())
+        .subcommand(Cli::new("list").about("The jobs of the last 7 days on your machines, newest first"))
+        .subcommand(
+            Cli::new("logs")
+                .about("What a job printed so far")
+                .arg(id_arg())
+                .arg(flag("follow", "Go on printing until it ends, then return its exit code")),
+        )
+        .subcommand(
+            Cli::new("stop")
+                .about("End a job: TERM to its processes, KILL after 10 seconds")
+                .arg(id_arg()),
+        )
+        .subcommand(
+            Cli::new("get")
+                .about("Bring back the --get paths of a job that ended")
+                .arg(id_arg())
+                .arg(arg("into", "FOLDER", "Where to put them; a folder in foremAIn's state without it")),
+        )
+}
+
+fn id_arg() -> Arg {
+    Arg::new("id")
+        .value_name("ID@MACHINE")
+        .required(true)
+        .help("The job, as job run and job list print it")
 }
 
 fn arg(name: &'static str, value: &'static str, help: &'static str) -> Arg {
@@ -139,6 +164,10 @@ fn run_command() -> Cli {
 pub fn run(m: &ArgMatches, ctx: &Ctx, io: &mut Io<'_>) -> u8 {
     let (verb, r) = match m.subcommand() {
         Some(("run", sm)) => ("run", run_verb(sm, ctx, io)),
+        Some(("list", _)) => ("list", list_verb(ctx, io)),
+        Some(("logs", sm)) => ("logs", logs_verb(sm, ctx, io)),
+        Some(("stop", sm)) => ("stop", stop_verb(sm, ctx, io)),
+        Some(("get", sm)) => ("get", get_verb(sm, ctx, io)),
         _ => return 2,
     };
     r.unwrap_or_else(|e| {
@@ -360,7 +389,13 @@ impl Files {
         }
         let tracked = git_out(&top, &["ls-tree", "-r", "--name-only", "-z", &commit])
             .ok_or("git ls-tree failed")?;
-        let (_, out) = split_paths(nul_separated(&tracked));
+        let (sent, out) = split_paths(nul_separated(&tracked));
+        if sent.is_empty() {
+            return Err(format!(
+                "commit {} has no file to send\nfix: --no-files sends nothing",
+                commit.get(..8).unwrap_or(&commit)
+            ));
+        }
         Ok(Files::Commit {
             sub: git_out(cwd, &["rev-parse", "--show-prefix"]).unwrap_or_default(),
             top,
@@ -470,16 +505,30 @@ fn send(link: &Link, id: &str, files: &Files, vars: &Vars) -> Result<(), String>
     if let Some(f) = feeder {
         let _ = f.join();
     }
-    let received = received.map_err(|e| e.to_string())?;
-    if !received.status.success() {
-        let err = String::from_utf8_lossy(&received.stderr);
-        return Err(remote::last_line(&err).to_owned());
+    let (received, packed) = (
+        received.map_err(|e| e.to_string())?,
+        packed.map_err(|e| e.to_string())?,
+    );
+    let lines = |err: &[u8]| {
+        let err = String::from_utf8_lossy(err);
+        let l: Vec<&str> = err.lines().filter(|l| !l.trim().is_empty()).collect();
+        l.join("; ")
+    };
+    // A machine that stops reading breaks the packer's pipe; any other
+    // failure of the packer is the first cause.
+    let packing = lines(&packed.stderr);
+    if !packed.status.success() && !packing.is_empty() && !packing.contains("Broken pipe") {
+        if received.status.success() {
+            let _ = link.ask(&remote::discard_script(id), vars);
+        }
+        return Err(format!("packing failed: {packing}"));
     }
-    let packed = packed.map_err(|e| e.to_string())?;
+    if !received.status.success() {
+        return Err(lines(&received.stderr));
+    }
     if !packed.status.success() {
         let _ = link.ask(&remote::discard_script(id), vars);
-        let err = String::from_utf8_lossy(&packed.stderr);
-        return Err(format!("packing failed: {}", remote::last_line(&err)));
+        return Err(format!("packing failed: {}", packed.status));
     }
     Ok(())
 }
@@ -865,10 +914,7 @@ fn run_verb(m: &ArgMatches, ctx: &Ctx, io: &mut Io<'_>) -> Result<u8, String> {
     };
     let code = code_of(s, &at, io);
     if !get.is_empty() && s != Stands::Lost {
-        let dir = one(m, "into").map_or_else(
-            || ms.sctx.state.join("job-results").join(&id),
-            |d| ctx.cwd.join(d),
-        );
+        let dir = results_dir(m, &ms, ctx, &id);
         if let Err(e) = fetch(&at, &dir, vars, io) {
             // The command's own failure is the one to report.
             say!(io.err, "foremain job run: {e}");
@@ -876,6 +922,138 @@ fn run_verb(m: &ArgMatches, ctx: &Ctx, io: &mut Io<'_>) -> Result<u8, String> {
         }
     }
     Ok(code)
+}
+
+/// Where a job's results go.
+fn results_dir(m: &ArgMatches, ms: &Machines, ctx: &Ctx, id: &str) -> PathBuf {
+    one(m, "into").map_or_else(
+        || ms.sctx.state.join("job-results").join(id),
+        |d| ctx.cwd.join(d),
+    )
+}
+
+/// The machine and id in an `ID@MACHINE` argument.
+fn job_named(m: &ArgMatches, ms: &Machines) -> Result<(String, String), String> {
+    let text = one(m, "id").unwrap_or_default();
+    match text.split_once('@') {
+        Some((id, machine)) if remote::valid_id(id) => Ok((id.to_owned(), ms.known(machine)?)),
+        _ => Err(format!(
+            "{text}: not a job\nfix: name it as foremain job list prints it, such as 6b30265d-8ec6953a@{}",
+            ms.names[0]
+        )),
+    }
+}
+
+/// A script's fault on job `id`, in words.
+fn job_fault(e: &Fault, id: &str, machine: &str) -> String {
+    match e {
+        Fault::Script(Some(92), _) => format!("{machine} has no job {id}"),
+        Fault::Link(e) => format!("no answer from {machine}: {e}"),
+        Fault::Script(..) => format!("{machine}: {e}"),
+    }
+}
+
+fn list_verb(ctx: &Ctx, io: &mut Io<'_>) -> Result<u8, String> {
+    let ms = Machines::of(ctx)?;
+    let mut rows: Vec<(i64, String)> = Vec::new();
+    let mut unread = Vec::new();
+    let answers = ms.ask_all(&ms.names, &remote::list_script(), &ctx.vars);
+    for (name, answer) in ms.names.iter().zip(answers) {
+        let text = match answer {
+            Ok((_, text)) => text,
+            Err(e) => {
+                unread.push(format!("{name}: no answer: {e}"));
+                continue;
+            }
+        };
+        for l in text.lines() {
+            let mut f = l.splitn(4, '\t');
+            let (Some(id), Some(state), Some(at), Some(cmd)) =
+                (f.next(), f.next(), f.next(), f.next())
+            else {
+                unread.push(format!("{name}: unread line {l:?}"));
+                continue;
+            };
+            let state =
+                Stands::parse(state).map_or_else(|| "unknown".to_owned(), |s| s.to_string());
+            let at: i64 = at.parse().unwrap_or(0);
+            let ago = foremain_core::session_view::ago(ctx.now.unix, at);
+            rows.push((at, format!("{id}@{name}  {state}  {ago}  {cmd}")));
+        }
+    }
+    rows.sort_by(|a, b| b.cmp(a));
+    for (_, row) in &rows {
+        say!(io.out, "{row}");
+    }
+    if rows.is_empty() && unread.is_empty() {
+        say!(io.err, "no jobs in the last 7 days");
+    }
+    for u in &unread {
+        say!(io.err, "{u}");
+    }
+    Ok(u8::from(!unread.is_empty()))
+}
+
+fn logs_verb(m: &ArgMatches, ctx: &Ctx, io: &mut Io<'_>) -> Result<u8, String> {
+    let ms = Machines::of(ctx)?;
+    let (id, machine) = job_named(m, &ms)?;
+    let (link, _) =
+        ask(ms.links(&machine), "exit 0", &ctx.vars).map_err(|e| job_fault(&e, &id, &machine))?;
+    let at = At {
+        machine: &machine,
+        link: &link,
+        id: &id,
+    };
+    let to_the_end = m.get_flag("follow");
+    let Some(s) = follow(&at, to_the_end, &ctx.vars, io)? else {
+        return Ok(0);
+    };
+    if to_the_end {
+        return Ok(code_of(s, &at, io));
+    }
+    say!(io.err, "{id}@{machine}: {s}");
+    Ok(0)
+}
+
+fn stop_verb(m: &ArgMatches, ctx: &Ctx, io: &mut Io<'_>) -> Result<u8, String> {
+    let ms = Machines::of(ctx)?;
+    let (id, machine) = job_named(m, &ms)?;
+    let (_, said) = ask(ms.links(&machine), &remote::stop_script(&id), &ctx.vars)
+        .map_err(|e| job_fault(&e, &id, &machine))?;
+    let said = said.trim();
+    if let Some(end) = said.strip_prefix("ended ") {
+        // It can end by itself in the second before the stop is seen.
+        let how = Stands::parse(end).map_or_else(|| end.to_owned(), |s| s.to_string());
+        say!(io.out, "{id}@{machine}: {how}");
+        Ok(0)
+    } else if let Some(end) = said.strip_prefix("over ") {
+        let how = Stands::parse(end).map_or_else(|| end.to_owned(), |s| s.to_string());
+        say!(io.out, "{id}@{machine} had ended already: {how}");
+        Ok(0)
+    } else if said == "lost" {
+        say!(
+            io.out,
+            "{id}@{machine} was not running: its supervisor is gone"
+        );
+        Ok(0)
+    } else {
+        Err(format!(
+            "{id}@{machine} has not ended 20 seconds after the stop\nfix: foremain job list shows whether it has since"
+        ))
+    }
+}
+
+fn get_verb(m: &ArgMatches, ctx: &Ctx, io: &mut Io<'_>) -> Result<u8, String> {
+    let ms = Machines::of(ctx)?;
+    let (id, machine) = job_named(m, &ms)?;
+    let (link, _) =
+        ask(ms.links(&machine), "exit 0", &ctx.vars).map_err(|e| job_fault(&e, &id, &machine))?;
+    let at = At {
+        machine: &machine,
+        link: &link,
+        id: &id,
+    };
+    fetch(&at, &results_dir(m, &ms, ctx, &id), &ctx.vars, io).map(|()| 0)
 }
 
 #[cfg(test)]

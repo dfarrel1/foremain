@@ -554,7 +554,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         name: "job",
         area: Area::Tools,
         about: "Run a command on whichever of your machines has room, and get its output and exit code back",
-        verbs: &["run"],
+        verbs: &["run", "list", "logs", "stop", "get"],
         command: |_| job_cmd::command(),
         run: |m, ctx, io| Code::Injected(job_cmd::run(m, ctx, io)),
     },

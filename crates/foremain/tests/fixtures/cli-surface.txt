@@ -202,6 +202,10 @@ foremain wait bus  json:-  --from= --topic= --since= --bus= --timeout=
 foremain wait file  json:-  <PATH> --match= --timeout=
 foremain job  json:-
 foremain job run  json:-  --any --on= --send= --no-files --allow-dirty --get= --into= --time= --memory= --disk= --detach --dry-run <COMMAND>...
+foremain job list  json:-
+foremain job logs  json:-  <ID@MACHINE> --follow
+foremain job stop  json:-  <ID@MACHINE>
+foremain job get  json:-  <ID@MACHINE> --into=
 foremain usage  json:json  --by= --json
 foremain usage scan  json:json  --json
 foremain retention  json:json  --days= --apply --json
