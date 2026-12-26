@@ -23,6 +23,7 @@ pub mod code_claims_cmd;
 pub mod config_cmd;
 pub mod converge_cmd;
 pub mod dag;
+pub mod disk_care;
 pub mod doctor;
 pub mod doctor_codex;
 pub mod drive_cmd;
