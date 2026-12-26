@@ -1,5 +1,5 @@
 //! What `foremain job` runs on the machine that takes a job, and the SSH
-//! connection it goes over (design 23.15).
+//! connection it goes over (design 23.19).
 //!
 //! The machine needs a POSIX shell, tar, gzip, ps, nice and setsid, and not
 //! foremAIn. A job is one folder there, `~/.local/state/foremain/placed-jobs/<id>`:
@@ -584,7 +584,7 @@ mod tests {
         for o in ["ForwardAgent=no", "BatchMode=yes", "ControlPath=none"] {
             assert!(args.iter().any(|a| a == o), "{o}");
         }
-        assert_eq!(args.last().unwrap(), r#"sh -c 'echo '\''a b'\'''"#);
+        assert_eq!(args.last().unwrap(), r"sh -c 'echo '\''a b'\'''");
     }
 
     #[test]

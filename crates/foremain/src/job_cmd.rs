@@ -1,6 +1,6 @@
 //! `foremain job`: run one command on whichever of the owner's machines has
 //! room, with the files it needs, and get its output and exit code back
-//! (design 23.15).
+//! (design 23.19).
 //!
 //! ```yaml
 //! # ${XDG_CONFIG_HOME}/foremain/config.yaml
@@ -182,8 +182,7 @@ fn one<'a>(m: &'a ArgMatches, name: &str) -> Option<&'a str> {
 
 fn many(m: &ArgMatches, name: &str) -> Vec<String> {
     m.get_many::<String>(name)
-        .map(|v| v.cloned().collect())
-        .unwrap_or_default()
+        .map_or_default(|v| v.cloned().collect())
 }
 
 /// The owner's build machines and how they are reached.
@@ -480,13 +479,13 @@ fn send(link: &Link, id: &str, files: &Files, vars: &Vars) -> Result<(), String>
         .spawn()
         .map_err(|e| format!("{}: {e}", pack.get_program().to_string_lossy()))?;
     let stream = packer.stdout.take().ok_or("no stream from the packer")?;
-    let receiver = link
+    let ssh = link
         .command(&remote::receive_script(id, true), vars)
         .stdin(Stdio::from(stream))
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .spawn();
-    let receiver = match receiver {
+    let ssh = match ssh {
         Ok(r) => r,
         Err(e) => {
             let _ = packer.kill();
@@ -500,15 +499,13 @@ fn send(link: &Link, id: &str, files: &Files, vars: &Vars) -> Result<(), String>
             let _ = to.write_all(&list.unwrap_or_default());
         })
     });
-    let packed = packer.wait_with_output();
-    let received = receiver.wait_with_output();
+    let here = packer.wait_with_output();
+    let there = ssh.wait_with_output();
     if let Some(f) = feeder {
         let _ = f.join();
     }
-    let (received, packed) = (
-        received.map_err(|e| e.to_string())?,
-        packed.map_err(|e| e.to_string())?,
-    );
+    let there = there.map_err(|e| e.to_string())?;
+    let here = here.map_err(|e| e.to_string())?;
     let lines = |err: &[u8]| {
         let err = String::from_utf8_lossy(err);
         let l: Vec<&str> = err.lines().filter(|l| !l.trim().is_empty()).collect();
@@ -516,19 +513,19 @@ fn send(link: &Link, id: &str, files: &Files, vars: &Vars) -> Result<(), String>
     };
     // A machine that stops reading breaks the packer's pipe; any other
     // failure of the packer is the first cause.
-    let packing = lines(&packed.stderr);
-    if !packed.status.success() && !packing.is_empty() && !packing.contains("Broken pipe") {
-        if received.status.success() {
+    let packing = lines(&here.stderr);
+    if !here.status.success() && !packing.is_empty() && !packing.contains("Broken pipe") {
+        if there.status.success() {
             let _ = link.ask(&remote::discard_script(id), vars);
         }
         return Err(format!("packing failed: {packing}"));
     }
-    if !received.status.success() {
-        return Err(lines(&received.stderr));
+    if !there.status.success() {
+        return Err(lines(&there.stderr));
     }
-    if !packed.status.success() {
+    if !here.status.success() {
         let _ = link.ask(&remote::discard_script(id), vars);
-        return Err(format!("packing failed: {}", packed.status));
+        return Err(format!("packing failed: {}", here.status));
     }
     Ok(())
 }
@@ -842,22 +839,22 @@ fn run_verb(m: &ArgMatches, ctx: &Ctx, io: &mut Io<'_>) -> Result<u8, String> {
         disk_gib: m.get_one::<u64>("disk").copied().unwrap_or(ms.min_disk_gib),
         named: named.is_some(),
     };
-    let names = named.map_or_else(|| ms.names.clone(), |n| vec![n]);
-    let (seats, readings, links) = seats(&ms, &names, needs, vars);
-    let Some(best) = seats.first().filter(|s| s.why_not.is_none()) else {
-        let lines: Vec<String> = seats.iter().map(|s| seat_line(s, &readings)).collect();
+    let candidates = named.map_or_else(|| ms.names.clone(), |n| vec![n]);
+    let (order, readings, links) = seats(&ms, &candidates, needs, vars);
+    let Some(best) = order.first().filter(|s| s.why_not.is_none()) else {
+        let refusals: Vec<String> = order.iter().map(|s| seat_line(s, &readings)).collect();
         return Err(format!(
             "no machine can take it, and nothing was sent\n  {}\nfix: wait, free some room, or ask for less with --memory or --disk; --on MACHINE ignores load",
-            lines.join("\n  ")
+            refusals.join("\n  ")
         ));
     };
-    let link = names
+    let link = candidates
         .iter()
         .position(|n| *n == best.machine)
         .and_then(|i| links[i].as_ref())
         .ok_or("the machine chosen has no route")?;
     say!(io.err, "on {}", seat_line(best, &readings));
-    for s in &seats[1..] {
+    for s in &order[1..] {
         let why = if s.why_not.is_some() {
             "passed over"
         } else {
