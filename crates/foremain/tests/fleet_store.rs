@@ -562,6 +562,7 @@ fn a_push_of_a_branch_another_machine_leases_is_refused() {
     );
 }
 
+/// Load 0, so the machine that reads its own real load never has more headroom.
 fn heartbeat_with_room(machine: &str, at: i64, slots: u32) -> String {
     serde_json::json!({
         "schema_version": 1,
@@ -570,7 +571,7 @@ fn heartbeat_with_room(machine: &str, at: i64, slots: u32) -> String {
         "top": {"schema_version": 1, "machine": machine, "sessions": []},
         "capacity": {
             "slots": slots, "lanes": 0, "free_disk_gib": 100,
-            "critical": false, "load_per_core": 0.1
+            "critical": false, "load_per_core": 0.0
         }
     })
     .to_string()
