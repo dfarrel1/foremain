@@ -9,6 +9,7 @@ mod agent_refs;
 pub mod build_placement;
 mod container_vm;
 mod destructive_git;
+mod heavy;
 pub mod home_root;
 pub mod inchworm;
 mod main_checkout;

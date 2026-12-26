@@ -11,17 +11,20 @@
 //!     build-1: build
 //!   heavy:            # optional, regexes on one command segment
 //!     - '^make\b'
+//!   light:            # optional, the same: these always pass
+//!     - '^pytest tests/unit\b'
 //! ```
 //!
 //! No `placement.roles`, or this machine not `interactive`, or no `build`
 //! machine: nothing is refused.
 
 use std::collections::BTreeMap;
+use std::io::Read;
 use std::path::Path;
 
 use foremain_core::command::ParsedCommand;
-use foremain_core::guard::build_placement::{self, Placement, Target};
-use foremain_core::guard::{GuardContext, Refusal};
+use foremain_core::guard::GuardContext;
+use foremain_core::guard::build_placement::{self, Placement, Target, Verdict};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 
@@ -47,13 +50,15 @@ pub fn cache_path(state: &Path) -> std::path::PathBuf {
     state.join("peripheral/machines.json")
 }
 
-/// The `placement` block: roles and heavy patterns.
+/// The `placement` block: roles, and heavy and light patterns.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Config {
     /// Machine name to role (`interactive`, `build`), in file order.
     pub roles: Vec<(String, String)>,
     /// Declared heavy commands.
     pub heavy: Vec<String>,
+    /// Declared light commands: they pass.
+    pub light: Vec<String>,
 }
 
 /// Parse `placement` (and the bus's `machine:` name) from the user config
@@ -68,15 +73,42 @@ pub fn config(user: &foremain_core::user_config::UserConfig) -> (Config, Option<
             }
         }
     }
-    if let Some(serde_norway::Value::Sequence(s)) = v.get("placement").and_then(|p| p.get("heavy"))
-    {
-        c.heavy = s
-            .iter()
-            .filter_map(|x| x.as_str().map(str::to_owned))
-            .collect();
-    }
+    let patterns = |key: &str| -> Vec<String> {
+        match v.get("placement").and_then(|p| p.get(key)) {
+            Some(serde_norway::Value::Sequence(s)) => s
+                .iter()
+                .filter_map(|x| x.as_str().map(str::to_owned))
+                .collect(),
+            _ => Vec::new(),
+        }
+    };
+    c.heavy = patterns("heavy");
+    c.light = patterns("light");
     let machine = v.get("machine").and_then(|m| m.as_str()).map(str::to_owned);
     (c, machine)
+}
+
+/// The patterns that parse.
+fn regexes(patterns: &[String]) -> Vec<Regex> {
+    patterns.iter().filter_map(|p| Regex::new(p).ok()).collect()
+}
+
+/// How much of a script is read for its imports.
+const SCRIPT_BYTES: u64 = 64 * 1024;
+
+/// The start of a script, for the imports at its top. Only a regular file is
+/// opened, so a pipe cannot hold the hook.
+fn script_start(path: &str) -> Option<String> {
+    if !std::fs::metadata(path).ok()?.is_file() {
+        return None;
+    }
+    let mut text = Vec::new();
+    std::fs::File::open(path)
+        .ok()?
+        .take(SCRIPT_BYTES)
+        .read_to_end(&mut text)
+        .ok()?;
+    Some(String::from_utf8_lossy(&text).into_owned())
 }
 
 /// What the core needs, for `machine` at `now`.
@@ -98,7 +130,6 @@ pub fn placement(
             let fresh = cache.get(m).filter(|x| now - x.at < FRESH_SECS);
             Target {
                 machine: m.clone(),
-                route: m.clone(),
                 load_per_core: fresh.map(|x| x.load_per_core),
                 disk_free: fresh.map(|x| x.disk_free),
                 age_min: fresh.map(|x| (now - x.at) / 60),
@@ -108,16 +139,22 @@ pub fn placement(
     Placement {
         machine: machine.to_owned(),
         interactive,
-        heavy: c.heavy.iter().filter_map(|h| Regex::new(h).ok()).collect(),
+        heavy: regexes(&c.heavy),
+        light: regexes(&c.light),
         targets,
     }
 }
 
 /// Decide a shell call.
-pub(super) fn check(env: &HookEnv, parsed: &ParsedCommand, ctx: &GuardContext) -> Option<Refusal> {
+pub(super) fn check(
+    env: &HookEnv,
+    command: &str,
+    parsed: &ParsedCommand,
+    ctx: &GuardContext,
+) -> Verdict {
     let (c, named) = config(env.user_config());
     if c.roles.is_empty() {
-        return None;
+        return Verdict::default();
     }
     let machine = named.unwrap_or_else(|| {
         let h = gethostname::gethostname().to_string_lossy().into_owned();
@@ -129,7 +166,13 @@ pub(super) fn check(env: &HookEnv, parsed: &ParsedCommand, ctx: &GuardContext) -
         .and_then(|b| serde_json::from_slice(&b).ok())
         .unwrap_or_default();
     let now = foremain_sys::clock::unix_secs();
-    build_placement::check(parsed, &placement(&c, &machine, &cache, now), ctx)
+    build_placement::check(
+        command,
+        parsed,
+        &placement(&c, &machine, &cache, now),
+        ctx,
+        &script_start,
+    )
 }
 
 #[cfg(test)]
@@ -137,13 +180,14 @@ mod tests {
     use super::*;
     use foremain_core::user_config::UserConfig;
 
-    const CFG: &str = "machine: laptop\nplacement:\n  roles:\n    laptop: interactive\n    build-1: build\n    spare: build\n  heavy:\n    - '^make\\b'\n";
+    const CFG: &str = "machine: laptop\nplacement:\n  roles:\n    laptop: interactive\n    build-1: build\n    spare: build\n  heavy:\n    - '^make\\b'\n  light:\n    - '^pytest unit'\n";
 
     #[test]
     fn the_config_names_roles_in_order_and_the_cache_ranks_build_machines() {
         let (c, m) = config(&UserConfig::parse(CFG).unwrap());
         assert_eq!(m.as_deref(), Some("laptop"));
         assert_eq!(c.heavy, ["^make\\b"]);
+        assert_eq!(c.light, ["^pytest unit"]);
         let mut cache = BTreeMap::new();
         cache.insert(
             "build-1".to_owned(),

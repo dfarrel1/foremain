@@ -612,3 +612,69 @@ fn a_malformed_user_config_leaves_the_hook_unchanged_and_is_logged_once() {
         "{lines:?}"
     );
 }
+
+#[test]
+fn heavy_work_on_an_interactive_machine_is_refused_overridden_or_noted() {
+    let f = Fixture::new();
+    let dir = f.root.join("config/foremain");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("config.yaml"),
+        "machine: laptop\nplacement:\n  roles:\n    laptop: interactive\n    build-1: build\n  light:\n    - '^pytest unit'\n",
+    )
+    .unwrap();
+    std::fs::write(f.plain.join("train.py"), "import torch\n").unwrap();
+    let run = |command: &str| {
+        let input = json!({"session_id": "s", "cwd": f.plain, "tool_name": "Bash", "tool_input": {"command": command}});
+        let mut child = Command::new(BIN)
+            .args(["hook", "--harness", "claude-code", "tool.before"])
+            .env("HOME", &f.home)
+            .env("XDG_STATE_HOME", &f.state)
+            .env("XDG_CONFIG_HOME", f.root.join("config"))
+            .env("CLAUDE_CODE_TMPDIR", f.root.join("tmp"))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        {
+            use std::io::Write;
+            let mut stdin = child.stdin.take().unwrap();
+            stdin.write_all(input.to_string().as_bytes()).unwrap();
+        }
+        let o = child.wait_with_output().unwrap();
+        (
+            o.status.code(),
+            String::from_utf8(o.stdout).unwrap(),
+            String::from_utf8(o.stderr).unwrap(),
+        )
+    };
+    let last_audit = || -> Value {
+        let log = std::fs::read_to_string(f.state.join("foremain/audit.jsonl")).unwrap();
+        serde_json::from_str(log.lines().last().unwrap()).unwrap()
+    };
+
+    let (code, _, err) = run("python3 train.py");
+    assert_eq!(code, Some(2), "{err}");
+    assert!(
+        err.contains("foremain job run --any -- python3 train.py"),
+        "{err}"
+    );
+    assert_eq!(last_audit()["kind"], "guard.refusal");
+
+    let (code, _, err) =
+        run("FOREMAIN_ALLOW=build-placement FOREMAIN_REASON='no network' python3 train.py");
+    assert_eq!(code, Some(0), "{err}");
+    let line = last_audit();
+    assert_eq!(line["kind"], "guard.override");
+    assert_eq!(line["guard"], "build-placement");
+    assert_eq!(line["reason"], "no network");
+
+    let (code, out, err) = run("xcodebuild -scheme App build");
+    assert_eq!(code, Some(0), "{err}");
+    assert!(out.contains("only a Mac can do it"), "{out}");
+
+    for c in ["pytest unit", "git status", "node -e 1", "python3 gone.py"] {
+        assert_eq!(run(c), (Some(0), String::new(), String::new()), "{c}");
+    }
+}

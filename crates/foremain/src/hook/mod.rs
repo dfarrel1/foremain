@@ -1015,14 +1015,22 @@ fn tool_before(run: &Run, out: &mut Outcome) {
                 })
                 .flatten();
             }
-            // guard.build-placement: heavy builds on a machine marked
-            // interactive go to a build machine (design 30.9); a fault in it
-            // allows.
-            if r.is_none() {
-                r = contained_value(run, "guard.build-placement", || {
-                    placement::check(run.env, &parsed, &ctx)
+            // guard.build-placement: heavy work on a machine marked
+            // interactive goes to a build machine (design 30.9); a fault in
+            // it allows.
+            if r.is_none()
+                && let Some(v) = contained_value(run, "guard.build-placement", || {
+                    placement::check(run.env, command, &parsed, &ctx)
                 })
-                .flatten();
+            {
+                r = v.refusal;
+                out.notices.extend(v.notes);
+                for o in &v.overrides {
+                    contain(run, "audit", || {
+                        let guard = guard::GuardId::BuildPlacement;
+                        audit_line(run, "guard.override", guard, &o.what, Some(&o.reason));
+                    });
+                }
             }
             r
         }
@@ -1050,18 +1058,26 @@ fn tool_before(run: &Run, out: &mut Outcome) {
 
 /// Append a refusal to the local audit log (design 14.3).
 fn audit(run: &Run, r: &guard::Refusal) {
+    audit_line(run, "guard.refusal", r.guard, &r.what, None);
+}
+
+/// One line of the audit log: a refusal, or an override with its reason.
+fn audit_line(run: &Run, kind: &str, guard: guard::GuardId, what: &str, reason: Option<&str>) {
     let Some(dir) = run.env.state_dir() else {
         return;
     };
-    let line = serde_json::json!({
+    let mut line = serde_json::json!({
         "schema_version": 1,
         "at": foremain_core::session::rfc3339(run.env.now),
-        "kind": "guard.refusal",
+        "kind": kind,
         "harness": run.harness,
         "session_id": run.session_id(),
-        "guard": r.guard.id(),
-        "what": r.what,
+        "guard": guard.id(),
+        "what": what,
     });
+    if let Some(reason) = reason {
+        line["reason"] = reason.into();
+    }
     if let Err(e) = state::append_log(&dir.join("audit.jsonl"), &line.to_string()) {
         run.log("audit", &e.to_string());
     }
