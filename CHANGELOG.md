@@ -10,8 +10,8 @@ need not be installed on them. A job goes on when the connection drops: `foremai
 
 `guard.build-placement` knows more heavy work than cargo: test suites, bundlers and app builds, video, picture and
 sound work, headless browsers, Python with a model library, and searches of the whole home folder. On a computer marked
-`interactive` it refuses them with the `foremain job run --any -- ...` line to use instead of an `ssh` line; the
-`foremain job` command itself is not in this version yet. `xcodebuild` runs, with a line saying that only a Mac can do
+`interactive` it refuses them with the `foremain job run --any -- ...` line to use instead of an `ssh` line.
+`xcodebuild` runs, with a line saying that only a Mac can do
 it. `placement.light` in the user config lists commands that always pass, and an override with its reason is logged as
 `guard.override` in the audit log (design 30.9).
 
