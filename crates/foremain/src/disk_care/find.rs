@@ -49,24 +49,30 @@ impl Places {
     }
 }
 
-/// Everything that may go, and top entries of the temp folders nothing
+/// Everything of the `wanted` kinds that may go, and top entries of the temp folders nothing
 /// here recognises ([`Kind::Unknown`], never removed).
-pub fn candidates(p: &Places, c: &Config) -> Vec<Candidate> {
+pub fn candidates(p: &Places, c: &Config, wanted: &dyn Fn(Kind) -> bool) -> Vec<Candidate> {
     let mut out = Vec::new();
     for t in &p.temp {
         temp_entries(t, c, &mut out);
     }
-    sessions(p, &mut out);
+    if wanted(Kind::Session) {
+        sessions(p, &mut out);
+    }
     packages(&p.home, &mut out);
     let mut targets = Vec::new();
-    for root in p.temp.iter().chain([&p.home]) {
-        find_targets(root, &mut targets);
+    // This reads every folder of the home folder, which takes minutes.
+    if wanted(Kind::Target) {
+        for root in p.temp.iter().chain([&p.home]) {
+            find_targets(root, &mut targets);
+        }
     }
     out.extend(targets.into_iter().map(|path| Candidate {
         kind: Kind::Target,
         path,
         idle: 4 * DAY,
     }));
+    out.retain(|c| wanted(c.kind));
     out.sort_by(|a, b| (a.kind, &a.path).cmp(&(b.kind, &b.path)));
     out.dedup_by(|a, b| a.path == b.path);
     out

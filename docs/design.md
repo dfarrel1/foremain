@@ -2666,7 +2666,8 @@ A folder is kept, whatever its kind, when any of these holds or cannot be read:
 - something in it belongs to another user, or another disk is mounted in it;
 - `disk.skip` names it.
 
-Named volumes and temp entries nothing recognises are listed and never removed. Docker's own refusal to remove what is in
+Named volumes, temp entries nothing recognises and a system journal over 500 MB (root's) are listed and never removed.
+`foremain scratch sweep --apply` and the removal at session end keep a folder holding git work by the same check. Docker's own refusal to remove what is in
 use is never forced. Each removal is one line in `${XDG_STATE_HOME}/foremain/disk/cleaned.jsonl` (what, kind, size, why),
 written before the removal; when it cannot be written nothing is removed.
 

@@ -115,6 +115,9 @@ fn clean(
     } else {
         Vec::new()
     };
+    if wanted(Kind::Journal) {
+        items.extend(super::journal());
+    }
     items.retain(|i| wanted(i.kind));
     let apply = m.get_flag("apply");
     if apply {
@@ -444,7 +447,6 @@ fn free_up(run: &Run, low: &[Low], io: &mut crate::repo::Io<'_>) -> Result<Vec<I
     let dev = |p: &Path| fs::metadata(p).ok().map(|m| m.dev());
     let mut used = InUse::read(&run.places.home)?;
     let mut out = Vec::new();
-    let all = find::candidates(&run.places, &run.config);
     let mut dockers: Option<Vec<Item>> = None;
     // Last, on a disk all but full: target folders unused for hours, not days.
     let hasty = std::iter::once(("target", Kind::Target, true));
@@ -480,19 +482,21 @@ fn free_up(run: &Run, low: &[Low], io: &mut crate::repo::Io<'_>) -> Result<Vec<I
             }
             continue;
         }
-        let mut found: Vec<(Candidate, Item)> = all
-            .iter()
-            .filter(|c| c.kind == kind && dev(&c.path).is_some_and(|d| short.contains(&d)))
-            .map(|c| {
-                let mut c = c.clone();
-                if hasty {
-                    c.idle = HASTY_SECS;
-                }
-                let i = run.judge(&c, &used);
-                (c, i)
-            })
-            .filter(|(_, i)| i.kept.is_none())
-            .collect();
+        // Found when its turn comes: gentler kinds may free enough first.
+        let mut found: Vec<(Candidate, Item)> =
+            find::candidates(&run.places, &run.config, &|k| k == kind)
+                .iter()
+                .filter(|c| dev(&c.path).is_some_and(|d| short.contains(&d)))
+                .map(|c| {
+                    let mut c = c.clone();
+                    if hasty {
+                        c.idle = HASTY_SECS;
+                    }
+                    let i = run.judge(&c, &used);
+                    (c, i)
+                })
+                .filter(|(_, i)| i.kept.is_none())
+                .collect();
         found.sort_by_key(|(_, i)| std::cmp::Reverse(i.bytes));
         for (c, _) in found {
             let d = dev(&c.path);

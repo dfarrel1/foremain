@@ -236,6 +236,30 @@ fn a_target_of_a_work_tree_whose_repository_is_gone_goes() {
     assert!(goes(&v, &t) && !t.exists(), "{v:#}");
 }
 
+/// The journal is root's: its size is listed, and nothing is run to trim it.
+#[test]
+fn a_large_journal_is_listed_and_never_trimmed() {
+    let fx = world();
+    let asked = fx.p("asked");
+    for tool in ["journalctl", "sudo"] {
+        let bin = fx.bin.join(tool);
+        file(
+            &bin,
+            &format!(
+                "#!/bin/sh\necho {tool} \"$@\" >> {}\necho 'Archived and active journals take up 3.9G in the file system.'\n",
+                asked.display()
+            ),
+        );
+        fs::set_permissions(&bin, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let v = json(&fx, &["--apply"]);
+    assert!(kept(&v, Path::new("the system journal")).contains("--vacuum-size"));
+    assert_eq!(
+        fs::read_to_string(asked).unwrap(),
+        "journalctl --disk-usage\n"
+    );
+}
+
 /// A docker that answers from files and records what it is asked to do.
 fn fake_docker(fx: &Fx, ps_fails: bool) -> (String, PathBuf) {
     let anon = "a".repeat(64);
