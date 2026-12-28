@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+A session whose account is signed out ("Login reached its time limit · Please run /login") is shown as needing you,
+with the notice as its line, instead of as waiting: no prompt can move it on until a person signs in.
+
 `foremain status efforts` shows a program's efforts from its efforts file (`status.efforts` in the user config),
 grouped focus, open, parked and complete, by priority. Each row's status is derived from its owner lane's session, the
 bus posts and the pull requests its pattern names, never from notes in the file; each shows when it last moved and

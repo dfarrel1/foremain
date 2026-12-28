@@ -628,6 +628,15 @@ fn limit_re() -> &'static Regex {
     })
 }
 
+/// Whether the last reply is the harness's own notice that the account is
+/// signed out ("Login reached its time limit · Please run /login"). Only a
+/// short reply that ends with the notice counts, so a session that writes
+/// about `/login` is not taken for a signed-out one.
+fn signed_out(last_said: &str) -> bool {
+    let said = last_said.trim();
+    said.chars().count() <= 200 && said.ends_with("Please run /login")
+}
+
 fn derived_name_re() -> &'static Regex {
     static RE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
     RE.get_or_init(|| Regex::new(r"^[a-z0-9-]+-[0-9a-f]{2}$").expect("static regex"))
@@ -668,6 +677,10 @@ pub fn classify(status: Option<&str>, now: i64, active: i64, spoke: i64, last_sa
     } else {
         View::Idle
     };
+    // Signed out: no prompt can move it on, only a person's sign-in.
+    if st != View::Busy && signed_out(last_said) {
+        return View::Ask;
+    }
     if st != View::Busy && limit_re().is_match(tail_chars(last_said, 400)) {
         return View::Limit;
     }
@@ -1821,6 +1834,24 @@ mod tests {
         assert_eq!(
             classify(Some("busy"), NOW, NOW, NOW, "rate limit"),
             View::Busy
+        );
+        // Signed out: a person has to act, so it is not an idle session.
+        let notice = "Login reached its time limit · Please run /login";
+        for status in [Some("idle"), None] {
+            assert_eq!(
+                classify(status, NOW, NOW - 999, NOW - 999, notice),
+                View::Ask
+            );
+        }
+        assert_eq!(
+            classify(
+                Some("idle"),
+                NOW,
+                NOW - 999,
+                NOW - 999,
+                "The page now says Please run /login when the token is old."
+            ),
+            View::Idle
         );
     }
 
