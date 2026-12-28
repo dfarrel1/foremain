@@ -45,6 +45,7 @@ foremAIn is a system for running many coding agents across several people and co
 **Take out and read**
 - [foremAIn-lite](https://github.com/dfarrel1/foremain-lite), the [fun pack](https://dfarrel1.github.io/foremain/fun/) and [unschmuckify](https://dfarrel1.github.io/foremain/unschmuckify/) work without the rest.
 - [The site](https://dfarrel1.github.io/foremain/) has a page for each part.
+- [The starter kit for designers](https://dfarrel1.github.io/foremain/start/): a small website to change by talking to Claude, with a keeper that saves every version and brings it back. Nothing to install; its files are in [site/start/starter](site/start/starter) for Mac and Linux and [site/start/starter-windows](site/start/starter-windows) for Windows, under the same license.
 
 <p align="center">
   <picture>
