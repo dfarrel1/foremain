@@ -650,8 +650,12 @@ pub fn render_foot(from: &str) -> String {
     s
 }
 
+/// Pages a reader is sent to by a link of their own. They stand alone: no
+/// header, footer or menu of the site, and no page lists them.
+const ALONE: &[&str] = &["start/index.html"];
+
 /// Every `.html` file under `site`, as paths under it, leaving out the
-/// site's tools and vendored libraries.
+/// site's tools, vendored libraries and the starter folder a reader downloads.
 pub fn html_files(site: &Path) -> Vec<String> {
     fn walk(dir: &Path, site: &Path, out: &mut Vec<String>) {
         let Ok(rd) = fs::read_dir(dir) else { return };
@@ -659,7 +663,10 @@ pub fn html_files(site: &Path) -> Vec<String> {
             let p = e.path();
             let name = e.file_name().to_string_lossy().into_owned();
             if p.is_dir() {
-                if !matches!(name.as_str(), "tools" | "vendor" | "node_modules") {
+                if !matches!(
+                    name.as_str(),
+                    "tools" | "vendor" | "node_modules" | "starter"
+                ) {
                     walk(&p, site, out);
                 }
             } else if name.ends_with(".html")
@@ -713,7 +720,7 @@ fn resolve(from: &str, link: &str) -> PathBuf {
 pub fn problems(site: &Path) -> Vec<String> {
     let mut bad = Vec::new();
     for f in &html_files(site) {
-        if !PAGES.iter().any(|e| is_page(e) && e.path == f) {
+        if !ALONE.contains(&f.as_str()) && !PAGES.iter().any(|e| is_page(e) && e.path == f) {
             bad.push(format!(
                 "site/{f}: not in the nav; add it to PAGES in site/tools/src/nav.rs"
             ));

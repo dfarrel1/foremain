@@ -1,0 +1,41 @@
+{
+  "permissions": {
+    "allow": [
+      "Read(./**)",
+      "Edit(./Website/**)",
+      "Bash(sh .claude/foremain/foremain.sh:*)"
+    ],
+    "deny": [
+      "Bash(rm:*)",
+      "Edit(./Saved versions/**)",
+      "Edit(./Board.html)",
+      "Edit(./.claude/**)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|PowerShell|Monitor|Edit|Write|MultiEdit|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/usr/bin/perl \"$CLAUDE_PROJECT_DIR/.claude/foremain/guard.pl\" || exit 2",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"$CLAUDE_PROJECT_DIR/.claude/foremain/foremain.sh\" changed",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

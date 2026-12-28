@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Your page and its versions</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --paper: light-dark(#f4f4ef, #0c1117);
+  --panel: light-dark(#ffffff, #111821);
+  --rule: light-dark(#d3d6cf, #27323e);
+  --ink: light-dark(#15202b, #e6edf3);
+  --quiet: light-dark(#4a5562, #9eabb8);
+  --accent: light-dark(#17663a, #6fd08f);
+  --accent-soft: light-dark(#dcebdf, #15301f);
+  --on-accent: light-dark(#ffffff, #08130c);
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin: 0; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; background: var(--paper); color: var(--ink); font: 17px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
+.bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px; padding: 12px 24px; }
+#what { margin: 0; font-weight: 600; }
+#what span { font-weight: 400; color: var(--quiet); }
+.size { display: flex; }
+button { font: inherit; color: inherit; cursor: pointer; }
+button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.size button { border: 1px solid var(--rule); background: var(--panel); padding: 4px 16px; min-height: 40px; }
+.size button + button { border-left: 0; }
+.size button[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.big { min-height: 0; padding: 0 24px; display: flex; justify-content: center; }
+.big iframe { width: 100%; height: 100%; border: 1px solid var(--rule); background: #fff; }
+.big.phone iframe { width: 392px; }
+#strip { display: flex; gap: 16px; overflow-x: auto; padding: 16px 24px 20px; margin: 0; list-style: none; }
+#strip button { display: block; width: 216px; padding: 0; text-align: left; border: 0; background: none; }
+.mini { display: block; width: 216px; height: 135px; overflow: hidden; border: 1px solid var(--rule); background: #fff; }
+.mini iframe { width: 1296px; height: 810px; border: 0; transform: scale(.1667); transform-origin: 0 0; pointer-events: none; }
+#strip b { display: block; margin-top: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#strip small { font-size: 15px; color: var(--quiet); }
+#strip .on .mini { outline: 3px solid var(--accent); }
+#strip .on small { color: var(--accent); font-weight: 600; }
+@media (max-height: 620px) { .mini { height: 80px; } }
+</style>
+</head>
+<body>
+<div class="bar">
+  <p id="what" role="status">Your page</p>
+  <div class="size" role="group" aria-label="Show it as on">
+    <button type="button" data-size="wide" aria-pressed="true">Laptop</button>
+    <button type="button" data-size="phone" aria-pressed="false">Phone</button>
+  </div>
+</div>
+<div class="big"><iframe id="page" title="The page" src="Website/index.html"></iframe></div>
+<ol id="strip" aria-label="Saved versions"></ol>
+<script>
+"use strict";
+const page = document.getElementById("page"), what = document.getElementById("what"), strip = document.getElementById("strip");
+let stamp = "", board = { now: "", versions: [] }, looking = "";
+const at = v => "Saved versions/" + encodeURIComponent(v.n + " " + v.name) + "/index.html";
+
+function words() {
+  const v = board.versions.find(x => x.n === (looking || board.now));
+  what.replaceChildren();
+  const say = (strong, rest) => { const s = document.createElement("span"); s.textContent = rest; what.append(strong, s); };
+  if (looking && v) say(v.name, "  You are only looking. To use it, say: Go back to " + v.name + ".");
+  else if (v) say("Your page", "  This is " + v.name + ", saved at " + v.when + ".");
+  else say("Your page", "  Changed, not saved yet. Say: Save this.");
+}
+function show(n) {
+  looking = n;
+  const v = board.versions.find(x => x.n === n);
+  page.src = v ? at(v) : "Website/index.html?" + stamp;
+  draw();
+}
+function card(label, note, on, src, press) {
+  const li = document.createElement("li"), b = document.createElement("button"), m = document.createElement("span"),
+    f = document.createElement("iframe"), t = document.createElement("b"), s = document.createElement("small");
+  li.className = on ? "on" : ""; m.className = "mini"; b.type = "button";
+  f.src = src; f.tabIndex = -1; f.title = ""; f.setAttribute("aria-hidden", "true");
+  t.textContent = label; s.textContent = note;
+  m.append(f); b.append(m, t, s); b.onclick = press; li.append(b);
+  return li;
+}
+function draw() {
+  words();
+  strip.replaceChildren(...board.versions.map(v =>
+    card(v.name, v.n === board.now ? "On the page now" : "Saved at " + v.when, v.n === board.now, at(v), () => show(v.n === board.now ? "" : v.n))));
+  if (!board.now) strip.append(card("Not saved yet", "On the page now", true, "Website/index.html?" + stamp, () => show("")));
+}
+function ask() {
+  const s = document.createElement("script");
+  s.src = ".claude/foremain/board.js?" + Date.now();
+  s.onload = () => {
+    s.remove();
+    if (window.BOARD && window.BOARD.stamp !== stamp) { board = window.BOARD; stamp = board.stamp; show(""); }
+  };
+  s.onerror = () => s.remove();
+  document.head.append(s);
+}
+document.querySelectorAll("[data-size]").forEach(b => b.onclick = () => {
+  document.querySelector(".big").classList.toggle("phone", b.dataset.size === "phone");
+  document.querySelectorAll("[data-size]").forEach(x => x.setAttribute("aria-pressed", String(x === b)));
+});
+ask();
+setInterval(ask, 1000);
+</script>
+</body>
+</html>
