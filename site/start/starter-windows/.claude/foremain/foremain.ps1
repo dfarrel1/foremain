@@ -1,212 +1,314 @@
-# The keeper of foremain's starter kit for Windows: it saves, lists and brings back the versions of one small
-# website, for a person who does not program. Part of foremain (site/start in its repository), under foremain's
-# licence: MIT or Apache-2.0. foremain.sh does the same on a Mac and on Linux, with the same steps and words.
-#
-#   foremain.ps1 start            show the board and keep the first version
-#   foremain.ps1 save "<name>"    keep the website as it is now, under this name
-#   foremain.ps1 list             the kept versions, newest first
-#   foremain.ps1 back <number>    put a kept version back; what was there is kept first
-#   foremain.ps1 send             one file with the page and its pictures inside
-#   foremain.ps1 changed          tell the open board that the page is different
-#
-# It needs nothing but the PowerShell that every Windows has (5.1 or newer). Versions are plain folders in
-# "Saved versions": each one opens by itself with a double click. A page that is replaced is kept in
-# .claude/foremain/replaced. FOREMAIN_OPEN names another program to show files with; tests set it.
-# This file holds plain ASCII only: PowerShell 5.1 would read anything else wrongly.
-param([string]$step = '', [string]$what = '')
+# foremain.ps1: the foreman's rules for this folder on Windows. foremain.pl does the same on a Mac and on Linux; its
+# head says what each step is for.
+#   from Claude's own events:   said, guard, handed, end
+#   run by Claude:              start, pick <piece> <A|B>, back <number>, record
+# Nothing is deleted: every state of the page stays in .claude/foremain/versions. FOREMAIN_OPEN names another program
+# to show the board with; tests set it. Plain ASCII only, for PowerShell 5.1.
+param([string]$step = '', [string]$one = '', [string]$two = '')
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $plain = New-Object System.Text.UTF8Encoding $false
 try { [Console]::OutputEncoding = $plain } catch { }
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+$own = Join-Path $root '.claude/foremain'
+$pieces = Join-Path $own 'pieces'
+$kept = Join-Path $own 'versions'
 $site = Join-Path $root 'Website'
-$kept = Join-Path $root 'Saved versions'
-$state = Join-Path $root '.claude/foremain'
-$fixed = [Globalization.CultureInfo]::InvariantCulture
-foreach ($d in $kept, (Join-Path $state 'replaced')) { [void][IO.Directory]::CreateDirectory($d) }
+$rulesFile = Join-Path $root 'Design rules.txt'
+$log = Join-Path $own 'record.js'
+$run = 'powershell -NoProfile -ExecutionPolicy Bypass -File .claude/foremain/foremain.ps1'
+$any = [Text.RegularExpressions.RegexOptions]'IgnoreCase, Singleline'
 
-function Clean([string]$s) {
-    $s = ($s -replace '[\x00-\x1f/\\:"<>&*?|]', ' ') -replace ' +', ' '
-    if ($s.Length -gt 60) { $s = $s.Substring(0, 60) }
-    if ($s.Length -and [char]::IsHighSurrogate($s[$s.Length - 1])) { $s = $s.Substring(0, $s.Length - 1) }
-    ($s -replace '^[ .]+', '') -replace '[ .]+$', ''
-}
-function Clock { (Get-Date).ToString('HH:mm', $fixed) }
-function Write-Text([string]$path, [string]$s) { [IO.File]::WriteAllText($path, $s, $plain) }
-function Read-Text([string]$path) { if ([IO.File]::Exists($path)) { [IO.File]::ReadAllText($path, $plain).Trim() } else { '' } }
-
-# the kept versions, oldest first
-function Get-Versions {
-    [IO.Directory]::GetDirectories($kept) | ForEach-Object {
-        $leaf = [IO.Path]::GetFileName($_)
-        if ($leaf -match '^(\d\d+) (.+)$') {
-            [pscustomobject]@{ N = $Matches[1]; Name = $Matches[2]; Path = $_; When = (Read-Text (Join-Path $_ '.saved')) }
-        }
-    } | Sort-Object { [int]$_.N }
+function Read-Text([string]$path) { if ([IO.File]::Exists($path)) { [IO.File]::ReadAllText($path, $plain) } else { '' } }
+function Join-Words([string]$s) { ($s -replace '\s+', ' ').Trim() }
+function Stop-Step([string]$why) {
+    [Console]::Error.WriteLine("foremain refused this step. Nothing was changed. $why")
+    exit 2
 }
 
-# the files of a page, as paths inside its folder; what the system adds by itself does not count
-function Get-PageFiles([string]$dir) {
-    [IO.Directory]::GetFiles($dir, '*', [IO.SearchOption]::AllDirectories) | ForEach-Object {
-        $r = $_.Substring($dir.Length + 1)
-        if (@('.saved', '.DS_Store', 'desktop.ini', 'Thumbs.db') -notcontains [IO.Path]::GetFileName($r)) { $r }
-    } | Sort-Object
-}
-function Test-Same([string]$a, [string]$b) {
-    $x = @(Get-PageFiles $a); $y = @(Get-PageFiles $b)
-    if (($x -join '|') -cne ($y -join '|')) { return $false }
-    foreach ($r in $x) {
-        $p = Join-Path $a $r; $q = Join-Path $b $r
-        if ((New-Object IO.FileInfo $p).Length -ne (New-Object IO.FileInfo $q).Length) { return $false }
-        if ([Convert]::ToBase64String([IO.File]::ReadAllBytes($p)) -cne [Convert]::ToBase64String([IO.File]::ReadAllBytes($q))) { return $false }
+# one step at a time where files change; the others wait
+function Wait-Turn([string]$name = 'lock') {
+    for ($i = 0; $i -lt 400; $i++) {
+        try { return [IO.File]::Open((Join-Path $own $name), 'OpenOrCreate', 'ReadWrite', 'None') } catch [IO.IOException] { Start-Sleep -Milliseconds 25 }
     }
-    $true
+    throw 'The folder is busy.'
 }
 
-# the version that is on the page now: the one last put there if it still fits, else any that fits
-function Get-Current {
-    $last = Read-Text (Join-Path $state 'now')
-    $found = $null
-    foreach ($v in Get-Versions) {
-        if (Test-Same $site $v.Path) { $found = $v; if ($v.N -eq $last) { break } }
+# whole or not at all: the board may read at any moment
+function Write-Text([string]$path, [string]$s) {
+    $new = "$path.new$PID"
+    [IO.File]::WriteAllText($new, $s, $plain)
+    for ($i = 0; ; $i++) {
+        try {
+            if ([IO.File]::Exists($path)) { [IO.File]::Replace($new, $path, [NullString]::Value) } else { [IO.File]::Move($new, $path) }
+            return
+        } catch [IO.IOException] { if ($i -ge 40) { throw }; Start-Sleep -Milliseconds 25 }
     }
-    $found
 }
 
-function Copy-Page([string]$from, [string]$to) {
-    [void][IO.Directory]::CreateDirectory($to)
-    foreach ($d in [IO.Directory]::GetDirectories($from, '*', [IO.SearchOption]::AllDirectories)) {
-        [void][IO.Directory]::CreateDirectory((Join-Path $to $d.Substring($from.Length + 1)))
+# ---- the record: one line for each thing that happened ----
+function Quote([string]$s) { ConvertTo-Json -Compress -InputObject $s }
+function Add-Note([string]$kind, $more = @()) {
+    $t = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+    $line = 'foremain({"t":' + $t + ',"kind":' + (Quote $kind)
+    for ($i = 0; $i -lt $more.Count; $i += 2) {
+        $v = $more[$i + 1]
+        if ($v -is [Collections.IList]) { $v = '[' + ((@($v) | ForEach-Object { Quote $_ }) -join ',') + ']' } else { $v = Quote ([string]$v) }
+        $line += ',' + (Quote $more[$i]) + ':' + $v
     }
-    foreach ($r in Get-PageFiles $from) { [IO.File]::Copy((Join-Path $from $r), (Join-Path $to $r), $true) }
-}
-
-# what the board reads
-function Update-Board {
-    $c = Get-Current
-    $n = ''; if ($c) { $n = $c.N }
-    $s = 'window.BOARD={stamp:"' + [DateTime]::UtcNow.Ticks + '-' + $PID + '",now:"' + $n + '",versions:['
-    foreach ($v in Get-Versions) { $s += '{n:"' + $v.N + '",name:"' + $v.Name + '",when:"' + $v.When + '"},' }
-    Write-Text (Join-Path $state 'board.js') ($s + "]};`n")
-}
-
-function Save-Page([string]$name) {
-    $c = Get-Current
-    if ($c) { "Nothing is different since `"$($c.Name)`", so nothing new was saved."; return }
-    $n = 1
-    $all = @(Get-Versions)
-    if ($all.Count) { $n = [int]$all[-1].N + 1 }
-    $n = $n.ToString('00', $fixed)
-    $to = Join-Path $kept "$n $name"
-    Copy-Page $site $to
-    $t = Clock
-    Write-Text (Join-Path $to '.saved') "$t`n"
-    Write-Text (Join-Path $state 'now') "$n`n"
-    "Saved as `"$name`" at $t. Its number, for you only: $n."
-}
-
-# show a file or folder the way a double click would
-function Show-It([string]$path, [switch]$inFolder) {
+    $turn = Wait-Turn 'record.lock'
     try {
-        if ($env:FOREMAIN_OPEN) { & $env:FOREMAIN_OPEN $path }
-        elseif ($inFolder) { Start-Process -FilePath 'explorer.exe' -ArgumentList ('/select,"' + $path + '"') }
-        else { Start-Process -FilePath $path }
-        $true
-    } catch { $false }
-}
-
-# the page as one file: its style sheets, scripts and pictures are put inside
-$types = @{ jpg = 'image/jpeg'; jpeg = 'image/jpeg'; png = 'image/png'; gif = 'image/gif'; webp = 'image/webp'
-    svg = 'image/svg+xml'; avif = 'image/avif'; woff2 = 'font/woff2'; woff = 'font/woff'; ttf = 'font/ttf' }
-# a file of this folder, or nothing: no address on the internet, no way out of the folder
-function Get-Inside([string]$ref) {
-    $r = [Uri]::UnescapeDataString(($ref -replace '[?#].*$', ''))
-    if ($r -eq '' -or $r -match '^([a-z][a-z0-9+.-]*:|[/\\])' -or $r -match '(^|[/\\])\.\.([/\\]|$)') { return $null }
-    $p = Join-Path $site $r
-    if ([IO.File]::Exists($p)) { $p } else { $null }
-}
-function Get-Data([string]$ref) {
-    if ($ref -notmatch '\.([A-Za-z0-9]+)([?#].*)?$') { return $null }
-    $type = $types[$Matches[1].ToLowerInvariant()]
-    $p = Get-Inside $ref
-    if (-not $type -or -not $p) { return $null }
-    "data:$type;base64," + [Convert]::ToBase64String([IO.File]::ReadAllBytes($p))
-}
-function Get-OneFile {
-    $html = [IO.File]::ReadAllText((Join-Path $site 'index.html'), $plain)
-    $html = [regex]::Replace($html, '(?i)<link\b[^>]*\brel=["'']?stylesheet["'']?[^>]*>', {
-            param($m)
-            $p = $null
-            if ($m.Value -match '\bhref=["'']([^"'']+)["'']') { $p = Get-Inside $Matches[1] }
-            if ($p) { "<style>`n" + [IO.File]::ReadAllText($p, $plain) + "`n</style>" } else { $m.Value }
-        })
-    $html = [regex]::Replace($html, '(?i)<script\b([^>]*)\bsrc=["'']([^"'']+)["'']([^>]*)>\s*</script>', {
-            param($m)
-            $p = Get-Inside $m.Groups[2].Value
-            if ($p) { '<script' + $m.Groups[1].Value + $m.Groups[3].Value + ">`n" + [IO.File]::ReadAllText($p, $plain) + "`n</script>" } else { $m.Value }
-        })
-    $html = [regex]::Replace($html, 'url\(\s*(["'']?)([^"'')]+)\1\s*\)', {
-            param($m)
-            $d = Get-Data $m.Groups[2].Value
-            if ($d) { "url($d)" } else { $m.Value }
-        })
-    [regex]::Replace($html, '(?i)(\b(?:src|poster)=)(["''])([^"'']+)\2', {
-            param($m)
-            $d = Get-Data $m.Groups[3].Value
-            if ($d) { $m.Groups[1].Value + $m.Groups[2].Value + $d + $m.Groups[2].Value } else { $m.Value }
-        })
-}
-
-switch -CaseSensitive ($step) {
-    'start' {
-        if (-not @(Get-Versions).Count) { Save-Page 'First version' }
-        Update-Board
-        if (Show-It (Join-Path $root 'Board.html')) { 'The board is open in the browser. It follows every change by itself.' }
-        else { 'The board is the file Board.html in this folder. Ask them to open it with a double click.' }
-    }
-    'save' {
-        $name = Clean $what
-        if (-not $name) { 'Say the name of the version: save "Warm and calm"'; exit 2 }
-        Save-Page $name
-        Update-Board
-    }
-    'list' {
-        $c = Get-Current
-        $all = @(Get-Versions); [Array]::Reverse($all)
-        foreach ($v in $all) {
-            $mark = ''; if ($c -and $v.N -eq $c.N) { $mark = '  (on the page now)' }
-            "$($v.N)  $($v.Name), saved at $($v.When)$mark"
+        for ($i = 0; ; $i++) {
+            try { [IO.File]::AppendAllText($log, "$line});`n", $plain); return } catch [IO.IOException] { if ($i -ge 40) { throw }; Start-Sleep -Milliseconds 25 }
         }
-        if (-not $c) { 'The page now has changes that are not saved yet.' }
+    } finally { $turn.Close() }
+}
+function Get-Record {
+    foreach ($l in ((Read-Text $log) -split "`n")) {
+        if ($l -match '\Aforemain\((.*)\);\r?\z') { $Matches[1] | ConvertFrom-Json }
+    }
+}
+
+# ---- the design rules, a text the person can read and change ----
+function Get-Rules {
+    $r = @{ order = @(); color = @{}; headlines = ''; text = ''; small = 16 }
+    foreach ($l in ((Read-Text $rulesFile) -split '\r?\n')) {
+        if ($l -cmatch '\A\s*([a-z]+)\s+(#[0-9a-fA-F]{6})\b') { $r.order += , @($Matches[1], $Matches[2].ToLower()); $r.color[$Matches[2].ToLower()] = 1 }
+        elsif ($l -match '\A\s*(Headlines|Text)\s*:\s*(.+?)\s*\z') { $r[$Matches[1].ToLower()] = $Matches[2] }
+        elsif ($l -match '\A\s*Smallest letters\s*:\s*([0-9]+)') { $r.small = [int]$Matches[1] }
+    }
+    $r
+}
+$named = 'aqua|black|blue|brown|coral|crimson|cyan|darkblue|darkgray|darkgreen|darkgrey|darkred|dodgerblue|firebrick|gold|' +
+    'goldenrod|gray|green|grey|indigo|ivory|khaki|lightblue|lightgray|lightgrey|lime|magenta|maroon|navy|olive|orange|' +
+    'orangered|pink|purple|red|royalblue|salmon|sienna|silver|skyblue|steelblue|tan|teal|tomato|turquoise|violet|white|yellow'
+
+# what in a piece goes against the rules, in words a designer uses
+function Get-Wrong([string]$t) {
+    $r = Get-Rules
+    $w = New-Object Collections.Generic.List[string]
+    $bad = { param($what) if (-not $w.Contains($what)) { $w.Add($what) } }
+    $css = ''
+    foreach ($m in [regex]::Matches($t, '<style[^>]*>(.*?)</style>', $any)) { $css += ';' + $m.Groups[1].Value }
+    foreach ($m in [regex]::Matches($t, '\sstyle\s*=\s*(?:"([^"]*)"|''([^'']*)'')', $any)) { $css += ';' + $m.Groups[1].Value + $m.Groups[2].Value }
+    foreach ($m in [regex]::Matches($t, '\s(?:bgcolor|color|fill|stroke)\s*=\s*["'']?([#\w]+)', $any)) { $css += ';color:' + $m.Groups[1].Value }
+    $css = [regex]::Replace($css, '/\*.*?\*/', '', $any)
+    foreach ($m in [regex]::Matches($css, '[:\s,(](#[0-9a-f]{3,8})\b', $any)) {
+        $c = $m.Groups[1].Value.ToLower()
+        if ($c.Length -eq 4) { $c = '#' + $c[1] + $c[1] + $c[2] + $c[2] + $c[3] + $c[3] }
+        if (-not $r.color.ContainsKey($c)) { & $bad "color $c is not one of the bakery's colors" }
+    }
+    foreach ($m in [regex]::Matches($css, '(?:rgb|hsl|oklch|lab|lch|hwb)a?\([^)]*\)', $any)) { & $bad "color $($m.Value) is not one of the bakery's colors" }
+    foreach ($m in [regex]::Matches($css, '(?:color|background|border[a-z-]*|fill|stroke|outline|shadow)\s*:([^;}]*)', $any)) {
+        foreach ($k in [regex]::Matches($m.Groups[1].Value, "(?<![\w-])($named)(?![\w-])", $any)) { & $bad "color $($k.Value) is not one of the bakery's colors" }
+    }
+    $size = @{ 'px' = 1; 'pt' = 4 / 3; 'rem' = 16; 'em' = 16; '%' = .16 }
+    foreach ($m in [regex]::Matches($css, 'font(-size|-family)?\s*:\s*([^;}]+)', $any)) {
+        $which = $m.Groups[1].Value.ToLower(); $v = $m.Groups[2].Value
+        if ($which -ne '-family') {
+            $n = [regex]::Match($v, '(?<![\w.])([0-9]*\.?[0-9]+)(px|pt|rem|em|%)')
+            if ($n.Success) {
+                $px = [double]::Parse($n.Groups[1].Value, [Globalization.CultureInfo]::InvariantCulture) * $size[$n.Groups[2].Value]
+                if ($px -lt $r.small - .01) { & $bad ('letters of ' + [int][Math]::Round($px) + ', and the smallest allowed is ' + $r.small) }
+            }
+        }
+        $f = $null
+        if ($which -eq '-family') { $f = $v }
+        elsif ($which -eq '') { $n = [regex]::Match($v, '(?:px|pt|em|%)\S*\s+(.+)', $any); if ($n.Success) { $f = $n.Groups[1].Value } }
+        if ($f -and $f -notmatch '\A\s*(?:var\(|inherit)') {
+            $first = Join-Words ([regex]::Match($f, '\A\s*["'']?([^"'',]+)').Groups[1].Value)
+            $ok = $false
+            foreach ($g in $r.headlines, $r.text) { if ($g -match ('\A\s*["'']?' + [regex]::Escape($first) + '["'']?\s*(?:,|\z)')) { $ok = $true } }
+            if (-not $ok) { & $bad "the typeface $first is not one of the bakery's" }
+        }
+    }
+    if ($t -match '<small\b' -or $css -match 'font-size\s*:\s*(?:x+-)?small') { & $bad "letters smaller than $($r.small)" }
+    if ($t -match '<script\b|\son[a-z]+\s*=') { & $bad 'a small program inside the page' }
+    if ($t -match '(?:src|href)\s*=\s*["'']?(?:https?:)?//|url\(\s*["'']?(?:https?:)?//|@import') { & $bad 'something fetched from the internet' }
+    , $w.ToArray()
+}
+
+# ---- the page: the frame, with the pieces that passed in their places ----
+function Get-Pieces { if ([IO.Directory]::Exists($pieces)) { [IO.Directory]::GetFiles($pieces, '*.html') | Sort-Object } }
+function Get-Page {
+    $r = Get-Rules
+    $vars = ''
+    foreach ($c in $r.order) { $vars += "  --$($c[0]): $($c[1]);`n" }
+    $vars += "  --headlines: $($r.headlines);`n  --text: $($r.text);`n"
+    $t = (Read-Text (Join-Path $own 'frame.html')).Replace('/* rules */', $vars)
+    $rest = ''
+    foreach ($f in Get-Pieces) {
+        $name = [IO.Path]::GetFileNameWithoutExtension($f)
+        if ($name -cmatch '-[AB]\z') { continue }
+        $slot = "<!-- piece: $name -->"
+        if ($t.Contains($slot)) { $t = $t.Replace($slot, (Read-Text $f)) } else { $rest += (Read-Text $f) + "`n" }
+    }
+    [regex]::Replace($t.Replace('<!-- new pieces -->', $rest), '<!-- piece: [a-z]+ -->', '')
+}
+# a piece by itself, for the board
+function Get-Alone([string]$piece) {
+    $p = Get-Page
+    $a = $p.IndexOf('<body>'); $b = $p.LastIndexOf('</body>')
+    $p.Substring(0, $a) + "<body>`n<main style=`"padding-top:1.5rem`">`n" + $piece + "`n</main>`n" + $p.Substring($b)
+}
+function Get-Last {
+    $n = 0
+    if ([IO.Directory]::Exists($kept)) { foreach ($d in [IO.Directory]::GetDirectories($kept)) { $k = [int][IO.Path]::GetFileName($d); if ($k -gt $n) { $n = $k } } }
+    $n
+}
+# write the page and keep this state of it
+function Save-Page([string]$what) {
+    Write-Text (Join-Path $site 'index.html') (Get-Page)
+    $n = (Get-Last) + 1
+    $to = Join-Path $kept "$n"
+    [void][IO.Directory]::CreateDirectory($to)
+    foreach ($f in Get-Pieces) { [IO.File]::Copy($f, (Join-Path $to ([IO.Path]::GetFileName($f))), $true) }
+    [IO.File]::Copy($rulesFile, (Join-Path $to 'Design rules.txt'), $true)
+    Add-Note 'page' @('n', $n, 'what', $what)
+}
+function Get-Place([string]$f) {
+    $f = $f.Replace('\', '/')
+    $here = $root.Replace('\', '/').TrimEnd('/') + '/'
+    if ($f.StartsWith($here, [StringComparison]::OrdinalIgnoreCase)) { $f = $f.Substring($here.Length) }
+    $f -replace '\A\./', ''
+}
+
+# ---- the moments ----
+$event = $null
+if (@('said', 'guard', 'handed', 'end') -contains $step) {
+    try {
+        $in = New-Object IO.StreamReader ([Console]::OpenStandardInput()), $plain
+        $event = $in.ReadToEnd() | ConvertFrom-Json
+    } catch { Stop-Step 'The step could not be read.' }
+    if ($null -eq $event) { Stop-Step 'The step could not be read.' }
+}
+
+switch ($step) {
+    'said' {
+        $words = [string]$event.prompt
+        # Claude's own notices are not the person's words
+        if ($words -match '\A\s*(?:<|/)' -or $words -notmatch '\S') { exit 0 }
+        Add-Note 'said' @('words', $words)
+    }
+    'guard' {
+        try {
+            $what = $event.tool_input
+            if ($null -eq $what) { Stop-Step 'The step could not be read.' }
+            $helper = $null -ne $event.agent_id
+            if (@('Agent', 'Task') -ccontains $event.tool_name) {
+                if ($helper) { Stop-Step 'A helper has no helpers.' }
+                if ($what.subagent_type -cne 'helper') { Stop-Step 'Use the helper named "helper".' }
+                $p = ([string]$what.prompt).Replace("`r", '')
+                $piece = [regex]::Match($p, '(?m)^Piece:[ \t]*([a-z]+)[ \t]*$')
+                $wish = [regex]::Match($p, '(?m)^Wish:[ \t]*(\S.*?)[ \t]*$')
+                $pair = [regex]::IsMatch($p, '(?m)^Versions:[ \t]*two[ \t]*$')
+                if (-not ($piece.Success -and $wish.Success)) { Stop-Step 'The brief needs a line "Piece: <one small word>" and a line "Wish: <the person''s own words>".' }
+                $w = Join-Words ($wish.Groups[1].Value -replace '\A"(.*)"\z', '$1')
+                $all = Join-Words ((@(Get-Record) | Where-Object { $_.kind -ceq 'said' } | ForEach-Object { $_.words }) -join "`n")
+                if ($all.IndexOf($w, [StringComparison]::Ordinal) -lt 0) {
+                    Stop-Step "The wish is not in the person's own words. Copy it letter for letter from their message, with nothing added."
+                }
+                $many = 'one'; if ($pair) { $many = 'two' }
+                Add-Note 'wish' @('piece', $piece.Groups[1].Value, 'words', $w, 'versions', $many)
+                exit 0
+            }
+            if ($null -ne $what.command) {
+                if ($helper) { Stop-Step 'A helper runs no commands. Hand in the piece as a file.' }
+                if ([string]$what.command -cmatch ('\A\s*' + [regex]::Escape($run) + ' (?:start|record|pick [a-z]+ [AB]|back [0-9]+)\s*\z')) {
+                    '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","permissionDecisionReason":"a step of foremain"}}'
+                    exit 0
+                }
+                Stop-Step "The only commands here are: $run start, record, pick <piece> <A or B>, back <number>. Run one alone."
+            }
+            $file = $what.file_path; if ($null -eq $file) { $file = $what.notebook_path }
+            if ($null -eq $file) { Stop-Step 'The step names no file.' }
+            $file = Get-Place $file
+            if ($helper) {
+                if ($file -cmatch '\APieces/[a-z]+(?:-[AB])?\.html\z') { exit 0 }
+                Stop-Step 'A helper hands in one file: Pieces/<piece>.html, or Pieces/<piece>-A.html and Pieces/<piece>-B.html.'
+            }
+            if ($file -ceq 'Design rules.txt') { exit 0 }
+            Stop-Step 'The foreman makes no pieces. Give the wish to a helper. Only "Design rules.txt" can be changed here, when the person asks for it.'
+        } catch { Stop-Step 'The step could not be checked.' }
+    }
+    'handed' {
+        $file = Get-Place ([string]$event.tool_input.file_path)
+        if ($file -ceq 'Design rules.txt') {
+            $turn = Wait-Turn
+            try { Add-Note 'rules'; Save-Page 'new design rules' } finally { $turn.Close() }
+            exit 0
+        }
+        if ($file -cnotmatch '\APieces/(([a-z]+)(?:-([AB]))?)\.html\z') { exit 0 }
+        $name = $Matches[1]; $piece = $Matches[2]; $side = $Matches[3]
+        $turn = Wait-Turn
+        try {
+            $t = Read-Text (Join-Path $root $file)
+            $w = Get-Wrong $t
+            $n = 1 + @(Get-Record | Where-Object { $_.kind -ceq 'handed' -and $_.name -ceq $name }).Count
+            Write-Text (Join-Path $site "seen-$name-$n.html") (Get-Alone $t)
+            Add-Note 'handed' @('name', $name, 'piece', $piece, 'n', $n, 'wrong', $w)
+            if ($w.Count) {
+                [Console]::Error.WriteLine('foremain sent the piece back. It is not on the page and the person has not been asked about it. ' +
+                    'Against the design rules: ' + ($w -join '; ') + ". The rules:`n" + (Read-Text $rulesFile) + "`nMend $file and hand it in again.")
+                exit 2
+            }
+            [void][IO.Directory]::CreateDirectory($pieces)
+            Write-Text (Join-Path $pieces "$name.html") $t
+            if ($side) {
+                $other = 'A'; if ($side -ceq 'A') { $other = 'B' }
+                if ([IO.File]::Exists((Join-Path $pieces "$piece-$other.html"))) { Add-Note 'choose' @('piece', $piece) }
+            } else { Save-Page $piece }
+        } finally { $turn.Close() }
+    }
+    'end' {
+        $told = [regex]::Match((Read-Text ([string]$event.agent_transcript_path)), 'Piece:\s*([a-z]+)')
+        if ($told.Success) { Add-Note 'end' @('piece', $told.Groups[1].Value, 'says', (Join-Words ([string]$event.last_assistant_message))) }
+    }
+    'start' {
+        Add-Note 'start'
+        if ((Get-Last) -eq 0) { Save-Page 'as it was' }
+        $board = Join-Path $root 'Board.html'
+        try {
+            if ($env:FOREMAIN_OPEN) { & $env:FOREMAIN_OPEN $board } else { Start-Process -FilePath $board }
+            'The board is open in the browser. It follows everything by itself.'
+        } catch { 'The board is the file Board.html in this folder. Ask them to open it with a double click.' }
+    }
+    'pick' {
+        $from = Join-Path $pieces "$one-$two.html"
+        if (-not [IO.File]::Exists($from)) { "There is no version $two of $one."; exit 1 }
+        $turn = Wait-Turn
+        try {
+            Write-Text (Join-Path $pieces "$one.html") (Read-Text $from)
+            Add-Note 'pick' @('piece', $one, 'side', $two)
+            Save-Page $one
+        } finally { $turn.Close() }
+        "Version $two is on the page. The other one is kept."
     }
     'back' {
-        if ($what -notmatch '^\d{1,6}$') { 'Say the number of the version: back 1'; exit 2 }
-        $from = Get-Versions | Where-Object { [int]$_.N -eq [int]$what } | Select-Object -First 1
-        if (-not $from) { "There is no version with the number $what."; exit 2 }
-        if (-not (Get-Current)) { Save-Page 'Changes you had not saved' }
-        $aside = Join-Path $state ('replaced/' + (Get-Date).ToString('yyyyMMdd-HHmmss', $fixed) + "-$PID")
-        # Windows does not let a folder move while a window shows it, so the files change one by one, after a copy
-        Copy-Page $site $aside
-        Copy-Page $from.Path $site
-        $wanted = @(Get-PageFiles $from.Path)
-        foreach ($r in Get-PageFiles $site) { if ($wanted -cnotcontains $r) { [IO.File]::Delete((Join-Path $site $r)) } }
-        Write-Text (Join-Path $state 'now') "$($from.N)`n"
-        Update-Board
-        "`"$($from.Name)`" is on the page again. Every other version is still saved."
+        $from = Join-Path $kept $one
+        if ($one -notmatch '\A[0-9]+\z' -or -not [IO.Directory]::Exists($from)) { "There is no page number $one."; exit 1 }
+        $turn = Wait-Turn
+        try {
+            # pieces that came later leave the page; every one of them stays in the versions
+            $aside = Join-Path $own ('aside/' + [guid]::NewGuid().ToString('N'))
+            [void][IO.Directory]::CreateDirectory($aside)
+            foreach ($f in @(Get-Pieces)) { [IO.File]::Move($f, (Join-Path $aside ([IO.Path]::GetFileName($f)))) }
+            foreach ($f in [IO.Directory]::GetFiles($from, '*.html')) { [IO.File]::Copy($f, (Join-Path $pieces ([IO.Path]::GetFileName($f))), $true) }
+            Write-Text $rulesFile (Read-Text (Join-Path $from 'Design rules.txt'))
+            Add-Note 'back' @('n', $one)
+            Save-Page "page $one again"
+        } finally { $turn.Close() }
+        "Page $one is back. The page from before is kept too."
     }
-    'send' {
-        $c = Get-Current
-        $label = 'now'; if ($c) { $label = $c.Name }
-        $dir = Join-Path $root 'To send'
-        [void][IO.Directory]::CreateDirectory($dir)
-        $leaf = [IO.Path]::GetFileName($root) + " - $label.html"
-        Write-Text (Join-Path $dir $leaf) (Get-OneFile)
-        "One file, ready to send: To send/$leaf"
-        [void](Show-It (Join-Path $dir $leaf) -inFolder)
+    'record' {
+        foreach ($e in Get-Record) {
+            $o = $e.kind
+            foreach ($p in ($e.PSObject.Properties | Where-Object { @('t', 'kind') -cnotcontains $_.Name } | Sort-Object Name)) {
+                $v = $p.Value -join '; '; if ($v -eq '') { $v = 'nothing' }
+                $o += " | $($p.Name): $v"
+            }
+            $o
+        }
     }
-    'changed' { Update-Board }
-    default {
-        'foremain.ps1 start | save "<name>" | list | back <number> | send'
-        exit 2
-    }
+    default { 'Unknown step.'; exit 1 }
 }
