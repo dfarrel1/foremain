@@ -1,0 +1,38 @@
+/* The board's look, from foremAIn's design system (site/design/system.css): its colors, type and spacing. */
+.board { color: var(--ink); font: 17px/1.5 var(--sans); }
+.board p, .board ol, .board figure, .board h2 { margin: 0; padding: 0; }
+.board [hidden] { display: none; }
+.board q { font: 600 20px/1.35 var(--serif); display: block; }
+.board .now { display: flex; flex-wrap: wrap; gap: 4px 24px; justify-content: space-between; align-items: baseline; padding: 12px 0; border-bottom: 2px solid var(--ink); }
+.board .now .says { font-weight: 600; font-size: 20px; }
+.board .now.you .says { color: var(--accent); }
+.board .now .sum { color: var(--quiet); font-size: 15px; }
+.board .wishes { list-style: none; }
+.board .wish { padding: 16px 0; border-bottom: 1px solid var(--rule); }
+.board .state { display: flex; flex-wrap: wrap; gap: 0 10px; margin-top: 4px; font-size: 15px; color: var(--quiet); }
+.board .state b { color: var(--ink); }
+.board .wish.done .state b, .board .wish.you .state b { color: var(--accent); }
+.board .wish.back .state b, .board .wish.stuck .state b { color: var(--fail); }
+.board .moving { height: 4px; margin-top: 10px; background: var(--rule); overflow: hidden; }
+.board .moving::after { content: ""; display: block; width: 30%; height: 100%; background: var(--accent); animation: along 1.6s ease-in-out infinite alternate; }
+.board .wish.back .moving::after { background: var(--fail); }
+@keyframes along { from { transform: translateX(0); } to { transform: translateX(233%); } }
+.board .caught { margin-top: 12px; font-size: 15px; }
+.board .swatches { display: inline-flex; flex-wrap: wrap; gap: 4px; margin-left: 8px; vertical-align: -3px; }
+.board .swatches i { width: 18px; height: 18px; border: 1px solid var(--line); }
+.board .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; margin-top: 12px; }
+.board .shot { display: block; position: relative; overflow: hidden; width: 100%; border: 1px solid var(--line); background: var(--panel); }
+.board .shot.piece, .board .shot.small { aspect-ratio: 16 / 10; }
+.board .shot.page { aspect-ratio: 4 / 5; }
+.board .shot iframe { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; pointer-events: none; }
+.board .shot img { position: absolute; left: 0; top: 0; width: 100%; height: auto; }
+.board figure.no .shot { border: 2px solid var(--fail); }
+.board figcaption { font-size: 15px; color: var(--quiet); padding-top: 6px; }
+.board .choice { padding: 16px 0 24px; border-bottom: 1px solid var(--rule); }
+.board .choice .pair { margin-top: 14px; }
+.board .choice h2 { margin-bottom: 4px; font: 600 28px/1.2 var(--serif); color: var(--accent); }
+.board .choice .tell { margin-top: 12px; font-weight: 600; }
+.board .choice figcaption { font-weight: 600; color: var(--ink); font-size: 17px; }
+.board .take { width: 100%; margin-top: 8px; min-height: 44px; font: 600 17px/1.2 var(--sans); color: var(--on-accent); background: var(--accent); border: 0; border-radius: 4px; cursor: pointer; }
+.board .take:focus-visible { outline: 3px solid var(--link); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .board .moving::after { animation: none; width: 100%; opacity: .5; } }

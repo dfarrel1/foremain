@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>foremAIn for designers: design a web page by talking</title>
-<meta name="description" content="Say what you want, watch the page change, keep every version you like. For Mac, Windows and Linux.">
+<title>foremAIn: a foreman for the work you give to AI</title>
+<meta name="description" content="Ask for several things at once. foremAIn keeps each wish in your words, gives it to a helper, sends back what breaks your design rules, and asks you when there is something to choose.">
 <link rel="icon" href="../assets/brand/favicon.svg" type="image/svg+xml">
 <script>
 // the reader's computer, recognized before the page is drawn; the buttons below change it
@@ -14,8 +14,9 @@
 })();
 </script>
 <link rel="stylesheet" href="../design/system.css">
+<link rel="stylesheet" href="board.css">
 <style>
-/* this page only: the first screen with its live choice of versions, the examples, and the numbered steps */
+/* this page only: the first screen with a real run to play, who does what, the example, and the numbered steps */
 .top { display: flex; align-items: center; justify-content: space-between; padding-top: var(--s-4); padding-bottom: var(--s-4); }
 .top a { display: block; }
 .top img { width: 126px; height: auto; }
@@ -33,19 +34,8 @@
 .pick button { font: 600 var(--fs-2)/1.4 var(--sans); color: var(--ink); background: var(--panel); border: 1px solid var(--line); padding: 8px var(--s-4); min-height: 44px; cursor: pointer; }
 .pick button + button { border-left: 0; }
 .pick button[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
-.try { margin: 0; }
-.try .shot { display: block; }
-.try .shot img { display: block; width: 100%; height: auto; border: 1px solid var(--rule); }
-.try .shot[hidden] { display: none; }
-.hint { margin: 0 0 var(--s-3); font-size: var(--fs-2); color: var(--quiet); }
-.say { display: flex; flex-wrap: wrap; gap: var(--s-2); margin: 0 0 var(--s-3); }
-.say button { font: 600 var(--fs-2)/1.4 var(--sans); color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 22px; padding: 10px var(--s-4); min-height: 44px; text-align: left; cursor: pointer; }
-.say button[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .band { border-top: 1px solid var(--rule); padding: var(--s-7) 0; }
 .band .lead { font-size: var(--fs-4); line-height: 1.5; }
-.uses { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-6) var(--s-6); margin: var(--s-5) 0 0; padding: 0; list-style: none; }
-.uses img { display: block; width: 100%; height: auto; border: 1px solid var(--rule); margin-bottom: var(--s-3); }
-.uses p { margin: 0; color: var(--quiet); }
 .need { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--s-3) var(--s-5); margin: var(--s-4) 0 0; max-width: 46em; }
 .need dt { font-weight: 600; }
 .need dd { margin: 0; }
@@ -80,67 +70,110 @@
   .steps > li { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 640px) {
-  .uses { grid-template-columns: minmax(0, 1fr); }
   .need { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .need dd { margin-bottom: var(--s-3); }
   .band { padding: var(--s-6) 0; }
 }
+.first { grid-template-columns: minmax(0, 6fr) minmax(0, 7fr); align-items: start; }
+.first h1 { margin-top: var(--s-2); }
+.first .also { margin: var(--s-4) 0 0; color: var(--quiet); }
+.play { border: 1px solid var(--line); background: var(--panel); padding: var(--s-4) var(--s-5) var(--s-5); min-width: 0; }
+.play .cap { margin: 0; display: flex; justify-content: space-between; align-items: center; gap: var(--s-3); font-size: var(--fs-2); color: var(--quiet); }
+.play .cap button { flex: none; border: 0; background: none; color: var(--link); font: 600 var(--fs-2) var(--sans); min-height: 44px; padding: 0 var(--s-1); cursor: pointer; }
+.play .board .now { padding: var(--s-2) 0; }
+.play .board q { font-size: var(--fs-3); }
+.play .board .wish { padding: var(--s-3) 0; }
+.play .board .wish:last-child { border-bottom: 0; padding-bottom: 0; }
+.play .board .caught { margin-top: var(--s-2); }
+.play .board .caught .pair { max-width: 420px; margin-top: var(--s-2); }
+.play .board .choice { padding: var(--s-3) 0 var(--s-4); }
+.play .board .choice h2 { font-size: var(--fs-4); }
+.play .board .choice .pair { margin-top: var(--s-2); }
+.play .board .shot.page { aspect-ratio: 1 / 1; }
+.who { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-6); margin: var(--s-5) 0 0; }
+.who div { border-top: 2px solid var(--ink); padding-top: var(--s-3); }
+.who div:nth-child(2) { border-color: var(--accent); }
+.who h3 { margin: 0 0 var(--s-2); }
+.who ul { margin: 0; padding-left: 20px; }
+.who li { margin: 0 0 var(--s-2); }
+.tale { list-style: none; margin: var(--s-5) 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-5); }
+.tale img { display: block; width: 100%; height: auto; border: 1px solid var(--rule); }
+.tale p { margin: var(--s-3) 0 0; }
+.after { max-width: var(--measure); margin: var(--s-5) 0 0; }
+details.get { border: 1px solid var(--line); background: var(--panel); margin: var(--s-5) 0 var(--s-6); max-width: 46em; }
+details.get summary { padding: var(--s-3) var(--s-4); font-weight: 600; min-height: 48px; box-sizing: border-box; cursor: pointer; }
+details.get > div { padding: 0 var(--s-4) var(--s-4); }
+details.get .need { margin: 0 0 var(--s-4); }
+@media (max-width: 960px) {
+  .first { grid-template-columns: minmax(0, 1fr); gap: var(--s-4); }
+  .first > div:first-child { display: contents; }
+  .first h1, .first .dek { margin-bottom: 0; }
+  .first .btn { order: 2; justify-self: start; }
+  .first .also { display: none; }
+}
+@media (max-width: 760px) { .who, .tale { grid-template-columns: minmax(0, 1fr); } .play { padding: var(--s-3) var(--s-4) var(--s-4); } }
 </style>
 </head>
 <body>
 <header class="wrap top">
   <a href="../"><img class="l" src="../assets/brand/lockup-light.svg" alt="foremAIn" width="471" height="179"><img class="d" src="../assets/brand/lockup-dark.svg" alt="foremAIn" width="471" height="179"></a>
-  <a href="#start">Try it</a>
+  <a href="#start">The ten minutes</a>
 </header>
 <main>
 <section class="wrap first">
   <div>
-    <h1>Design a web page by talking, and keep every version you like</h1>
-    <p class="dek">You write what you want in plain words. Claude, an AI assistant, changes the page while you watch. foremAIn saves your versions, lines them up side by side and puts any of them back.</p>
-    <div class="pick"><span>Your computer</span><div role="group" aria-label="Your computer"><button type="button" data-os="mac" aria-pressed="true">Mac</button><button type="button" data-os="win" aria-pressed="false">Windows</button><button type="button" data-os="linux" aria-pressed="false">Linux</button></div></div>
-    <a class="btn primary" href="#start">Try it yourself</a>
+    <h1>A foreman for the work you give to AI</h1>
+    <p class="dek">You ask Claude, an AI, for several things at once. foremAIn keeps every wish in your own words, gives each to its own helper, sends back what breaks your design rules, and asks you only when there is something to choose.</p>
+    <a class="btn primary" href="#start">Try it in ten minutes</a>
+    <p class="also">You direct. You need no programming.</p>
   </div>
-  <figure class="try">
-    <p class="hint">The website of a small bakery. Press a sentence to see what it does:</p>
-    <div class="say" role="group" aria-label="Say one of these">
-      <button type="button" data-shot="warm" aria-pressed="true">“Make it warmer and calmer, with a big photo on top.”</button>
-      <button type="button" data-shot="before" aria-pressed="false">“Go back to the first version.”</button>
+  <div class="play">
+    <p class="cap"><span>Three wishes for a bakery's website. A real run, shortened.</span><button type="button" id="again">Play again</button></p>
+    <div class="board" id="play">
+      <div data-part="now"></div>
+      <div data-part="choice" aria-live="polite"></div>
+      <div data-part="page"></div>
+      <div data-part="wishes"></div>
     </div>
-    <picture class="shot" id="warm"><source media="(prefers-color-scheme: dark)" srcset="pics/board-warm-dark.webp"><img src="pics/board-warm.webp" width="1200" height="750" alt="The website of a bakery with a big photo of bread across the top, a cream background and brown letters. Below it, two saved versions: First version and Warm and calm."></picture>
-    <picture class="shot" id="before" hidden><source media="(prefers-color-scheme: dark)" srcset="pics/board-back-dark.webp"><img src="pics/board-back.webp" width="1200" height="750" alt="The same website in its first version: a blue bar, a large headline and a small photo. Both saved versions stand below it."></picture>
-  </figure>
+  </div>
 </section>
 
 <section class="band">
   <div class="wrap">
-    <h2>Made by talking to Claude, with foremAIn</h2>
-    <ul class="uses">
-      <li><img data-theme="neutral" src="pics/ex-shop.webp" width="1000" height="625" alt="The website of Oak Street Bakery with a big photo of bread, croissants and a cake"><h3><a href="#start">A website for a small shop</a></h3><p>A bakery's page with a new look. You make this one below.</p></li>
-      <li><img data-theme="neutral" src="pics/ex-book.webp" width="1000" height="625" alt="Picture book cover: a boy in striped pajamas climbs into the mouth of a huge yellow patchwork dinosaur under a full moon"><h3><a href="https://dfarrel1.github.io/monstermind/disguises/">A picture book</a></h3><p>Its pages move, play music, and react when you touch them.</p></li>
-      <li><img data-theme="neutral" src="pics/ex-system.webp" width="1000" height="625" alt="A page that lists everything drawn for the picture book, from the whole world down to a single page"><h3><a href="https://dfarrel1.github.io/monstermind/disguises/design/">The picture book's whole look</a></h3><p>Characters, places, colors and sounds of the picture book, all in one place.</p></li>
-      <li><img data-theme="neutral" src="pics/ex-colors.webp" width="1000" height="625" alt="A page of color swatches, the light set beside the dark set"><h3><a href="https://dfarrel1.github.io/foremain/design/">A design system</a></h3><p>Colors, type and building blocks, in light and dark. This page is made from it.</p></li>
-    </ul>
+    <h2>Who does what</h2>
+    <div class="who">
+      <div><h3>You</h3><ul><li>Say what you want, several things at once.</li><li>Set the design rules: colors, typefaces, smallest letters.</li><li>Choose, when there is something to choose.</li></ul></div>
+      <div><h3>The foreman: foremAIn</h3><ul><li>Writes down each wish exactly as you said it.</li><li>Gives each wish to a helper of its own.</li><li>Holds every piece against your design rules and sends back what breaks them.</li><li>Shows you what is done, what is open, and why.</li></ul></div>
+      <div><h3>The helpers: Claude</h3><ul><li>Make one piece each, all at the same time.</li><li>Mend a piece when it is sent back.</li><li>Say so when something is missing.</li></ul></div>
+    </div>
+  </div>
+</section>
+
+<section class="band">
+  <div class="wrap">
+    <h2>How a picture book got its clumsiest character</h2>
+    <p class="lead">A picture book is being made this way, by one person who directs. One of the wishes was a new friend for the boy: always happy to see you, always bumping into things.</p>
+    <ol class="tale">
+      <li><img src="pics/tale-1.webp" width="800" height="447" alt="A boy in striped pajamas laughs with a round toy in a purple cap; a pink worrier and a man in a red coat stand beside them"><p><b>The wish.</b> Like this one, but with a funnier face: sturdy, brave, a little lost.</p></li>
+      <li><img src="pics/tale-2.webp" width="800" height="447" alt="The same scene; the toy now has a wide head, eyes far apart and a huge grin"><p><b>The choice, left.</b> A helper drew two new heads. Both came painted into the same scene, beside the friends they had to fit.</p></li>
+      <li><img src="pics/tale-3.webp" width="800" height="447" alt="The same scene; the toy now has a heavy head and one long violet eyebrow"><p><b>The choice, right.</b> The one with the long eyebrow was chosen. It is called Wallop, and it is in the book.</p></li>
+    </ol>
+    <p class="after">When the first page with Wallop came in, the foreman sent it back: Wallop fell over, and a toy truck hid the face. While that was mended, other helpers went on with the music and with other pages.</p>
   </div>
 </section>
 
 <section class="band" id="start">
   <div class="wrap">
-    <h2>Try it yourself</h2>
-    <p class="lead">You give a bakery's website a new look, go back to the old one, bring the new one back, and end with a file you can send to somebody.</p>
+    <h2>Your first ten minutes</h2>
+    <p class="lead">You run the bakery's website from the top of this page yourself, with your own computer, a real foreman and real helpers.</p>
     <div class="pick" style="margin-top: 24px"><span>Your computer</span><div role="group" aria-label="Your computer"><button type="button" data-os="mac" aria-pressed="true">Mac</button><button type="button" data-os="win" aria-pressed="false">Windows</button><button type="button" data-os="linux" aria-pressed="false">Linux</button></div></div>
-    <dl class="need">
-      <dt class="for mac">A Mac</dt><dd class="for mac">With macOS 13 or newer.</dd>
-      <dt class="for win">A Windows computer</dt><dd class="for win">With Windows 10 or 11.</dd>
-      <dt class="for linux">A Linux computer</dt><dd class="for linux">With Ubuntu 22.04 or newer, or Debian 12 or newer. On another Linux you use Claude in the terminal; step 1 says how.</dd>
-      <dt>The Claude app</dt><dd><a href="https://claude.com/download">Free to download</a> from its maker, Anthropic.</dd><!-- no-personal: allow (the maker's public pages) -->
-      <dt>A paid Claude plan</dt><dd>Pro is enough. It costs $20 a month, or $17 a month if you pay for a year, before tax. <a href="https://claude.com/pricing">See the plans</a>.</dd><!-- no-personal: allow (the maker's public pages) -->
-      <dt>foremAIn</dt><dd>Free. It is the part that keeps your versions, and it comes inside the starter folder.</dd>
-    </dl>
-  </div>
-  <div class="wrap">
-    <ol class="steps" style="margin-top: 32px">
-      <li class="words"><div>
-        <h3>1. Get Claude <span>skip this if you have it</span></h3>
+    <details class="get"><summary>The helpers are Claude. If you do not have Claude yet, get it here</summary><div>
+      <dl class="need">
+        <dt>The Claude app</dt><dd><a href="https://claude.com/download">Free to download</a> from its maker, Anthropic. <span class="for mac">It needs macOS 13 or newer.</span><span class="for win">It needs Windows 10 or 11.</span><span class="for linux">It needs Ubuntu 22.04 or newer, or Debian 12 or newer.</span></dd><!-- no-personal: allow (the maker's public pages) -->
+        <dt>A paid Claude plan</dt><dd>Pro is enough. It costs $20 a month, or $17 a month if you pay for a year, before tax. <a href="https://claude.com/pricing">See the plans</a>.</dd><!-- no-personal: allow (the maker's public pages) -->
+        <dt>foremAIn</dt><dd>Free. It comes inside the bakery folder.</dd>
+      </dl>
+      
         <ol class="for mac">
           <li><a href="https://claude.com/download">Download the Claude app</a> for macOS. Open the file you downloaded and follow it until Claude is in your Applications.</li><!-- no-personal: allow (the maker's public pages) -->
           <li>Open Claude and sign in with the account that has your paid plan.</li>
@@ -156,27 +189,29 @@
           <div class="line"><q class="cmd">sudo apt install -y ./claude-desktop_*.deb</q><button type="button">Copy</button></div>
           <p>Then open Claude from your applications and sign in with the account that has your paid plan. The lines come from <a href="https://code.claude.com/docs/en/desktop-linux">Claude's own page for Linux</a>.</p><!-- no-personal: allow (the maker's public pages) -->
           <details><summary>Fedora, Arch or another Linux</summary>
-            <p>Do step 2 first. Then paste these two lines into the Terminal. The first one installs Claude, the second one opens it in the starter folder. Sign in when it asks, and say yes when it asks whether you trust the folder. Then skip step 3: the Terminal is your message box. foremAIn needs two small programs, perl and diffutils, which most Linux desktops already have.</p>
+            <p>Do step 1 below first. Then paste these two lines into the Terminal. The first one installs Claude, the second one opens it in the starter folder. Sign in when it asks, and say yes when it asks whether you trust the folder. Then skip step 2: the Terminal is your message box. foremAIn needs two small programs, perl and diffutils, which most Linux desktops already have.</p>
             <div class="line"><q class="cmd">curl -fsSL https://claude.ai/install.sh | bash</q><button type="button">Copy</button></div><!-- no-personal: allow (the maker's public pages) -->
             <div class="line"><q class="cmd">cd "$HOME/Downloads/Oak Street Bakery" &amp;&amp; "$HOME/.local/bin/claude"</q><button type="button">Copy</button></div>
           </details>
         </div>
-      </div></li>
+    </div></details>
+    <ol class="steps">
       <li class="words"><div>
-        <h3>2. Get the starter folder</h3>
-        <p class="for mac linux"><a class="btn primary" href="bakery-mac-linux.zip" download="Oak Street Bakery.zip">Download the starter folder</a></p>
-        <p class="for win"><a class="btn primary" href="bakery-windows.zip" download="Oak Street Bakery.zip">Download the starter folder</a></p>
+        <h3>1. Get the bakery folder</h3>
+        
+        <p class="for mac linux"><a class="btn primary" href="bakery-mac-linux.zip" download="Oak Street Bakery.zip">Download the bakery folder</a></p>
+        <p class="for win"><a class="btn primary" href="bakery-windows.zip" download="Oak Street Bakery.zip">Download the bakery folder</a></p>
         <p class="for mac">Your Downloads now has a folder called <b>Oak Street Bakery</b>. If you see “Oak Street Bakery.zip” instead, double-click it.</p>
         <p class="for win">Open your Downloads. Right-click <b>Oak Street Bakery</b>, choose <b>Extract All…</b> and then <b>Extract</b>. A second Oak Street Bakery appears: a plain yellow folder, without a zipper on it. That is the one you need.</p>
         <p class="for linux">Open your Downloads. Right-click <b>Oak Street Bakery.zip</b> and choose <b>Extract</b> or <b>Extract Here</b>. Now you have a folder called <b>Oak Street Bakery</b>.</p>
       </div></li>
       <li><div>
-        <h3>3. Open the folder in Claude</h3>
+        <h3>2. Open the folder in Claude</h3>
         <ol>
           <li>In Claude, click <b>Code</b> at the top of the sidebar. You will not write any code: it is the part of Claude that can work in a folder.</li>
           <li>Beside the message box is a row of small menus. If one of them says <b>Cloud</b>, change it to <b>Local</b>, so that Claude works with the folder on your own computer. If none says Cloud, go on.</li>
           <li>Open the menu next to it, the one that names a folder or a project, and choose <b>Open folder</b>. Pick <b>Oak Street Bakery</b> in your Downloads.</li>
-          <li>If you are asked whether you trust this folder, or whether Claude may use your Downloads, say yes. The folder holds the bakery's page and foremAIn, nothing else.</li>
+          <li>If you are asked whether you trust this folder, or whether Claude may use your Downloads, say yes. The folder holds the bakery's page, the board and foremAIn, nothing else.</li>
         </ol>
         </div>
         <figure class="menus" role="img" aria-label="A drawing of the message box with two small menus beneath it: Local, and the one for the folder, which is open and shows Open folder.">
@@ -185,43 +220,35 @@
           <figcaption>A drawing. In your Claude the menus may stand above the message box, or in the other order.</figcaption>
         </figure>
       </li>
-      <li>
-        <div>
-          <h3>4. Type “Start” <span>a few seconds</span></h3>
-          <p>Type this into the message box and press Enter:</p>
-          <div class="line"><q>Start</q><button type="button">Copy</button></div>
-          <p>Your browser opens a page we call the board. It shows the bakery's page, large, and your saved versions in a row below it. So far there is one, called First version. <span class="for mac">If your Mac asks whether to open it, click <b>Open</b>.</span><span class="for win">If Windows asks which program should open it, choose your browser.</span> Put the board and Claude side by side.</p>
-        </div>
-        <picture><source media="(prefers-color-scheme: dark)" srcset="pics/step-start-dark.webp"><img src="pics/step-start.webp" width="1200" height="750" alt="The board with the bakery's page and one saved version, First version"></picture>
-      </li>
-      <li>
-        <div>
-          <h3>5. Give it a new look <span>about half a minute</span></h3>
-          <div class="line"><q>Make it warmer and calmer, with a big photo on top.</q><button type="button">Copy</button></div>
-          <p>The board changes by itself, and the first version stays saved. Your page will look a little different from this picture. If something bothers you, say so: “The headline should be bigger.”</p>
-        </div>
-        <picture><source media="(prefers-color-scheme: dark)" srcset="pics/step-change-dark.webp"><img src="pics/step-change.webp" width="1200" height="750" alt="The board with the new look, a big photo of bread on top, marked Not saved yet, beside the saved First version"></picture>
-      </li>
-      <li>
-        <div>
-          <h3>6. Save it, go back, bring it back <span>a few seconds each</span></h3>
-          <p>Say these one after the other, and watch the board each time:</p>
-          <div class="line"><q>Save this.</q><button type="button">Copy</button></div>
-          <div class="line"><q>Go back to the first version.</q><button type="button">Copy</button></div>
-          <div class="line"><q>Bring the warm version back.</q><button type="button">Copy</button></div>
-          <p>Both versions stay in the row. Click one to look at it without changing anything. If you go back before you have saved, foremAIn first keeps what was there, as a version of its own.</p>
-        </div>
-        <picture><source media="(prefers-color-scheme: dark)" srcset="pics/board-back-dark.webp"><img src="pics/board-back.webp" width="1200" height="750" alt="The board with the first version back in place and Warm and calm still in the row"></picture>
-      </li>
-      <li>
-        <div>
-          <h3>7. Send it to somebody <span>a few seconds</span></h3>
-          <div class="line"><q>Give me a file I can send.</q><button type="button">Copy</button></div>
-          <p><span class="for mac">The Finder shows you one file, in a folder called “To send”.</span><span class="for win">Windows shows you one file, in a folder called “To send”.</span><span class="for linux">A folder called “To send” opens, with one file in it.</span> The whole page is inside, photo included. Send it by mail. It opens in any browser.</p>
-          <p>Next, make it yours: “Turn this into a page for my own shop. Ask me what it should say.” Say “Save this” whenever you like what you see. Put your own photos into the folder called Website and tell Claude that they are there.</p>
-        </div>
-        <img data-theme="neutral" src="pics/step-send.webp" width="1200" height="750" alt="The finished bakery page open in a browser">
-      </li>
+      <li><div>
+        <h3>3. Say “Start”</h3>
+        <div class="line"><q>Start</q><button type="button">Copy</button></div>
+        <p>Type it into Claude's message box and press Enter. The board opens in your browser, with the bakery's page as it is now. Put the two windows side by side.</p>
+      </div><picture><source media="(prefers-color-scheme: dark)" srcset="pics/board-ready-dark.webp"><img src="pics/board-ready.webp" width="1100" height="640" loading="lazy" alt="The board: ready for your wishes, and the bakery's plain page"></picture></li>
+      <li><div>
+        <h3>4. Send three wishes at once</h3>
+        <div class="line"><q>Show our opening hours so big that nobody misses them. Put the price list from the printer on the page, just as it is. And make me two different tops for the page, with the photo, so I can choose.</q><button type="button">Copy</button></div>
+        <p>Watch the board. Your three wishes stand there in your own words, each with its helper, all at work at the same time. It takes less than a minute.</p>
+        <p>The printer's price list has tiny letters and the printer's blue. The bakery's design rules allow neither, so foremAIn sends it back, and the helper mends it.</p>
+      </div><picture><source media="(prefers-color-scheme: dark)" srcset="pics/board-work-dark.webp"><img src="pics/board-work.webp" width="1100" height="760" loading="lazy" alt="The board: the opening hours are done, the price list was sent back, the helper for the top is at work"></picture></li>
+      <li><div>
+        <h3>5. Choose</h3>
+        <p>Two tops for the page stand side by side on the board. Tell Claude which one you like:</p>
+        <div class="line"><q>The left one</q><button type="button">Copy</button></div>
+        <p>It goes on the page. The other one is kept.</p>
+      </div><picture><source media="(prefers-color-scheme: dark)" srcset="pics/board-choose-dark.webp"><img src="pics/board-choose.webp" width="1100" height="620" loading="lazy" alt="The board asks: Which one? Two tops for the bakery's page side by side"></picture></li>
+      <li><div>
+        <h3>6. Ask what is open</h3>
+        <div class="line"><q>What is open?</q><button type="button">Copy</button></div>
+        <p>The board shows what you asked for, what was done and what was sent back on the way.</p>
+      </div><picture><source media="(prefers-color-scheme: dark)" srcset="pics/board-done-dark.webp"><img src="pics/board-done.webp" width="1100" height="900" loading="lazy" alt="The board: three asked, three done, none open, beside the finished page"></picture></li>
+      <li class="words"><div>
+        <h3>7. Now your own wishes</h3>
+        <p>Send two or three together, in your own words. For example:</p>
+        <div class="line"><q>Make our green a little brighter. And write under the prices that we bake birthday cakes to order.</q><button type="button">Copy</button></div>
+        <p>The green belongs to the design rules. They stand in the folder as “Design rules”: a short text with the colors, the typefaces and the smallest letters. When you change them, the whole page follows.</p>
+        <p>You can always say “Go back to how the page was before”. Every state of the page is kept.</p>
+      </div></li>
     </ol>
   </div>
 </section>
@@ -229,56 +256,93 @@
 <section class="band">
   <div class="wrap">
     <h2>When you are stuck</h2>
-    <p class="lead">Say this first. It works at any moment:</p>
-    <div class="stuck">
-      <div class="line"><q>Stop. What happened, and is my work safe? Tell me without technical words.</q><button type="button">Copy</button></div>
-      <dl>
-        <dt>Claude shows no Code, or asks you to upgrade</dt><dd>You are signed in with an account that has no paid plan. Sign in with the other one, or <a href="https://claude.com/pricing">choose a plan</a>.</dd><!-- no-personal: allow (the maker's public pages) -->
-        <dt>The board does not open</dt><dd>Open the folder Oak Street Bakery in your Downloads and double-click <b>Board.html</b>.</dd>
-        <dt>Claude does not know what “Start” means</dt><dd>It is looking at another folder. Do step 3 again and pick the folder that has Board.html in it.</dd>
-        <dt class="for win">Claude says that Git is required</dt><dd class="for win">Your Claude app is an older one. <a href="https://claude.com/download">Download it again</a> and open the new file. Git is a tool for programmers. You do not need it.</dd><!-- no-personal: allow (the maker's public pages) -->
-        <dt>Claude asks whether it may do something</dt><dd>Read the sentence and press <b>Allow</b> if it is about this folder. If you are unsure, ask: “What happens if I say no?”</dd>
-        <dt>You do not like what you see</dt><dd>“Go back to the last version I saved.”</dd>
-        <dt>You closed Claude</dt><dd>Open the same folder again and say: “Where were we?”</dd>
-      </dl>
-    </div>
+    <dl class="stuck">
+      <dt>Claude asks for permission</dt><dd>Say yes. In this folder it can only make pieces for the page and change the design rules, and foremAIn refuses everything else.</dd>
+      <dt>The board did not open</dt><dd>Open the bakery folder and double-click “Board”.</dd>
+      <dt>A wish says “Still open”</dt><dd>The board says what is missing. Answer it in Claude, or send the wish again.</dd>
+      <dt>Something looks wrong</dt><dd>Say to Claude: “What happened, and is my work safe?”</dd>
+    </dl>
   </div>
 </section>
 
 <section class="band">
   <div class="wrap">
-    <h2>Three questions for you</h2>
-    <p class="lead">Please send your answers to the person who gave you this link. A few words each are plenty.</p>
+    <h2>Tell the person who sent you this page</h2>
     <ol class="ask">
-      <li>Where did you stop or hesitate, and what was on the screen?</li>
-      <li>When you went back to the first version, were you sure that the new look was safe? What made you sure, or unsure?</li>
-      <li>Which piece of your own work would you try this on, and what would it have to do for that?</li>
+      <li>Where did you stop or hesitate?</li>
+      <li>What did the foreman do for you that you would otherwise have done yourself?</li>
+      <li>What would you give it to do next?</li>
     </ol>
   </div>
 </section>
 </main>
-<footer class="wrap end"><a href="../">foremAIn</a><a href="https://github.com/dfarrel1/foremain">The project on GitHub</a></footer>
+<footer class="wrap end"><a href="../">foremAIn</a><a href="../design/">Design system</a></footer>
+<script src="board.js"></script>
 <script>
-"use strict";
-const root = document.documentElement;
-const pick = os => {
-  root.dataset.os = os;
-  document.querySelectorAll(".pick button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.os === os)));
-};
-document.querySelectorAll(".pick button").forEach(b => b.addEventListener("click", () => pick(b.dataset.os)));
-pick(root.dataset.os);
-document.querySelectorAll("[data-shot]").forEach(b => b.addEventListener("click", () => {
-  document.querySelectorAll("[data-shot]").forEach(x => {
-    x.setAttribute("aria-pressed", String(x === b));
-    document.getElementById(x.dataset.shot).hidden = x !== b;
+(function () {
+  var root = document.documentElement;
+  function os(name) {
+    root.dataset.os = name;
+    document.querySelectorAll("button[data-os]").forEach(function (b) { b.setAttribute("aria-pressed", b.dataset.os === name); });
+  }
+  var ua = navigator.userAgent;
+  os(/Windows/.test(ua) ? "win" : /Linux|X11/.test(ua) && !/Android/.test(ua) ? "linux" : "mac");
+  document.querySelectorAll("button[data-os]").forEach(function (b) { b.onclick = function () { os(b.dataset.os); }; });
+
+  document.querySelectorAll(".line button").forEach(function (b) {
+    b.onclick = function () {
+      var q = b.previousElementSibling, words = q.textContent;
+      function mark() { var r = document.createRange(); r.selectNodeContents(q); var s = getSelection(); s.removeAllRanges(); s.addRange(r); b.textContent = "Marked"; }
+      if (navigator.clipboard) navigator.clipboard.writeText(words).then(function () { b.textContent = "Copied"; }, mark); else mark();
+      setTimeout(function () { b.textContent = "Copy"; }, 2000);
+    };
   });
-}));
-document.querySelectorAll(".line button").forEach(b => b.addEventListener("click", async () => {
-  const q = b.previousElementSibling;
-  try { await navigator.clipboard.writeText(q.textContent); b.textContent = "Copied"; }
-  catch { getSelection().selectAllChildren(q); b.textContent = "Selected"; }
-  setTimeout(() => { b.textContent = "Copy"; }, 1600);
-}));
+
+  /* what happened in one real run, in its order */
+  var run = [
+  {"kind": "wish", "piece": "hours", "words": "Show our opening hours so big that nobody misses them.", "versions": "one"},
+  {"kind": "wish", "piece": "prices", "words": "Put the price list from the printer on the page, just as it is.", "versions": "one"},
+  {"kind": "wish", "piece": "top", "words": "And make me two different tops for the page, with the photo, so I can choose.", "versions": "two"},
+  {"kind": "handed", "name": "hours", "piece": "hours", "n": "1", "wrong": []},
+  {"kind": "handed", "name": "top-A", "piece": "top", "n": "1", "wrong": []},
+  {"kind": "handed", "name": "prices", "piece": "prices", "n": "1", "wrong": ["color #0072ce is not one of the bakery's colors", "color #58595b is not one of the bakery's colors", "color #ffffff is not one of the bakery's colors", "color #cfd6dd is not one of the bakery's colors", "color #e4002b is not one of the bakery's colors", "the typeface Arial is not one of the bakery's", "letters of 11, and the smallest allowed is 16", "letters of 14, and the smallest allowed is 16"]},
+  {"kind": "handed", "name": "top-B", "piece": "top", "n": "1", "wrong": ["color #3b2416 is not one of the bakery's colors", "color #fff8ec is not one of the bakery's colors"]},
+  {"kind": "handed", "name": "top-B", "piece": "top", "n": "2", "wrong": ["color #fff8ec is not one of the bakery's colors"]},
+  {"kind": "handed", "name": "top-B", "piece": "top", "n": "3", "wrong": []},
+  {"kind": "choose", "piece": "top"},
+  {"kind": "handed", "name": "prices", "piece": "prices", "n": "2", "wrong": []}
+  ];
+  var alts = { "seen-prices-1": "The printer's price list: tiny letters, blue and red", "seen-prices-2": "The same price list in the bakery's colors, with larger letters", "seen-top-A-1": "The bakery's name above a wide photo of bread", "seen-top-B-3": "The photo of bread on the left, the bakery's name in light letters on dark brown beside it" };
+  var chosen = null, shown = 0, timer = 0;
+  function shot(name, kind, words) {
+    var box = document.createElement("span"), img = document.createElement("img");
+    box.className = "shot " + kind;
+    if (kind === "page") name = "page-" + chosen;
+    img.src = "pics/run/" + name + ".webp";
+    img.alt = alts[name] || words;
+    box.appendChild(img);
+    return box;
+  }
+  var board = Board(document.getElementById("play"), { shot: shot, pick: function (side) {
+    chosen = side;
+    board.set(run.concat({ kind: "pick", piece: "top", side: side }, { kind: "page", n: "4" }));
+  } });
+  function next() {
+    shown++;
+    board.set(run.slice(0, shown));
+    if (shown < run.length) timer = setTimeout(next, run[shown - 1].kind === "wish" ? 700 : run[shown - 1].wrong && run[shown - 1].wrong.length ? 2200 : 1100);
+  }
+  function play() {
+    clearTimeout(timer);
+    chosen = null;
+    shown = 0;
+    board.clear();
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) { shown = run.length; board.set(run); }
+    else timer = setTimeout(next, 500);
+  }
+  document.getElementById("again").onclick = play;
+  play();
+})();
 </script>
 </body>
 </html>

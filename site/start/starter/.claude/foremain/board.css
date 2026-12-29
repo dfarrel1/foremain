@@ -22,14 +22,15 @@
 .board .swatches i { width: 18px; height: 18px; border: 1px solid var(--line); }
 .board .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; margin-top: 12px; }
 .board .shot { display: block; position: relative; overflow: hidden; width: 100%; border: 1px solid var(--line); background: var(--panel); }
-.board .shot.piece { aspect-ratio: 16 / 10; }
+.board .shot.piece, .board .shot.small { aspect-ratio: 16 / 10; }
 .board .shot.page { aspect-ratio: 4 / 5; }
 .board .shot iframe { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; pointer-events: none; }
 .board .shot img { position: absolute; left: 0; top: 0; width: 100%; height: auto; }
 .board figure.no .shot { border: 2px solid var(--fail); }
 .board figcaption { font-size: 15px; color: var(--quiet); padding-top: 6px; }
 .board .choice { padding: 16px 0 24px; border-bottom: 1px solid var(--rule); }
-.board .choice h2 { font: 600 28px/1.2 var(--serif); color: var(--accent); }
+.board .choice .pair { margin-top: 14px; }
+.board .choice h2 { margin-bottom: 4px; font: 600 28px/1.2 var(--serif); color: var(--accent); }
 .board .choice .tell { margin-top: 12px; font-weight: 600; }
 .board .choice figcaption { font-weight: 600; color: var(--ink); font-size: 17px; }
 .board .take { width: 100%; margin-top: 8px; min-height: 44px; font: 600 17px/1.2 var(--sans); color: var(--on-accent); background: var(--accent); border: 0; border-radius: 4px; cursor: pointer; }

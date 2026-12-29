@@ -86,14 +86,15 @@ function Board(root, options) {
     if (w.back.length) {
       var d = el("div", "caught"), first = w.back[0], fixed = w.good[first.name];
       var p = el("p", "");
-      p.appendChild(el("b", "", "foremain sent back what came in. "));
+      p.appendChild(el("b", "", "foremAIn sent back what came in" + (w.back.length > 1 ? " " + w.back.length + " times" : "") + ". "));
       p.appendChild(findings(first.wrong));
       d.appendChild(p);
-      var pair = el("div", "pair");
-      pair.appendChild(figure("seen-" + first.name + "-" + first.n, "piece", "Came in, sent back", "no"));
-      if (fixed) pair.appendChild(figure("seen-" + fixed.name + "-" + fixed.n, "piece", "Mended"));
-      d.appendChild(pair);
       li.appendChild(d);
+      if (w.two) return li;    /* the two to choose from are shown large, above */
+      var pair = el("div", "pair");
+      pair.appendChild(figure("seen-" + first.name + "-" + first.n, "small", "Came in, sent back", "no"));
+      if (fixed) pair.appendChild(figure("seen-" + fixed.name + "-" + fixed.n, "small", "Mended"));
+      d.appendChild(pair);
     }
     return li;
   }
@@ -101,7 +102,7 @@ function Board(root, options) {
   function choice(w) {
     var s = el("section", "choice");
     s.appendChild(el("h2", "", "Which one?"));
-    s.appendChild(el("q", "", w.words));
+    if (!options.pick) s.appendChild(el("q", "", w.words));
     var pair = el("div", "pair");
     ["A", "B"].forEach(function (side) {
       var words = side === "A" ? "The left one" : "The right one", h = w.good[w.piece + "-" + side];
@@ -150,7 +151,7 @@ function Board(root, options) {
     });
     part("choice", you ? you.piece + you.t : "", function () { return you ? choice(you) : null; });
     var list = root.querySelector("[data-part=wishes] ol");
-    if (!list || drawn.count > all.length) {
+    if (!list || !drawn.rows || drawn.count > all.length) {
       var place = root.querySelector("[data-part=wishes]");
       place.textContent = "";
       list = el("ol", "wishes");

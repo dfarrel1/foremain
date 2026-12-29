@@ -20,7 +20,7 @@ it names, with Edit or Write, until it is accepted. Then you are done.
 
 - Start every selector with `.<piece>` (for two versions `.<piece>`, too), so that nothing else on the page changes.
 - The page already sets the typefaces, the paper color and a centered width. The piece fills that width.
-- It also has to work on a phone: 360 wide, one column.
+- It also has to work on a phone: 360 wide, one column. Very large letters: at most 11vw, so that nothing is cut off.
 - The photo is `bakery.jpg` (1376 by 768: loaves, croissants and a cake on the counter). There is no other picture.
 - The shop: Oak Street Bakery, 12 Oak Street. Open every day, 7 am to 2 pm. Fresh bread and cakes, baked every morning.
   Invent no other facts, prices or offers.

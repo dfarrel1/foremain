@@ -23,7 +23,7 @@
 body { margin: 0; background: var(--paper); }
 .board { max-width: 1200px; margin: 0 auto; padding: 16px 20px 48px; }
 h1 { font: 600 28px/1.2 var(--serif); margin: 0 0 8px; }
-.first { padding: 16px 0; max-width: 60ch; }
+.board .first { padding: 16px 0; max-width: 60ch; }
 @media (min-width: 900px) { .two { display: grid; grid-template-columns: 1.2fr 1fr; gap: 40px; align-items: start; } [data-part=page] { position: sticky; top: 16px; padding-top: 16px; } }
 @media (max-width: 899px) { [data-part=page] { padding-top: 24px; } }
 </style>
@@ -42,7 +42,7 @@ function foremain(e) { coming.push(e); }
 var pages = 0;
 /* the real page in a small window, drawn at the width of a laptop */
 function shot(name, kind, words) {
-  var box = document.createElement("span"), f = document.createElement("iframe"), wide = kind === "page" ? 1100 : 900;
+  var box = document.createElement("span"), f = document.createElement("iframe"), wide = { page: 1100, piece: 900, small: 560 }[kind];
   box.className = "shot " + kind;
   f.src = "Website/" + name + ".html?" + (++pages);
   f.title = words;

@@ -74,8 +74,8 @@ function Get-Rules {
     $r = @{ order = @(); color = @{}; headlines = ''; text = ''; small = 16 }
     foreach ($l in ((Read-Text $rulesFile) -split '\r?\n')) {
         if ($l -cmatch '\A\s*([a-z]+)\s+(#[0-9a-fA-F]{6})\b') { $r.order += , @($Matches[1], $Matches[2].ToLower()); $r.color[$Matches[2].ToLower()] = 1 }
-        elsif ($l -match '\A\s*(Headlines|Text)\s*:\s*(.+?)\s*\z') { $r[$Matches[1].ToLower()] = $Matches[2] }
-        elsif ($l -match '\A\s*Smallest letters\s*:\s*([0-9]+)') { $r.small = [int]$Matches[1] }
+        elseif ($l -match '\A\s*(Headlines|Text)\s*:\s*(.+?)\s*\z') { $r[$Matches[1].ToLower()] = $Matches[2] }
+        elseif ($l -match '\A\s*Smallest letters\s*:\s*([0-9]+)') { $r.small = [int]$Matches[1] }
     }
     $r
 }
@@ -114,7 +114,7 @@ function Get-Wrong([string]$t) {
         }
         $f = $null
         if ($which -eq '-family') { $f = $v }
-        elsif ($which -eq '') { $n = [regex]::Match($v, '(?:px|pt|em|%)\S*\s+(.+)', $any); if ($n.Success) { $f = $n.Groups[1].Value } }
+        elseif ($which -eq '') { $n = [regex]::Match($v, '(?:px|pt|em|%)\S*\s+(.+)', $any); if ($n.Success) { $f = $n.Groups[1].Value } }
         if ($f -and $f -notmatch '\A\s*(?:var\(|inherit)') {
             $first = Join-Words ([regex]::Match($f, '\A\s*["'']?([^"'',]+)').Groups[1].Value)
             $ok = $false
