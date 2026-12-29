@@ -4,7 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 F, kind = os.path.abspath(sys.argv[1]), sys.argv[2]
 cmd = ['perl', '.claude/foremain/foremain.pl'] if kind == 'pl' else ['powershell', '-NoProfile', '-File', '.claude/foremain/foremain.ps1']
 run = 'perl .claude/foremain/foremain.pl' if kind == 'pl' else 'powershell -NoProfile -ExecutionPolicy Bypass -File .claude/foremain/foremain.ps1'
-env = dict(os.environ, CLAUDE_PROJECT_DIR=F, FOREMAIN_OPEN='/bin/true')
+env = dict(os.environ, CLAUDE_PROJECT_DIR=F, FOREMAIN_OPEN=os.environ.get('FOREMAIN_OPEN', '/bin/true'))
 bad = n = 0
 def go(step, ev=None, *a):
     r = subprocess.run(cmd + [step, *a], cwd=F, env=env, input=json.dumps(ev) if ev is not None else '', text=True, capture_output=True)

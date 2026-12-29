@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="en" data-os="mac">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>foremAIn for designers: design a web page by talking</title>
+<meta name="description" content="Say what you want, watch the page change, keep every version you like. For Mac, Windows and Linux.">
+<link rel="icon" href="../assets/brand/favicon.svg" type="image/svg+xml">
+<script>
+// the reader's computer, recognized before the page is drawn; the buttons below change it
+(() => {
+  const a = navigator.userAgent, p = (navigator.userAgentData || {}).platform || navigator.platform || "";
+  document.documentElement.dataset.os = /android/i.test(a) ? "win" : /win/i.test(p) ? "win" : /linux|x11/i.test(p) ? "linux" : "mac";
+})();
+</script>
+<link rel="stylesheet" href="../design/system.css">
+<style>
+/* this page only: the first screen with its live choice of versions, the examples, and the numbered steps */
+.top { display: flex; align-items: center; justify-content: space-between; padding-top: var(--s-4); padding-bottom: var(--s-4); }
+.top a { display: block; }
+.top img { width: 126px; height: auto; }
+.top a:last-child { padding: var(--s-2) 0; }
+.d { display: none; }
+@media (prefers-color-scheme: dark) { .l { display: none; } .d { display: inline; } }
+.first { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 8fr); gap: var(--s-7); align-items: center; padding-top: var(--s-5); padding-bottom: var(--s-7); }
+.first h1 { margin-bottom: var(--s-4); }
+.first .dek { margin-bottom: var(--s-5); }
+.first .btn { font-size: var(--fs-3); padding: 14px var(--s-5); }
+[data-os=mac] .for:not(.mac), [data-os=win] .for:not(.win), [data-os=linux] .for:not(.linux) { display: none !important; }
+.pick { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); margin: 0 0 var(--s-4); }
+.pick > span { color: var(--quiet); }
+.pick div { display: flex; }
+.pick button { font: 600 var(--fs-2)/1.4 var(--sans); color: var(--ink); background: var(--panel); border: 1px solid var(--line); padding: 8px var(--s-4); min-height: 44px; cursor: pointer; }
+.pick button + button { border-left: 0; }
+.pick button[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.try { margin: 0; }
+.try .shot { display: block; }
+.try .shot img { display: block; width: 100%; height: auto; border: 1px solid var(--rule); }
+.try .shot[hidden] { display: none; }
+.hint { margin: 0 0 var(--s-3); font-size: var(--fs-2); color: var(--quiet); }
+.say { display: flex; flex-wrap: wrap; gap: var(--s-2); margin: 0 0 var(--s-3); }
+.say button { font: 600 var(--fs-2)/1.4 var(--sans); color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 22px; padding: 10px var(--s-4); min-height: 44px; text-align: left; cursor: pointer; }
+.say button[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.band { border-top: 1px solid var(--rule); padding: var(--s-7) 0; }
+.band .lead { font-size: var(--fs-4); line-height: 1.5; }
+.uses { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-6) var(--s-6); margin: var(--s-5) 0 0; padding: 0; list-style: none; }
+.uses img { display: block; width: 100%; height: auto; border: 1px solid var(--rule); margin-bottom: var(--s-3); }
+.uses p { margin: 0; color: var(--quiet); }
+.need { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--s-3) var(--s-5); margin: var(--s-4) 0 0; max-width: 46em; }
+.need dt { font-weight: 600; }
+.need dd { margin: 0; }
+.steps { list-style: none; margin: 0; padding: 0; }
+.steps > li { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: var(--s-4) var(--s-7); padding: var(--s-6) 0; border-top: 1px solid var(--rule); align-items: start; }
+.steps > li.words { grid-template-columns: minmax(0, 1fr); }
+.steps > li.words > div { max-width: var(--measure); }
+.steps h3 { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 var(--s-4); }
+.steps h3 span { font: 400 var(--fs-2)/1.5 var(--sans); color: var(--quiet); }
+.steps img { display: block; width: 100%; height: auto; border: 1px solid var(--rule); }
+.steps ol { margin: 0; padding-left: 22px; }
+.steps ol li { margin: 0 0 var(--s-2); padding-left: var(--s-1); }
+.line { display: flex; align-items: stretch; justify-content: space-between; border: 1px solid var(--line); background: var(--panel); margin: var(--s-2) 0 var(--s-3); }
+.line q { quotes: none; padding: var(--s-3) var(--s-4); font-size: var(--fs-4); line-height: 1.4; }
+.line button { flex: none; border: 0; border-left: 1px solid var(--rule); background: none; color: var(--link); font: 600 var(--fs-2) var(--sans); padding: 0 var(--s-4); min-width: 84px; min-height: 48px; cursor: pointer; }
+.line button:hover { background: var(--accent-soft); }
+.line q.cmd { font: var(--fs-2)/1.5 var(--mono); overflow-x: auto; white-space: nowrap; min-width: 0; }
+.menus { margin: 0; font-size: var(--fs-2); }
+.menus .box { border: 1px solid var(--line); background: var(--panel); color: var(--quiet); padding: var(--s-4); min-height: 88px; }
+.menus .row { display: flex; align-items: flex-start; gap: var(--s-3); margin: var(--s-3) 0 var(--s-4); }
+.menus span { display: inline-block; border: 1px solid var(--line); background: var(--panel); padding: var(--s-1) var(--s-3); }
+.menus span::after { content: " ▾"; color: var(--quiet); }
+.menus b { display: block; margin-top: var(--s-1); padding: var(--s-2) var(--s-3); background: var(--accent); color: var(--on-accent); }
+.stuck dt { font-weight: 600; margin-top: var(--s-4); }
+.stuck dd { margin: var(--s-1) 0 0; }
+.stuck, .ask { max-width: var(--measure); }
+.ask li { margin: 0 0 var(--s-3); padding-left: var(--s-1); font-size: var(--fs-4); line-height: 1.45; }
+.end { border-top: 1px solid var(--rule); padding-top: var(--s-5); padding-bottom: var(--s-6); font-size: var(--fs-2); }
+.end a { display: inline-block; padding: var(--s-2) 0; margin-right: var(--s-5); }
+@media (max-width: 960px) {
+  .first { grid-template-columns: minmax(0, 1fr); gap: var(--s-5); padding-top: var(--s-3); }
+  .steps > li { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 640px) {
+  .uses { grid-template-columns: minmax(0, 1fr); }
+  .need { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .need dd { margin-bottom: var(--s-3); }
+  .band { padding: var(--s-6) 0; }
+}
+</style>
+</head>
+<body>
+<header class="wrap top">
+  <a href="../"><img class="l" src="../assets/brand/lockup-light.svg" alt="foremAIn" width="471" height="179"><img class="d" src="../assets/brand/lockup-dark.svg" alt="foremAIn" width="471" height="179"></a>
+  <a href="#start">Try it</a>
+</header>
+<main>
+<section class="wrap first">
+  <div>
+    <h1>Design a web page by talking, and keep every version you like</h1>
+    <p class="dek">You write what you want in plain words. Claude, an AI assistant, changes the page while you watch. foremAIn saves your versions, lines them up side by side and puts any of them back.</p>
+    <div class="pick"><span>Your computer</span><div role="group" aria-label="Your computer"><button type="button" data-os="mac" aria-pressed="true">Mac</button><button type="button" data-os="win" aria-pressed="false">Windows</button><button type="button" data-os="linux" aria-pressed="false">Linux</button></div></div>
+    <a class="btn primary" href="#start">Try it yourself</a>
+  </div>
+  <figure class="try">
+    <p class="hint">The website of a small bakery. Press a sentence to see what it does:</p>
+    <div class="say" role="group" aria-label="Say one of these">
+      <button type="button" data-shot="warm" aria-pressed="true">“Make it warmer and calmer, with a big photo on top.”</button>
+      <button type="button" data-shot="before" aria-pressed="false">“Go back to the first version.”</button>
+    </div>
+    <picture class="shot" id="warm"><source media="(prefers-color-scheme: dark)" srcset="pics/board-warm-dark.webp"><img src="pics/board-warm.webp" width="1200" height="750" alt="The website of a bakery with a big photo of bread across the top, a cream background and brown letters. Below it, two saved versions: First version and Warm and calm."></picture>
+    <picture class="shot" id="before" hidden><source media="(prefers-color-scheme: dark)" srcset="pics/board-back-dark.webp"><img src="pics/board-back.webp" width="1200" height="750" alt="The same website in its first version: a blue bar, a large headline and a small photo. Both saved versions stand below it."></picture>
+  </figure>
+</section>
+
+<section class="band">
+  <div class="wrap">
+    <h2>Made by talking to Claude, with foremAIn</h2>
+    <ul class="uses">
+      <li><img data-theme="neutral" src="pics/ex-shop.webp" width="1000" height="625" alt="The website of Oak Street Bakery with a big photo of bread, croissants and a cake"><h3><a href="#start">A website for a small shop</a></h3><p>A bakery's page with a new look. You make this one below.</p></li>
+      <li><img data-theme="neutral" src="pics/ex-book.webp" width="1000" height="625" alt="Picture book cover: a boy in striped pajamas climbs into the mouth of a huge yellow patchwork dinosaur under a full moon"><h3><a href="https://dfarrel1.github.io/monstermind/disguises/">A picture book</a></h3><p>Its pages move, play music, and react when you touch them.</p></li>
+      <li><img data-theme="neutral" src="pics/ex-system.webp" width="1000" height="625" alt="A page that lists everything drawn for the picture book, from the whole world down to a single page"><h3><a href="https://dfarrel1.github.io/monstermind/disguises/design/">The picture book's whole look</a></h3><p>Characters, places, colors and sounds of the picture book, all in one place.</p></li>
+      <li><img data-theme="neutral" src="pics/ex-colors.webp" width="1000" height="625" alt="A page of color swatches, the light set beside the dark set"><h3><a href="https://dfarrel1.github.io/foremain/design/">A design system</a></h3><p>Colors, type and building blocks, in light and dark. This page is made from it.</p></li>
+    </ul>
+  </div>
+</section>
+
+<section class="band" id="start">
+  <div class="wrap">
+    <h2>Try it yourself</h2>
+    <p class="lead">You give a bakery's website a new look, go back to the old one, bring the new one back, and end with a file you can send to somebody.</p>
+    <div class="pick" style="margin-top: 24px"><span>Your computer</span><div role="group" aria-label="Your computer"><button type="button" data-os="mac" aria-pressed="true">Mac</button><button type="button" data-os="win" aria-pressed="false">Windows</button><button type="button" data-os="linux" aria-pressed="false">Linux</button></div></div>
+    <dl class="need">
+      <dt class="for mac">A Mac</dt><dd class="for mac">With macOS 13 or newer.</dd>
+      <dt class="for win">A Windows computer</dt><dd class="for win">With Windows 10 or 11.</dd>
+      <dt class="for linux">A Linux computer</dt><dd class="for linux">With Ubuntu 22.04 or newer, or Debian 12 or newer. On another Linux you use Claude in the terminal; step 1 says how.</dd>
+      <dt>The Claude app</dt><dd><a href="https://claude.com/download">Free to download</a> from its maker, Anthropic.</dd><!-- no-personal: allow (the maker's public pages) -->
+      <dt>A paid Claude plan</dt><dd>Pro is enough. It costs $20 a month, or $17 a month if you pay for a year, before tax. <a href="https://claude.com/pricing">See the plans</a>.</dd><!-- no-personal: allow (the maker's public pages) -->
+      <dt>foremAIn</dt><dd>Free. It is the part that keeps your versions, and it comes inside the starter folder.</dd>
+    </dl>
+  </div>
+  <div class="wrap">
+    <ol class="steps" style="margin-top: 32px">
+      <li class="words"><div>
+        <h3>1. Get Claude <span>skip this if you have it</span></h3>
+        <ol class="for mac">
+          <li><a href="https://claude.com/download">Download the Claude app</a> for macOS. Open the file you downloaded and follow it until Claude is in your Applications.</li><!-- no-personal: allow (the maker's public pages) -->
+          <li>Open Claude and sign in with the account that has your paid plan.</li>
+        </ol>
+        <ol class="for win">
+          <li><a href="https://claude.com/download">Download the Claude app</a> for Windows. Open the file you downloaded and follow it.</li><!-- no-personal: allow (the maker's public pages) -->
+          <li>Open Claude from the Start menu and sign in with the account that has your paid plan.</li>
+        </ol>
+        <div class="for linux">
+          <p>On Linux, Claude is installed in the Terminal, the program where you type commands. Open it, paste these three lines one after the other, and press Enter after each. It asks for your password.</p>
+          <div class="line"><q class="cmd">sudo apt install -y curl</q><button type="button">Copy</button></div>
+          <div class="line"><q class="cmd">curl -fLO "https://downloads.claude.ai/claude-desktop/apt/stable/$(curl -s "https://downloads.claude.ai/claude-desktop/apt/stable/dists/stable/main/binary-$(dpkg --print-architecture)/Packages" | grep '^Filename: pool/main/c/claude-desktop/claude-desktop_' | sort -V | tail -n 1 | cut -d' ' -f2)"</q><button type="button">Copy</button></div><!-- no-personal: allow (the maker's public pages) -->
+          <div class="line"><q class="cmd">sudo apt install -y ./claude-desktop_*.deb</q><button type="button">Copy</button></div>
+          <p>Then open Claude from your applications and sign in with the account that has your paid plan. The lines come from <a href="https://code.claude.com/docs/en/desktop-linux">Claude's own page for Linux</a>.</p><!-- no-personal: allow (the maker's public pages) -->
+          <details><summary>Fedora, Arch or another Linux</summary>
+            <p>Do step 2 first. Then paste these two lines into the Terminal. The first one installs Claude, the second one opens it in the starter folder. Sign in when it asks, and say yes when it asks whether you trust the folder. Then skip step 3: the Terminal is your message box. foremAIn needs two small programs, perl and diffutils, which most Linux desktops already have.</p>
+            <div class="line"><q class="cmd">curl -fsSL https://claude.ai/install.sh | bash</q><button type="button">Copy</button></div><!-- no-personal: allow (the maker's public pages) -->
+            <div class="line"><q class="cmd">cd "$HOME/Downloads/Oak Street Bakery" &amp;&amp; "$HOME/.local/bin/claude"</q><button type="button">Copy</button></div>
+          </details>
+        </div>
+      </div></li>
+      <li class="words"><div>
+        <h3>2. Get the starter folder</h3>
+        <p class="for mac linux"><a class="btn primary" href="bakery-mac-linux.zip" download="Oak Street Bakery.zip">Download the starter folder</a></p>
+        <p class="for win"><a class="btn primary" href="bakery-windows.zip" download="Oak Street Bakery.zip">Download the starter folder</a></p>
+        <p class="for mac">Your Downloads now has a folder called <b>Oak Street Bakery</b>. If you see “Oak Street Bakery.zip” instead, double-click it.</p>
+        <p class="for win">Open your Downloads. Right-click <b>Oak Street Bakery</b>, choose <b>Extract All…</b> and then <b>Extract</b>. A second Oak Street Bakery appears: a plain yellow folder, without a zipper on it. That is the one you need.</p>
+        <p class="for linux">Open your Downloads. Right-click <b>Oak Street Bakery.zip</b> and choose <b>Extract</b> or <b>Extract Here</b>. Now you have a folder called <b>Oak Street Bakery</b>.</p>
+      </div></li>
+      <li><div>
+        <h3>3. Open the folder in Claude</h3>
+        <ol>
+          <li>In Claude, click <b>Code</b> at the top of the sidebar. You will not write any code: it is the part of Claude that can work in a folder.</li>
+          <li>Beside the message box is a row of small menus. If one of them says <b>Cloud</b>, change it to <b>Local</b>, so that Claude works with the folder on your own computer. If none says Cloud, go on.</li>
+          <li>Open the menu next to it, the one that names a folder or a project, and choose <b>Open folder</b>. Pick <b>Oak Street Bakery</b> in your Downloads.</li>
+          <li>If you are asked whether you trust this folder, or whether Claude may use your Downloads, say yes. The folder holds the bakery's page and foremAIn, nothing else.</li>
+        </ol>
+        </div>
+        <figure class="menus" role="img" aria-label="A drawing of the message box with two small menus beneath it: Local, and the one for the folder, which is open and shows Open folder.">
+          <div class="box">Message box</div>
+          <div class="row"><span>Local</span><div><span>Folder</span><b>Open folder…</b></div></div>
+          <figcaption>A drawing. In your Claude the menus may stand above the message box, or in the other order.</figcaption>
+        </figure>
+      </li>
+      <li>
+        <div>
+          <h3>4. Type “Start” <span>a few seconds</span></h3>
+          <p>Type this into the message box and press Enter:</p>
+          <div class="line"><q>Start</q><button type="button">Copy</button></div>
+          <p>Your browser opens a page we call the board. It shows the bakery's page, large, and your saved versions in a row below it. So far there is one, called First version. <span class="for mac">If your Mac asks whether to open it, click <b>Open</b>.</span><span class="for win">If Windows asks which program should open it, choose your browser.</span> Put the board and Claude side by side.</p>
+        </div>
+        <picture><source media="(prefers-color-scheme: dark)" srcset="pics/step-start-dark.webp"><img src="pics/step-start.webp" width="1200" height="750" alt="The board with the bakery's page and one saved version, First version"></picture>
+      </li>
+      <li>
+        <div>
+          <h3>5. Give it a new look <span>about half a minute</span></h3>
+          <div class="line"><q>Make it warmer and calmer, with a big photo on top.</q><button type="button">Copy</button></div>
+          <p>The board changes by itself, and the first version stays saved. Your page will look a little different from this picture. If something bothers you, say so: “The headline should be bigger.”</p>
+        </div>
+        <picture><source media="(prefers-color-scheme: dark)" srcset="pics/step-change-dark.webp"><img src="pics/step-change.webp" width="1200" height="750" alt="The board with the new look, a big photo of bread on top, marked Not saved yet, beside the saved First version"></picture>
+      </li>
+      <li>
+        <div>
+          <h3>6. Save it, go back, bring it back <span>a few seconds each</span></h3>
+          <p>Say these one after the other, and watch the board each time:</p>
+          <div class="line"><q>Save this.</q><button type="button">Copy</button></div>
+          <div class="line"><q>Go back to the first version.</q><button type="button">Copy</button></div>
+          <div class="line"><q>Bring the warm version back.</q><button type="button">Copy</button></div>
+          <p>Both versions stay in the row. Click one to look at it without changing anything. If you go back before you have saved, foremAIn first keeps what was there, as a version of its own.</p>
+        </div>
+        <picture><source media="(prefers-color-scheme: dark)" srcset="pics/board-back-dark.webp"><img src="pics/board-back.webp" width="1200" height="750" alt="The board with the first version back in place and Warm and calm still in the row"></picture>
+      </li>
+      <li>
+        <div>
+          <h3>7. Send it to somebody <span>a few seconds</span></h3>
+          <div class="line"><q>Give me a file I can send.</q><button type="button">Copy</button></div>
+          <p><span class="for mac">The Finder shows you one file, in a folder called “To send”.</span><span class="for win">Windows shows you one file, in a folder called “To send”.</span><span class="for linux">A folder called “To send” opens, with one file in it.</span> The whole page is inside, photo included. Send it by mail. It opens in any browser.</p>
+          <p>Next, make it yours: “Turn this into a page for my own shop. Ask me what it should say.” Say “Save this” whenever you like what you see. Put your own photos into the folder called Website and tell Claude that they are there.</p>
+        </div>
+        <img data-theme="neutral" src="pics/step-send.webp" width="1200" height="750" alt="The finished bakery page open in a browser">
+      </li>
+    </ol>
+  </div>
+</section>
+
+<section class="band">
+  <div class="wrap">
+    <h2>When you are stuck</h2>
+    <p class="lead">Say this first. It works at any moment:</p>
+    <div class="stuck">
+      <div class="line"><q>Stop. What happened, and is my work safe? Tell me without technical words.</q><button type="button">Copy</button></div>
+      <dl>
+        <dt>Claude shows no Code, or asks you to upgrade</dt><dd>You are signed in with an account that has no paid plan. Sign in with the other one, or <a href="https://claude.com/pricing">choose a plan</a>.</dd><!-- no-personal: allow (the maker's public pages) -->
+        <dt>The board does not open</dt><dd>Open the folder Oak Street Bakery in your Downloads and double-click <b>Board.html</b>.</dd>
+        <dt>Claude does not know what “Start” means</dt><dd>It is looking at another folder. Do step 3 again and pick the folder that has Board.html in it.</dd>
+        <dt class="for win">Claude says that Git is required</dt><dd class="for win">Your Claude app is an older one. <a href="https://claude.com/download">Download it again</a> and open the new file. Git is a tool for programmers. You do not need it.</dd><!-- no-personal: allow (the maker's public pages) -->
+        <dt>Claude asks whether it may do something</dt><dd>Read the sentence and press <b>Allow</b> if it is about this folder. If you are unsure, ask: “What happens if I say no?”</dd>
+        <dt>You do not like what you see</dt><dd>“Go back to the last version I saved.”</dd>
+        <dt>You closed Claude</dt><dd>Open the same folder again and say: “Where were we?”</dd>
+      </dl>
+    </div>
+  </div>
+</section>
+
+<section class="band">
+  <div class="wrap">
+    <h2>Three questions for you</h2>
+    <p class="lead">Please send your answers to the person who gave you this link. A few words each are plenty.</p>
+    <ol class="ask">
+      <li>Where did you stop or hesitate, and what was on the screen?</li>
+      <li>When you went back to the first version, were you sure that the new look was safe? What made you sure, or unsure?</li>
+      <li>Which piece of your own work would you try this on, and what would it have to do for that?</li>
+    </ol>
+  </div>
+</section>
+</main>
+<footer class="wrap end"><a href="../">foremAIn</a><a href="https://github.com/dfarrel1/foremain">The project on GitHub</a></footer>
+<script>
+"use strict";
+const root = document.documentElement;
+const pick = os => {
+  root.dataset.os = os;
+  document.querySelectorAll(".pick button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.os === os)));
+};
+document.querySelectorAll(".pick button").forEach(b => b.addEventListener("click", () => pick(b.dataset.os)));
+pick(root.dataset.os);
+document.querySelectorAll("[data-shot]").forEach(b => b.addEventListener("click", () => {
+  document.querySelectorAll("[data-shot]").forEach(x => {
+    x.setAttribute("aria-pressed", String(x === b));
+    document.getElementById(x.dataset.shot).hidden = x !== b;
+  });
+}));
+document.querySelectorAll(".line button").forEach(b => b.addEventListener("click", async () => {
+  const q = b.previousElementSibling;
+  try { await navigator.clipboard.writeText(q.textContent); b.textContent = "Copied"; }
+  catch { getSelection().selectAllChildren(q); b.textContent = "Selected"; }
+  setTimeout(() => { b.textContent = "Copy"; }, 1600);
+}));
+</script>
+</body>
+</html>

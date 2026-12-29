@@ -1,6 +1,6 @@
 #!/bin/bash
 # walk.sh NAME KITDIR SENTENCES: plays the sentences in a fresh copy of the kit; times and answers in NAME/log/walk.txt
-B=$HOME/scratch/designer-foremain-1; T=$B/walks/$1
+B=${ROOM:?the working folder}; T=$B/walks/$1
 mkdir -p "$B/walks" && mkdir "$T" "$T/log" || exit 1
 export TMPDIR=$B/tmp
 printf '#!/bin/sh\necho "$*" >> "%s/log/opened.txt"\n' "$T" > "$T/open-log"; chmod +x "$T/open-log"

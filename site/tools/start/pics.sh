@@ -1,6 +1,6 @@
 #!/bin/bash
 # pics.sh WALK: every picture of the start page, from one recorded run
-cd ~/scratch/designer-foremain-1; export TMPDIR=$PWD/tmp PW=$HOME/scratch/best-04-speed/node_modules/playwright
+cd "${ROOM:?the working folder}"; export TMPDIR=$PWD/tmp PW=$HOME/scratch/best-04-speed/node_modules/playwright
 W="walks/$1/Oak Street Bakery"; P=repo/site/start/pics; O=shots/pics-$1-$2; mkdir -p $O $P/run
 cp kit/.claude/foremain/board.js kit/.claude/foremain/board.css "$W/.claude/foremain/"; cp kit/Board.html "$W/"
 cp -R "$W" "$O/right"; (cd "$O/right" && CLAUDE_PROJECT_DIR=$PWD perl .claude/foremain/foremain.pl pick top B)

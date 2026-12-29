@@ -100,18 +100,37 @@
 .tale img { display: block; width: 100%; height: auto; border: 1px solid var(--rule); }
 .tale p { margin: var(--s-3) 0 0; }
 .after { max-width: var(--measure); margin: var(--s-5) 0 0; }
+.onphone { display: none; margin: var(--s-3) 0 0; font-weight: 600; }
+.steps .btn { box-sizing: border-box; min-height: 44px; }
+@media (max-width: 760px) { .onphone { display: block; } }
 details.get { border: 1px solid var(--line); background: var(--panel); margin: var(--s-5) 0 var(--s-6); max-width: 46em; }
 details.get summary { padding: var(--s-3) var(--s-4); font-weight: 600; min-height: 48px; box-sizing: border-box; cursor: pointer; }
 details.get > div { padding: 0 var(--s-4) var(--s-4); }
 details.get .need { margin: 0 0 var(--s-4); }
+.tale.pairwise { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 62em; }
+.steps .clicks { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-5); counter-reset: c; }
+.steps .clicks li { margin: 0; padding: 0; }
+.steps .clicks p { margin: var(--s-3) 0 0; }
+.steps .small { margin: 0; font-size: var(--fs-2); color: var(--quiet); }
+.draw { box-sizing: border-box; height: 172px; border: 1px solid var(--line); background: var(--panel); font-size: var(--fs-2); display: flex; overflow: hidden; }
+.draw span { display: inline-block; border: 1px solid var(--line); padding: var(--s-1) var(--s-3); color: var(--quiet); }
+.draw b { display: inline-block; background: var(--accent); color: var(--on-accent); padding: var(--s-1) var(--s-3); }
+.draw .side { width: 60%; box-sizing: border-box; border-right: 1px solid var(--line); padding: var(--s-4); display: flex; gap: var(--s-2); align-items: flex-start; }
+.draw .msg { flex: 1; padding: var(--s-4); }
+.draw .box { border: 1px solid var(--line); color: var(--quiet); padding: var(--s-2) var(--s-3); height: 44px; box-sizing: border-box; }
+.draw .row { display: flex; align-items: flex-start; gap: var(--s-2); margin-top: var(--s-2); }
+.draw .row span::after { content: " ▾"; }
+.draw .row b { display: block; margin-top: var(--s-1); }
+.draw .ask-box { margin: auto; border: 1px solid var(--line); padding: var(--s-4) var(--s-5); text-align: center; }
+.draw .ask-box b { margin-top: var(--s-3); padding: var(--s-1) var(--s-5); }
 @media (max-width: 960px) {
   .first { grid-template-columns: minmax(0, 1fr); gap: var(--s-4); }
   .first > div:first-child { display: contents; }
   .first h1, .first .dek { margin-bottom: 0; }
   .first .btn { order: 2; justify-self: start; }
-  .first .also { display: none; }
+  .first .also { order: 3; margin: 0; }
 }
-@media (max-width: 760px) { .who, .tale { grid-template-columns: minmax(0, 1fr); } .play { padding: var(--s-3) var(--s-4) var(--s-4); } }
+@media (max-width: 760px) { .who, .tale, .tale.pairwise, .steps .clicks { grid-template-columns: minmax(0, 1fr); } .play { padding: var(--s-3) var(--s-4) var(--s-4); } }
 </style>
 </head>
 <body>
@@ -123,7 +142,7 @@ details.get .need { margin: 0 0 var(--s-4); }
 <section class="wrap first">
   <div>
     <h1>A foreman for the work you give to AI</h1>
-    <p class="dek">You ask Claude, an AI, for several things at once. foremAIn keeps every wish in your own words, gives each to its own helper, sends back what breaks your design rules, and asks you only when there is something to choose.</p>
+    <p class="dek">Ask for several things at once. foremAIn keeps every wish in your own words, gives each to a helper of its own, sends back what breaks your design rules, and asks you only when there is something to choose.</p>
     <a class="btn primary" href="#start">Try it in ten minutes</a>
     <p class="also">You direct. You need no programming.</p>
   </div>
@@ -166,8 +185,9 @@ details.get .need { margin: 0 0 var(--s-4); }
   <div class="wrap">
     <h2>Your first ten minutes</h2>
     <p class="lead">You run the bakery's website from the top of this page yourself, with your own computer, a real foreman and real helpers.</p>
+    <p class="onphone">Reading this on a phone? Open the page on your computer for this part.</p>
     <div class="pick" style="margin-top: 24px"><span>Your computer</span><div role="group" aria-label="Your computer"><button type="button" data-os="mac" aria-pressed="true">Mac</button><button type="button" data-os="win" aria-pressed="false">Windows</button><button type="button" data-os="linux" aria-pressed="false">Linux</button></div></div>
-    <details class="get"><summary>The helpers are Claude. If you do not have Claude yet, get it here</summary><div>
+    <details class="get"><summary>The helpers are Claude, which needs a paid plan. If you do not have it yet, get it here</summary><div>
       <dl class="need">
         <dt>The Claude app</dt><dd><a href="https://claude.com/download">Free to download</a> from its maker, Anthropic. <span class="for mac">It needs macOS 13 or newer.</span><span class="for win">It needs Windows 10 or 11.</span><span class="for linux">It needs Ubuntu 22.04 or newer, or Debian 12 or newer.</span></dd><!-- no-personal: allow (the maker's public pages) -->
         <dt>A paid Claude plan</dt><dd>Pro is enough. It costs $20 a month, or $17 a month if you pay for a year, before tax. <a href="https://claude.com/pricing">See the plans</a>.</dd><!-- no-personal: allow (the maker's public pages) -->
@@ -189,7 +209,7 @@ details.get .need { margin: 0 0 var(--s-4); }
           <div class="line"><q class="cmd">sudo apt install -y ./claude-desktop_*.deb</q><button type="button">Copy</button></div>
           <p>Then open Claude from your applications and sign in with the account that has your paid plan. The lines come from <a href="https://code.claude.com/docs/en/desktop-linux">Claude's own page for Linux</a>.</p><!-- no-personal: allow (the maker's public pages) -->
           <details><summary>Fedora, Arch or another Linux</summary>
-            <p>Do step 1 below first. Then paste these two lines into the Terminal. The first one installs Claude, the second one opens it in the starter folder. Sign in when it asks, and say yes when it asks whether you trust the folder. Then skip step 2: the Terminal is your message box. foremAIn needs two small programs, perl and diffutils, which most Linux desktops already have.</p>
+            <p>Do step 1 below first. Then paste these two lines into the Terminal. The first one installs Claude, the second one opens it in the bakery folder. Sign in when it asks, and say yes when it asks whether you trust the folder. Then skip step 2: the Terminal is your message box. foremAIn needs two small programs, perl and diffutils, which most Linux desktops already have.</p>
             <div class="line"><q class="cmd">curl -fsSL https://claude.ai/install.sh | bash</q><button type="button">Copy</button></div><!-- no-personal: allow (the maker's public pages) -->
             <div class="line"><q class="cmd">cd "$HOME/Downloads/Oak Street Bakery" &amp;&amp; "$HOME/.local/bin/claude"</q><button type="button">Copy</button></div>
           </details>
@@ -205,20 +225,18 @@ details.get .need { margin: 0 0 var(--s-4); }
         <p class="for win">Open your Downloads. Right-click <b>Oak Street Bakery</b>, choose <b>Extract All…</b> and then <b>Extract</b>. A second Oak Street Bakery appears: a plain yellow folder, without a zipper on it. That is the one you need.</p>
         <p class="for linux">Open your Downloads. Right-click <b>Oak Street Bakery.zip</b> and choose <b>Extract</b> or <b>Extract Here</b>. Now you have a folder called <b>Oak Street Bakery</b>.</p>
       </div></li>
-      <li><div>
+      <li class="words"><div>
         <h3>2. Open the folder in Claude</h3>
-        <ol>
-          <li>In Claude, click <b>Code</b> at the top of the sidebar. You will not write any code: it is the part of Claude that can work in a folder.</li>
-          <li>Beside the message box is a row of small menus. If one of them says <b>Cloud</b>, change it to <b>Local</b>, so that Claude works with the folder on your own computer. If none says Cloud, go on.</li>
-          <li>Open the menu next to it, the one that names a folder or a project, and choose <b>Open folder</b>. Pick <b>Oak Street Bakery</b> in your Downloads.</li>
-          <li>If you are asked whether you trust this folder, or whether Claude may use your Downloads, say yes. The folder holds the bakery's page, the board and foremAIn, nothing else.</li>
-        </ol>
         </div>
-        <figure class="menus" role="img" aria-label="A drawing of the message box with two small menus beneath it: Local, and the one for the folder, which is open and shows Open folder.">
-          <div class="box">Message box</div>
-          <div class="row"><span>Local</span><div><span>Folder</span><b>Open folder…</b></div></div>
-          <figcaption>A drawing. In your Claude the menus may stand above the message box, or in the other order.</figcaption>
-        </figure>
+        <ol class="clicks">
+          <li><div class="draw" aria-hidden="true"><div class="side"><span>Chat</span><b>Code</b></div><div class="rest"></div></div>
+            <p>Open Claude and click <b>Code</b> at the top left. You will not write any.</p></li>
+          <li><div class="draw" aria-hidden="true"><div class="msg"><div class="box">Message</div><div class="row"><span>Local</span><div><span>Folder</span><b>Open folder…</b></div></div></div></div>
+            <p>At the message box, open the folder menu, choose <b>Open folder</b> and pick <b>Oak Street Bakery</b>. If the menu beside it says Cloud, set it to <b>Local</b> first.</p></li>
+          <li><div class="draw" aria-hidden="true"><div class="ask-box">Trust this folder?<div><b>Yes</b></div></div></div>
+            <p>If you are asked whether you trust the folder, say yes.</p></li>
+        </ol>
+        <p class="small">Drawings. Your Claude may look a little different.</p>
       </li>
       <li><div>
         <h3>3. Say “Start”</h3>
@@ -227,9 +245,9 @@ details.get .need { margin: 0 0 var(--s-4); }
       </div><picture><source media="(prefers-color-scheme: dark)" srcset="pics/board-ready-dark.webp"><img src="pics/board-ready.webp" width="1100" height="640" loading="lazy" alt="The board: ready for your wishes, and the bakery's plain page"></picture></li>
       <li><div>
         <h3>4. Send three wishes at once</h3>
-        <div class="line"><q>Show our opening hours so big that nobody misses them. Put the price list from the printer on the page, just as it is. And make me two different tops for the page, with the photo, so I can choose.</q><button type="button">Copy</button></div>
+        <div class="line"><q>Show our opening hours so big that nobody misses them. Put the price list from the printer on our page. And make me two different tops for the page, with the photo, so I can choose.</q><button type="button">Copy</button></div>
         <p>Watch the board. Your three wishes stand there in your own words, each with its helper, all at work at the same time. It takes less than a minute.</p>
-        <p>The printer's price list has tiny letters and the printer's blue. The bakery's design rules allow neither, so foremAIn sends it back, and the helper mends it.</p>
+        <p>The printer's price list comes in with tiny letters and the printer's blue. The bakery's design rules allow neither, so foremAIn sends it back, and the helper mends it before it reaches the page.</p>
       </div><picture><source media="(prefers-color-scheme: dark)" srcset="pics/board-work-dark.webp"><img src="pics/board-work.webp" width="1100" height="760" loading="lazy" alt="The board: the opening hours are done, the price list was sent back, the helper for the top is at work"></picture></li>
       <li><div>
         <h3>5. Choose</h3>
@@ -301,16 +319,16 @@ details.get .need { margin: 0 0 var(--s-4); }
   /* what happened in one real run, in its order */
   var run = [
   {"kind": "wish", "piece": "hours", "words": "Show our opening hours so big that nobody misses them.", "versions": "one"},
-  {"kind": "wish", "piece": "prices", "words": "Put the price list from the printer on the page, just as it is.", "versions": "one"},
+  {"kind": "wish", "piece": "prices", "words": "Put the price list from the printer on our page.", "versions": "one"},
   {"kind": "wish", "piece": "top", "words": "And make me two different tops for the page, with the photo, so I can choose.", "versions": "two"},
   {"kind": "handed", "name": "hours", "piece": "hours", "n": "1", "wrong": []},
-  {"kind": "handed", "name": "top-A", "piece": "top", "n": "1", "wrong": []},
   {"kind": "handed", "name": "prices", "piece": "prices", "n": "1", "wrong": ["color #0072ce is not one of the bakery's colors", "color #58595b is not one of the bakery's colors", "color #ffffff is not one of the bakery's colors", "color #cfd6dd is not one of the bakery's colors", "color #e4002b is not one of the bakery's colors", "the typeface Arial is not one of the bakery's", "letters of 11, and the smallest allowed is 16", "letters of 14, and the smallest allowed is 16"]},
-  {"kind": "handed", "name": "top-B", "piece": "top", "n": "1", "wrong": ["color #3b2416 is not one of the bakery's colors", "color #fff8ec is not one of the bakery's colors"]},
-  {"kind": "handed", "name": "top-B", "piece": "top", "n": "2", "wrong": ["color #fff8ec is not one of the bakery's colors"]},
+  {"kind": "handed", "name": "top-A", "piece": "top", "n": "1", "wrong": []},
+  {"kind": "handed", "name": "top-B", "piece": "top", "n": "1", "wrong": ["color #3b2a1e is not one of the bakery's colors", "color #ffffff is not one of the bakery's colors"]},
+  {"kind": "handed", "name": "prices", "piece": "prices", "n": "2", "wrong": []},
+  {"kind": "handed", "name": "top-B", "piece": "top", "n": "2", "wrong": ["color #ffffff is not one of the bakery's colors"]},
   {"kind": "handed", "name": "top-B", "piece": "top", "n": "3", "wrong": []},
-  {"kind": "choose", "piece": "top"},
-  {"kind": "handed", "name": "prices", "piece": "prices", "n": "2", "wrong": []}
+  {"kind": "choose", "piece": "top"}
   ];
   var alts = { "seen-prices-1": "The printer's price list: tiny letters, blue and red", "seen-prices-2": "The same price list in the bakery's colors, with larger letters", "seen-top-A-1": "The bakery's name above a wide photo of bread", "seen-top-B-3": "The photo of bread on the left, the bakery's name in light letters on dark brown beside it" };
   var chosen = null, shown = 0, timer = 0;

@@ -6,14 +6,13 @@ steps = re.search(r'<ol class="steps".*?>(.*?)\n    </ol>', old, re.S)[1]
 items = re.split(r'\n      (?=<li[ >])', steps)
 items = [i for i in items if '<h3>' in i]
 def inner(i): return re.sub(r'\s*</div>\s*(</li>)?\s*$', '', re.search(r'</h3>(.*)', i, re.S)[1])
-get = inner(items[0]); folder = inner(items[1]); opened = re.search(r'</h3>(.*)', items[2], re.S)[1]
-get = get.replace('Do step 2 first.', 'Do step 1 below first.').replace('Then skip step 3:', 'Then skip step 2:')
-opened = opened.replace("The folder holds the bakery's page and foremAIn, nothing else.", "The folder holds the bakery's page, the board and foremAIn, nothing else.")
+get = inner(items[0]); folder = inner(items[1])
+get = get.replace('in the starter folder', 'in the bakery folder').replace('Do step 2 first.', 'Do step 1 below first.').replace('Then skip step 3:', 'Then skip step 2:')
 folder = folder.replace('starter folder', 'bakery folder')
 rec = [json.loads(l.strip()[9:-2]) for l in open(sys.argv[3]) if l.startswith('foremain(')]
 rec = [e for e in rec if e['kind'] in ('wish', 'handed', 'choose')]
 for e in rec: e.pop('t'); 
-body = body.replace('@@GET@@', get).replace('@@FOLDER@@', folder).replace('@@OPEN@@', opened)
+body = body.replace('@@GET@@', get).replace('@@FOLDER@@', folder).replace('@@TALE@@', open('tale-%s.html' % (sys.argv[4] if len(sys.argv) > 4 else 'two')).read())
 body = body.replace('@@RECORD@@', ',\n  '.join(json.dumps(e, ensure_ascii=False).replace('<', '\\u003c') for e in rec))
 top = old[:old.index('<style')]
 top = re.sub(r'<title>.*?</title>', '<title>foremAIn: a foreman for the work you give to AI</title>', top)

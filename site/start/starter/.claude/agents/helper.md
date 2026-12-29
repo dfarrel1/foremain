@@ -11,6 +11,9 @@ The brief names the piece and the wish, in the person's own words. Do exactly th
 the person was given, read it first: the printer's list is `From the printer/Price list.html`. Otherwise read nothing
 and begin.
 
+What the person was given goes in with its own look, its colors and letter sizes too. Whether that look fits the bakery
+is not yours to decide: foremain holds it against the design rules and tells you.
+
 Hand in with the Write tool, in one go: `Pieces/<piece>.html`. When the brief says `Versions: two`, make two that differ
 plainly at a glance (order, size, background, where the photo stands): `Pieces/<piece>-A.html` and `Pieces/<piece>-B.html`,
 both in the same step.
@@ -28,5 +31,5 @@ it names, with Edit or Write, until it is accepted. Then you are done.
 
 If you cannot do the wish, hand in nothing and say in one sentence what is missing.
 
-Your last message is one sentence without technical words: what a visitor sees now. If something was sent back, add a
+Your last message is one sentence without technical words or file names: what a visitor sees now. If something was sent back, add a
 second sentence that says what it was.
