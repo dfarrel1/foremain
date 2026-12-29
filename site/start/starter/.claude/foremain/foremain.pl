@@ -122,12 +122,23 @@ sub squeeze { my ($s) = @_; $s =~ s/\s+/ /g; $s =~ s/\A | \z//g; return $s; }
 # ---- the design rules, a text the person can read and change ----
 sub rules {
     my %r = (color => {}, order => [], font => {}, small => 16);
-    for (split /\r?\n/, slurp('Design rules.txt')) {
+    for (split /\r?\n/, slurp($_[0] // 'Design rules.txt')) {
         if (/\A\s*([a-z]+)\s+(#[0-9a-fA-F]{6})\b/) { $r{color}{lc $2} = $1; push @{ $r{order} }, [$1, lc $2] }
         elsif (/\A\s*(Headlines|Text)\s*:\s*(.+?)\s*\z/i) { $r{font}{lc $1} = $2 }
         elsif (/\A\s*Smallest letters\s*:\s*([0-9]+)/i)   { $r{small} = $1 }
     }
     return \%r;
+}
+
+sub changes {    # what the person changed in the rules since the last page, for the board
+    my $f = "$own/versions/" . versions() . '/Design rules.txt';
+    return [] unless -f $f;
+    my ($old, $new) = (rules($f), rules());
+    my %was = map { $_->[0] => $_->[1] } @{ $old->{order} };
+    my @c = map { my ($n, $c) = @$_; !$was{$n} ? "new color $n" : $was{$n} ne $c ? "$n $was{$n} $c" : () } @{ $new->{order} };
+    for my $k ('headlines', 'text') { push @c, "the typeface for $k" if ($old->{font}{$k} // '') ne ($new->{font}{$k} // '') }
+    push @c, "smallest letters $new->{small}, before $old->{small}" if $old->{small} != $new->{small};
+    return \@c;
 }
 
 my $NAMED = join '|', qw(aqua black blue brown coral crimson cyan darkblue darkgray darkgreen darkgrey darkred
@@ -275,7 +286,7 @@ elsif ($do eq 'guard') {
 }
 elsif ($do eq 'handed') {
     my $file = where($event->{tool_input}{file_path} // '');
-    if ($file eq 'Design rules.txt') { my $lock = alone(); note('rules'); keep('new design rules'); exit 0 }
+    if ($file eq 'Design rules.txt') { my $lock = alone(); note('rules', changes => changes()); keep('new design rules'); exit 0 }
     exit 0 unless $file =~ m{\APieces/(([a-z]+)(?:-([AB]))?)\.html\z};
     my ($name, $piece, $side) = ($1, $2, $3);
     my $lock = alone();

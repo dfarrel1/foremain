@@ -70,14 +70,24 @@ function Get-Record {
 }
 
 # ---- the design rules, a text the person can read and change ----
-function Get-Rules {
+function Get-Rules([string]$from = $rulesFile) {
     $r = @{ order = @(); color = @{}; headlines = ''; text = ''; small = 16 }
-    foreach ($l in ((Read-Text $rulesFile) -split '\r?\n')) {
+    foreach ($l in ((Read-Text $from) -split '\r?\n')) {
         if ($l -cmatch '\A\s*([a-z]+)\s+(#[0-9a-fA-F]{6})\b') { $r.order += , @($Matches[1], $Matches[2].ToLower()); $r.color[$Matches[2].ToLower()] = 1 }
         elseif ($l -match '\A\s*(Headlines|Text)\s*:\s*(.+?)\s*\z') { $r[$Matches[1].ToLower()] = $Matches[2] }
         elseif ($l -match '\A\s*Smallest letters\s*:\s*([0-9]+)') { $r.small = [int]$Matches[1] }
     }
     $r
+}
+# what the person changed in the rules since the last page, for the board
+function Get-Changes {
+    $f = Join-Path (Join-Path $kept "$(Get-Last)") 'Design rules.txt'
+    if (-not [IO.File]::Exists($f)) { return }
+    $old = Get-Rules $f; $new = Get-Rules
+    $was = @{}; foreach ($o in $old.order) { $was[$o[0]] = $o[1] }
+    foreach ($o in $new.order) { if (-not $was[$o[0]]) { "new color $($o[0])" } elseif ($was[$o[0]] -cne $o[1]) { "$($o[0]) $($was[$o[0]]) $($o[1])" } }
+    foreach ($k in 'headlines', 'text') { if ($old[$k] -cne $new[$k]) { "the typeface for $k" } }
+    if ($old.small -ne $new.small) { "smallest letters $($new.small), before $($old.small)" }
 }
 $named = 'aqua|black|blue|brown|coral|crimson|cyan|darkblue|darkgray|darkgreen|darkgrey|darkred|dodgerblue|firebrick|gold|' +
     'goldenrod|gray|green|grey|indigo|ivory|khaki|lightblue|lightgray|lightgrey|lime|magenta|maroon|navy|olive|orange|' +
@@ -235,7 +245,7 @@ switch ($step) {
         $file = Get-Place ([string]$event.tool_input.file_path)
         if ($file -ceq 'Design rules.txt') {
             $turn = Wait-Turn
-            try { Add-Note 'rules'; Save-Page 'new design rules' } finally { $turn.Close() }
+            try { Add-Note 'rules' @('changes', @(Get-Changes)); Save-Page 'new design rules' } finally { $turn.Close() }
             exit 0
         }
         if ($file -cnotmatch '\APieces/(([a-z]+)(?:-([AB]))?)\.html\z') { exit 0 }

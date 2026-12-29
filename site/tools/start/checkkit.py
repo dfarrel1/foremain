@@ -48,6 +48,7 @@ for css in ('font-family: Georgia, serif', 'white-space: nowrap', 'border: 2px s
 ok('pick', go('pick', None, 'top', 'B')[0] == 0 and 'TOPB' in page() and 'TOPA' not in page())
 r = open(F + '/Design rules.txt').read(); open(F + '/Design rules.txt', 'w', newline='').write(r.replace('#3d5638', '#4c8a44'))
 ok('rules change', go('handed', dict(tool_name='Edit', tool_input=dict(file_path=F + '/Design rules.txt')))[0] == 0 and '--leaf: #4c8a44' in page())
+ok('rules change is told', any(e['kind'] == 'rules' and e.get('changes') == ['leaf #3d5638 #4c8a44'] for e in [json.loads(l[9:-2]) for l in open(F + '/.claude/foremain/record.js', encoding='utf-8').read().split('\n') if l]))
 ok('back', go('back', None, '1')[0] == 0 and 'HOURS' not in page() and '--leaf: #3d5638' in page() and 'baked every morning' in page())
 ok('back unknown', go('back', None, '99')[0] == 1)
 open(F + '/t.jsonl', 'w').write(json.dumps(dict(message='Piece: hours\nWish: x')))
