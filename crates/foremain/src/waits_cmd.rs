@@ -25,6 +25,7 @@ use foremain_workgraph::waits::record::{Change, Doubt, Record, VERSION};
 use foremain_workgraph::waits::tell::{self, Deliver, Moment, News, To};
 use foremain_workgraph::waits::{self, Disk, Doing, Finished, Job, Kind, Lane, Node, States, Wait};
 
+use crate::fleet_cmd::Leases;
 use crate::repo::{Ctx, Io};
 use crate::say;
 use crate::sessions::ctx::Ctx as SCtx;
@@ -225,6 +226,7 @@ fn pass(sctx: &SCtx, keep: bool) -> Result<Pass, String> {
         &seen.passes,
         seen.min_disk_gib,
     );
+    states.waiting = record.waiting();
     let (files, unread) = crate::waits_files::read(&sctx.home, &config, &mut states);
     seen.unread.extend(unread);
     let mut found = waits::waits(&states, sctx.now);
@@ -235,11 +237,13 @@ fn pass(sctx: &SCtx, keep: bool) -> Result<Pass, String> {
         .chain(seen.passes.iter().map(|(_, p)| p.program.clone()))
         .chain(files)
         .collect();
-    let doubt = doubt(&seen.machines);
-    seen.unread.extend(doubt.iter().map(|(k, m)| match k {
-        Kind::Floor => format!("{m}: its free disk"),
-        _ => format!("{m}: {}", k.word()),
-    }));
+    let doubt = doubt(&seen.machines, &seen.leases, &seen.passes);
+    seen.unread.extend(
+        doubt
+            .iter()
+            .filter(|(k, _)| *k == Kind::Floor)
+            .map(|(_, m)| format!("{m}: its free disk")),
+    );
     let change = record.pass(&mut found, &read, &doubt, sctx.now);
     let mut untold = Vec::new();
     if keep {
@@ -348,19 +352,26 @@ fn kept(p: &Pass, now: i64) -> Vec<String> {
     out
 }
 
-/// What a machine that was read does not say: its free disk.
-fn doubt(machines: &[MachineFile]) -> Doubt {
-    machines
+/// What the machines and programs that were read leave open: the free disk
+/// a machine did not say, and, with a lease nobody could read, which session
+/// holds a lane and which node has one.
+fn doubt(machines: &[MachineFile], leases: &Leases, passes: &[(WorkGraph, Status)]) -> Doubt {
+    let mut out: Doubt = machines
         .iter()
         .filter(|f| f.capacity.as_ref().is_none_or(|c| c.disk_unread))
         .map(|f| (Kind::Floor, f.machine.clone()))
-        .collect()
+        .collect();
+    if !leases.unread.is_empty() {
+        out.extend(machines.iter().map(|f| (Kind::Turn, f.machine.clone())));
+        out.extend(passes.iter().map(|(_, p)| (Kind::Start, p.program.clone())));
+    }
+    out
 }
 
 /// The waits' inputs, from heartbeats, leases and the programs' last passes.
 fn states(
     machines: &[MachineFile],
-    leases: &[Lease],
+    leases: &Leases,
     passes: &[(WorkGraph, Status)],
     min_disk_gib: u64,
 ) -> States {
@@ -373,7 +384,7 @@ fn states(
             if session_view::is_job(r) {
                 s.jobs.extend(job(r));
             } else {
-                s.lanes.push(lane(r, leases));
+                s.lanes.push(lane(r, &leases.leases));
             }
         }
         if let Some(c) = f.capacity.as_ref().filter(|c| !c.disk_unread) {
@@ -384,9 +395,16 @@ fn states(
             });
         }
     }
-    let taken: BTreeSet<&str> = leases.iter().map(|l| l.lane.as_str()).collect();
+    // A lane whose lease cannot be read is still taken by somebody.
+    let all_read = leases.unread.iter().all(|(lane, _)| lane.is_some());
+    let taken: BTreeSet<&str> = leases
+        .leases
+        .iter()
+        .map(|l| l.lane.as_str())
+        .chain(leases.unread.iter().filter_map(|(l, _)| l.as_deref()))
+        .collect();
     for (g, p) in passes {
-        program(g, p, &taken, &mut s);
+        program(g, p, all_read.then_some(&taken), &mut s);
     }
     s
 }
@@ -443,10 +461,12 @@ fn lane(r: &Row, leases: &[Lease]) -> Lane {
     }
 }
 
-fn program(g: &WorkGraph, p: &Status, taken: &BTreeSet<&str>, s: &mut States) {
+/// Add a program's nodes; `taken` are the lanes with a lease, `None` when
+/// they are not known, and then no node counts as free.
+fn program(g: &WorkGraph, p: &Status, taken: Option<&BTreeSet<&str>>, s: &mut States) {
     let free: BTreeSet<String> = goldilocks::ready_of(p, None)
         .into_iter()
-        .filter(|r| !taken.contains(r.lane.as_str()))
+        .filter(|r| taken.is_some_and(|t| !t.contains(r.lane.as_str())))
         .map(|r| r.id)
         .collect();
     let open: BTreeMap<&str, &NodeStatus> = p
@@ -692,12 +712,13 @@ mod tests {
         .unwrap();
         let mut idle = row("idle", "");
         idle.active = NOW - 400;
-        let found = |leases: &[Lease]| {
-            let mut s = states(&[], leases, &[(graph.clone(), pass.clone())], 20);
-            s.lanes.push(lane(&idle, leases));
+        let passes = [(graph, pass)];
+        let found = |leases: &Leases| {
+            let mut s = states(&[], leases, &passes, 20);
+            s.lanes.push(lane(&idle, &leases.leases));
             waits::waits(&s, NOW)
         };
-        let all = found(&[]);
+        let all = found(&Leases::default());
         let of = |k| all.iter().find(|w: &&Wait| w.kind == k).unwrap();
         assert_eq!(of(Kind::Start).overdue, Some(100));
         let b = of(Kind::Step);
@@ -706,6 +727,17 @@ mod tests {
         let t = of(Kind::Turn);
         assert!(t.planned);
         assert_eq!((t.on.as_str(), t.overdue), ("site/a", None));
+
+        // A lease nobody can read may be the one of node a's lane.
+        for lane in [Some("site.a".to_owned()), None] {
+            let leases = Leases {
+                leases: Vec::new(),
+                unread: vec![(lane, "damaged".into())],
+            };
+            assert!(found(&leases).iter().all(|w| w.kind != Kind::Start));
+            let doubt = doubt(&[], &leases, &passes);
+            assert!(doubt.contains(&(Kind::Start, "site".into())));
+        }
     }
 
     #[test]

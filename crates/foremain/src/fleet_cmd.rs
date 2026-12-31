@@ -387,19 +387,49 @@ impl Store {
     /// Every lease in this clone, by lane; a file that does not parse is
     /// skipped.
     pub fn leases(&self) -> Vec<Lease> {
-        let Ok(rd) = std::fs::read_dir(self.dir.join("lanes")) else {
-            return Vec::new();
+        self.read_leases().leases
+    }
+
+    /// [`Store::leases`] with what could not be read. A lane without a
+    /// lease file, and one named otherwise than its folder, is no fault.
+    pub fn read_leases(&self) -> Leases {
+        use std::io::ErrorKind::{NotADirectory, NotFound};
+        let mut out = Leases::default();
+        let dir = self.dir.join("lanes");
+        let rd = match std::fs::read_dir(&dir) {
+            Ok(rd) => rd,
+            Err(e) => {
+                if e.kind() != NotFound {
+                    out.unread.push((None, format!("{}: {e}", dir.display())));
+                }
+                return out;
+            }
         };
-        let mut out: Vec<Lease> = rd
-            .flatten()
-            .filter_map(|e| {
-                let t = std::fs::read_to_string(e.path().join("lease.yaml")).ok()?;
-                let l = serde_norway::from_str::<Lease>(&t).ok()?;
-                (fleet::lane_name_ok(&l.lane) && e.file_name().to_str() == Some(l.lane.as_str()))
-                    .then_some(l)
-            })
-            .collect();
-        out.sort_by(|a, b| a.lane.cmp(&b.lane));
+        for e in rd {
+            let e = match e {
+                Ok(e) => e,
+                Err(e) => {
+                    out.unread.push((None, format!("{}: {e}", dir.display())));
+                    continue;
+                }
+            };
+            let lane = e.file_name().to_string_lossy().into_owned();
+            let path = e.path().join("lease.yaml");
+            let read = match std::fs::read_to_string(&path) {
+                Err(e) if matches!(e.kind(), NotFound | NotADirectory) => continue,
+                Err(e) => Err(e.to_string()),
+                Ok(t) => serde_norway::from_str::<Lease>(&t).map_err(|e| e.to_string()),
+            };
+            match read {
+                Ok(l) if fleet::lane_name_ok(&l.lane) && l.lane == lane => out.leases.push(l),
+                Ok(_) => {}
+                Err(e) => out
+                    .unread
+                    .push((Some(lane), format!("{}: {e}", path.display()))),
+            }
+        }
+        out.leases.sort_by(|a, b| a.lane.cmp(&b.lane));
+        out.unread.sort();
         out
     }
 
@@ -418,6 +448,16 @@ impl Store {
         }
         Ok(renewed)
     }
+}
+
+/// The leases of a clone.
+#[derive(Debug, Clone, Default)]
+pub struct Leases {
+    /// Those that were read, by lane.
+    pub leases: Vec<Lease>,
+    /// The lane of each that could not be read, and why; no lane when the
+    /// folder of all of them could not.
+    pub unread: Vec<(Option<String>, String)>,
 }
 
 /// True when one of `rows` carries the lease's lane.
@@ -1071,6 +1111,13 @@ mod tests {
         plant("other", "fix-y");
         let lanes: Vec<String> = store.leases().into_iter().map(|l| l.lane).collect();
         assert_eq!(lanes, vec!["fix-x".to_owned()]);
+        assert_eq!(store.read_leases().unread, []);
+
+        std::fs::write(t.path().join("lanes/fix-x/lease.yaml"), "lane: [").unwrap();
+        let read = store.read_leases();
+        assert!(read.leases.is_empty());
+        assert_eq!(read.unread.len(), 1);
+        assert_eq!(read.unread[0].0.as_deref(), Some("fix-x"));
     }
 
     #[test]

@@ -524,7 +524,7 @@ pub(crate) struct Seen {
     /// The live machines' heartbeats, this one's taken now.
     pub machines: Vec<MachineFile>,
     /// The lanes' leases.
-    pub leases: Vec<fleet::Lease>,
+    pub leases: crate::fleet_cmd::Leases,
     /// Each program's graph and last pass.
     pub passes: Vec<(WorkGraph, Status)>,
     /// The floor of free disk on every machine.
@@ -539,9 +539,10 @@ pub(crate) fn seen(sctx: &SCtx) -> Result<Seen, String> {
     let (fleet, store, _) = parts(sctx, &user)?;
     let machines = live_machines(sctx, &fleet, store.as_ref())?;
     let (passes, mut unread) = last_passes(sctx);
-    let mut leases = Vec::new();
+    let mut leases = crate::fleet_cmd::Leases::default();
     if let Some(s) = &store {
-        leases = s.leases();
+        leases = s.read_leases();
+        unread.extend(leases.unread.iter().map(|(_, e)| format!("lease {e}")));
         unread.extend(
             s.machines()
                 .iter()

@@ -582,3 +582,19 @@ fn a_kind_in_doubt_keeps_its_waits_open_and_the_others_end() {
     let c = r.pass(&mut [], &all(), &Doubt::new(), NOW + 120);
     assert_eq!(c.ended[0].kind, Kind::Floor);
 }
+
+#[test]
+fn an_open_wait_does_not_end_because_it_is_a_day_old() {
+    let mut s = lanes(vec![lane("a", Doing::Ended, 600)]);
+    let mut r = Record::default();
+    r.pass(&mut waits(&s, NOW), &all(), &Doubt::new(), NOW);
+    let later = NOW + RECENT_SECS + 60;
+    s.waiting = r.waiting();
+    let c = r.pass(&mut waits(&s, later), &all(), &Doubt::new(), later);
+    assert_eq!(c, Change::default());
+    assert_eq!(r.open.len(), 1);
+    // It ends when the session works again.
+    s.lanes[0].doing = Doing::Busy;
+    let c = r.pass(&mut waits(&s, later), &all(), &Doubt::new(), later);
+    assert_eq!(c.ended.len(), 1);
+}

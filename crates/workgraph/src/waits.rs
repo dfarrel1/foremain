@@ -13,7 +13,8 @@ pub mod config;
 pub mod record;
 pub mod tell;
 
-/// A session idle for longer than this is left to close-out (25.5), seconds.
+/// A session idle for longer than this is left to close-out (25.5), unless
+/// it was waiting before; seconds.
 pub const RECENT_SECS: i64 = 24 * 3600;
 /// The least a forecast has to move to be reported, and what counts as the
 /// limit of a kind that has none when its doubling is told, seconds.
@@ -200,6 +201,9 @@ pub struct States {
     pub finished: Vec<Finished>,
     /// Machines.
     pub disks: Vec<Disk>,
+    /// The sessions with an open wait in the record, by id: age alone ends
+    /// none of these.
+    pub waiting: BTreeSet<String>,
 }
 
 /// Who can end a wait.
@@ -365,7 +369,7 @@ fn of_lane(l: &Lane, s: &States, now: i64) -> Option<Wait> {
         Doing::Asks(q) => (Kind::Answer, q.clone(), Resolver::Person),
         Doing::Limit(why) => (Kind::Account, why.clone(), Resolver::Lead),
         Doing::On(what) => (Kind::Run, what.clone(), Resolver::Named(what.clone())),
-        _ if now - l.since > RECENT_SECS => return None,
+        _ if now - l.since > RECENT_SECS && !s.waiting.contains(&l.id) => return None,
         Doing::Dead { why, .. } => (Kind::Dead, why.clone(), Resolver::Session(l.id.clone())),
         Doing::Ended => {
             let own: Vec<&Node> = s

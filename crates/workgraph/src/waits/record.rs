@@ -205,6 +205,12 @@ impl Record {
         change
     }
 
+    /// The sessions with an open wait, by id.
+    pub fn waiting(&self) -> BTreeSet<String> {
+        let ids = self.open.values().filter_map(|s| s.session.clone());
+        ids.collect()
+    }
+
     /// Today's longest unplanned wait.
     pub fn today(&self) -> Option<&Longest> {
         self.days.get(&self.at.div_euclid(DAY))
