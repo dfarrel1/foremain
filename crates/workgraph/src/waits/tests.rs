@@ -299,8 +299,10 @@ fn what_could_not_be_told_is_tried_again() {
         ..Spy::default()
     };
     assert_eq!(tell(&mut r, &w, &BTreeSet::new(), &mut spy).len(), 1);
+    assert_eq!(r.told_all, 0);
     spy.broken = false;
     tell(&mut r, &w, &BTreeSet::new(), &mut spy);
+    assert_eq!(r.told_all, NOW);
     tell(&mut r, &w, &BTreeSet::new(), &mut spy);
     let to = To::Session("id-a".into());
     assert_eq!(spy.said, [(to, Moment::Limit, "a".into())]);
@@ -313,6 +315,8 @@ fn telling_needs_a_lead_and_addresses_the_bus_knows() {
     c.tell = true;
     assert!(c.check().unwrap_err().contains("waits.lead"));
     c.lead = Some("track:lead".into());
+    assert!(c.check().unwrap_err().contains("waits.keeper"));
+    c.keeper = true;
     assert_eq!(c.check(), Ok(()));
     c.keepers.insert("host-b".into(), "somebody".into());
     assert!(c.check().unwrap_err().contains("waits.keepers.host-b"));

@@ -11,7 +11,8 @@ use serde::Deserialize;
 pub struct Config {
     /// The keeper keeps the record in its pass.
     pub keeper: bool,
-    /// Whoever keeps the record also tells, on `sessions.bus`. On one
+    /// Whoever keeps the record also tells, on `sessions.bus`. Needs
+    /// `keeper`: telling once by hand would leave the rest untold. On one
     /// machine of a fleet only: every machine sees the same waits.
     pub tell: bool,
     /// The lead's address on the bus: `session:<id>`, `track:<name>` or
@@ -66,6 +67,9 @@ impl Config {
     pub fn check(&self) -> Result<(), String> {
         if self.tell && self.lead.is_none() {
             return Err("waits.tell needs waits.lead, the lead's address on the bus".into());
+        }
+        if self.tell && !self.keeper {
+            return Err("waits.tell needs waits.keeper: the keeper's pass tells".into());
         }
         let lead = self.lead.iter().map(|a| ("waits.lead".to_owned(), a));
         let keepers = self

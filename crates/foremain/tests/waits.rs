@@ -140,6 +140,11 @@ fn a_wait_is_told_once_on_the_bus_and_only_when_configured() {
     assert_eq!(told(home).len(), 0);
 
     config("waits: {tell: true, lead: 'track:lead'}\n");
+    let (code, _, err) = fm(home, &["waits", "--keep"]);
+    assert_eq!(code, 1, "telling without the keeper");
+    assert!(err.contains("waits.keeper"), "{err}");
+
+    config("waits: {tell: true, keeper: true, lead: 'track:lead'}\n");
     assert_eq!(fm(home, &["waits"]).0, 0);
     assert_eq!(told(home).len(), 0, "a reading told somebody");
     for _ in 0..2 {

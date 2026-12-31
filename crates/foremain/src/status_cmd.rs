@@ -299,8 +299,9 @@ fn status_pass(ctx: &Ctx, bus: &str, rows: &[Row]) -> Result<Option<usize>, Stri
 fn stalled_pass(ctx: &Ctx, bus: &str, rows: &[Row]) -> Result<usize, String> {
     let msgs = messages(ctx, bus)?;
     let mut all = stalled::stalls(rows, &msgs, ctx.now);
-    // Sessions and jobs that stand still are told of as waits (54.4).
-    if crate::waits_cmd::config(ctx)?.tell {
+    // Sessions and jobs that stand still are told of as waits (54.4), as
+    // long as somebody does tell of them.
+    if crate::waits_cmd::tells(ctx) {
         all.retain(|s| s.key.starts_with("request:"));
     }
     let path = ctx.keeper_dir().join("stalled-notified.json");

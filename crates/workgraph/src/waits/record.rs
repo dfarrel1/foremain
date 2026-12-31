@@ -124,6 +124,9 @@ pub struct Record {
     /// The causes told of, by the wait's key and what it stands for.
     #[serde(default)]
     pub causes: BTreeMap<String, Cause>,
+    /// When a pass last told everything that was due; 0 for never.
+    #[serde(default)]
+    pub told_all: i64,
 }
 
 impl Default for Record {
@@ -136,6 +139,7 @@ impl Default for Record {
             moved: Vec::new(),
             ending: Vec::new(),
             causes: BTreeMap::new(),
+            told_all: 0,
         }
     }
 }

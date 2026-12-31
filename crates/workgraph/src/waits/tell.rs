@@ -181,6 +181,7 @@ pub fn tell(
         });
     }
     if due.is_empty() {
+        record.told_all = now;
         return Vec::new();
     }
     let untold = record.clone();
@@ -198,7 +199,9 @@ pub fn tell(
             Err(e) => failed.push(format!("{} for {to:?}: {e}", news.len())),
         }
     }
-    if !failed.is_empty() {
+    if failed.is_empty() {
+        record.told_all = now;
+    } else {
         *record = untold;
         for news in sent {
             mark(record, news);
