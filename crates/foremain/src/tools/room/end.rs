@@ -235,6 +235,7 @@ impl Look<'_> {
             Ok(s) => {
                 f.links_out = s.links_out;
                 let mut trees: Vec<Tree> = s.repos.iter().map(|r| self.tree(&real, r)).collect();
+                trees.extend(s.other_device.iter().map(|p| not_searched(p)));
                 match enclosing(&real) {
                     Ok(top) => trees.extend(top.map(|top| around(&top, &real, &s.repos))),
                     Err(e) => {
@@ -457,6 +458,16 @@ fn around(top: &Path, folder: &Path, inside: &[Found]) -> Tree {
     }
 }
 
+/// A folder on another device, which counts as not read.
+fn not_searched(p: &Path) -> Tree {
+    Tree {
+        path: p.to_string_lossy().into_owned(),
+        files_only_here: Err("it lies on another device and was not searched".to_owned()),
+        commits_only_here: Ok(0),
+        used_from_outside: Ok(Vec::new()),
+    }
+}
+
 /// The files with what is said of each.
 fn named(files: Vec<(String, &str)>) -> Vec<String> {
     files.into_iter().map(|(p, say)| p + say).collect()
@@ -536,15 +547,20 @@ struct Found {
 struct Search {
     repos: Vec<Found>,
     links_out: usize,
+    /// Folders on another device, which were not looked into.
+    other_device: Vec<PathBuf>,
 }
 
 /// Find every git tree below `folder` and count the links that lead out. It
 /// follows no link and stays on the folder's file system.
 fn search(folder: &Path) -> Result<Search, String> {
     let at = |p: &Path, e: std::io::Error| format!("{}: {e}", p.display());
-    let device = fs::symlink_metadata(folder)
-        .map_err(|e| at(folder, e))?
-        .dev();
+    let m = fs::symlink_metadata(folder).map_err(|e| at(folder, e))?;
+    search_on(folder, m.dev())
+}
+
+fn search_on(folder: &Path, device: u64) -> Result<Search, String> {
+    let at = |p: &Path, e: std::io::Error| format!("{}: {e}", p.display());
     let mut out = Search::default();
     let mut stack = vec![folder.to_path_buf()];
     while let Some(d) = stack.pop() {
@@ -556,8 +572,12 @@ fn search(folder: &Path) -> Result<Search, String> {
             let m = fs::symlink_metadata(&p).map_err(|e| at(&p, e))?;
             if m.is_symlink() {
                 out.links_out += usize::from(leads_out(&p, folder));
-            } else if m.is_dir() && MetadataExt::dev(&m) == device {
-                dirs.push(p);
+            } else if m.is_dir() {
+                if MetadataExt::dev(&m) == device {
+                    dirs.push(p);
+                } else {
+                    out.other_device.push(p);
+                }
             }
             names.insert(e.file_name());
         }
@@ -924,6 +944,17 @@ mod tests {
         let r = running(&proc, me).unwrap().inside(&folder);
         assert_eq!(r.unread, ["p11 (11) in another mount namespace"]);
         assert_eq!(r.using, ["p12 (12)"]);
+    }
+
+    #[test]
+    fn a_folder_on_another_device_counts_as_not_read() {
+        let t = tempfile::tempdir().unwrap();
+        fs::create_dir(t.path().join("sub")).unwrap();
+        assert!(search(t.path()).unwrap().other_device.is_empty());
+        let device = fs::symlink_metadata(t.path()).unwrap().dev();
+        let s = search_on(t.path(), device + 1).unwrap();
+        assert_eq!(s.other_device, [t.path().join("sub")]);
+        assert!(not_searched(&s.other_device[0]).files_only_here.is_err());
     }
 
     #[test]
