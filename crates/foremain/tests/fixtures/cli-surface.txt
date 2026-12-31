@@ -98,6 +98,8 @@ foremain adopt  json:-  --local --bus= --no-master-guards --dry-run
 foremain memory  json:-
 foremain memory seed  json:-  --dir= --project= --harness= --dry-run
 foremain memory budget  json:json  --dir= --project= --harness= --cap-lines= --cap-bytes= --target-bytes= --json
+foremain room  json:-
+foremain room list  json:json  --root= --depth= --top= --seconds= --json
 foremain scratch  json:-
 foremain scratch sweep  json:json  --harness= --root= --hours= --except= --apply --json
 foremain scratch watch  json:-  --harness= --root= --session= --project= --disk-min-gb= --self-max-gb= --every-min= --hook=
