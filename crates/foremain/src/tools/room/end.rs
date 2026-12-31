@@ -946,7 +946,10 @@ mod tests {
     fn a_folder_on_another_device_counts_as_not_read() {
         let t = tempfile::tempdir().unwrap();
         fs::create_dir(t.path().join("sub")).unwrap();
-        assert!(search(t.path()).unwrap().other_device.is_empty());
+        assert_eq!(
+            search(t.path()).unwrap().other_device,
+            [""; 0].map(PathBuf::from)
+        );
         let device = fs::symlink_metadata(t.path()).unwrap().dev();
         let s = search_on(t.path(), device + 1).unwrap();
         assert_eq!(s.other_device, [t.path().join("sub")]);

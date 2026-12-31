@@ -137,15 +137,21 @@ fn until_merged(repo: &Path, branch: String) -> Result<Until, String> {
     let here = Repo::discover(repo).map_err(|e| e.to_string())?;
     // Commits of another branch, such as the one this one was begun on, are
     // not its own; nor are those it had when it was made.
-    let not_here = format!("--exclude={branch}");
-    let not_there = format!("--exclude=*/{branch}");
+    let own_branch = format!("--exclude={branch}");
+    let on_remotes = format!("--exclude=*/{branch}");
     let log = git(repo, &["log", "-g", "--format=%H", &name, "--"])?;
     let made_at = log.lines().last().unwrap_or(tip.trim());
     let trunk = here.trunk();
     let others = format!("--glob=refs/remotes/*/{trunk}");
     let local = format!("refs/heads/{trunk}");
     let mut args = vec!["rev-list", "--count", &name, "--not", &others];
-    args.extend([&*not_here, "--branches", &*not_there, "--remotes", made_at]);
+    args.extend([
+        &*own_branch,
+        "--branches",
+        &*on_remotes,
+        "--remotes",
+        made_at,
+    ]);
     if here.has_ref(&local) {
         args.push(&local);
     }
