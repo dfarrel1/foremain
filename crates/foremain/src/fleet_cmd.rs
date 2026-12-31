@@ -1115,7 +1115,7 @@ mod tests {
 
         std::fs::write(t.path().join("lanes/fix-x/lease.yaml"), "lane: [").unwrap();
         let read = store.read_leases();
-        assert!(read.leases.is_empty());
+        assert_eq!(read.leases, []);
         assert_eq!(read.unread.len(), 1);
         assert_eq!(read.unread[0].0.as_deref(), Some("fix-x"));
     }

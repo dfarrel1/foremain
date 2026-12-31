@@ -203,6 +203,17 @@ fn created(p: &Path) -> Option<i64> {
     i64::try_from(t.as_secs()).ok()
 }
 
+/// The time of a job's row: a queued one's start of waiting, else the last
+/// change of its log.
+fn job_at(state: View, job: &Path) -> i64 {
+    let queued = (state == View::Idle).then(|| queued_at(created(job), job));
+    queued
+        .flatten()
+        .or_else(|| mtime(&job.join("run.log")))
+        .or_else(|| mtime(job))
+        .unwrap_or(0)
+}
+
 /// The relay's row (harness `relay`): up while `STATUS` is fresh, with
 /// the line it wrote.
 fn relay_row(dir: &Path, machine: &str, now: i64) -> Row {
@@ -250,13 +261,7 @@ pub fn rows(dir: &Path, machine: &str, now: i64) -> Vec<Row> {
         for job in jobs(&d) {
             let jd = d.join(&job);
             let log = jd.join("run.log");
-            let first = (state == View::Idle)
-                .then(|| queued_at(created(&jd), &jd))
-                .flatten();
-            let at = first
-                .or_else(|| mtime(&log))
-                .or_else(|| mtime(&jd))
-                .unwrap_or(0);
+            let at = job_at(state, &jd);
             let tail = last_line(&log);
             let what = if tail.is_empty() {
                 kind.to_owned()
