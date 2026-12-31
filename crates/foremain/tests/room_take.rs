@@ -96,6 +96,10 @@ fn a_branch_lease_records_where_the_branch_points() {
     assert_eq!(u["branch"], "feat/x");
     assert_eq!(u["repo"], at.to_str().unwrap());
     assert_eq!(u["tip"], g(&["rev-parse", "HEAD"]).trim());
+    assert_eq!(u["own_commit"], false);
+    g(&["commit", "-q", "--allow-empty", "-m", "two"]);
+    assert_eq!(take(&fx, &at, "u", "branch-merged").code, Some(0));
+    assert_eq!(lease(&fx, "u")["until"]["own_commit"], true);
 }
 
 #[test]

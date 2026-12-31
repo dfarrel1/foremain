@@ -134,10 +134,20 @@ fn branch_here(cwd: &Path) -> Result<Until, String> {
 fn until_merged(repo: &Path, branch: String) -> Result<Until, String> {
     let name = format!("refs/heads/{branch}");
     let tip = git(repo, &["rev-parse", "-q", "--verify", &name])?;
+    let here = Repo::discover(repo).map_err(|e| e.to_string())?;
+    let trunk = here.trunk();
+    let others = format!("--glob=refs/remotes/*/{trunk}");
+    let local = format!("refs/heads/{trunk}");
+    let mut args = vec!["rev-list", "--count", &name, "--not", &others];
+    if here.has_ref(&local) {
+        args.push(&local);
+    }
+    let own = git(repo, &args)?;
     Ok(Until::BranchMerged {
         repo: repo.to_string_lossy().into_owned(),
         branch,
         tip: tip.trim().to_owned(),
+        own_commit: own.trim() != "0",
     })
 }
 

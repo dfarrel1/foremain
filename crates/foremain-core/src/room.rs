@@ -78,9 +78,11 @@ pub enum Until {
         repo: String,
         /// The branch.
         branch: String,
-        /// The commit it pointed to when the lease was taken. A new branch
-        /// has no commit the trunk lacks, so it looks merged until it moves.
+        /// The commit it pointed to when the lease was taken.
         tip: String,
+        /// Whether it had a commit then that the trunk lacked. A branch
+        /// without one looks merged from the start.
+        own_commit: bool,
     },
     /// This many days have passed since the lease was taken.
     Days {
@@ -219,6 +221,9 @@ pub struct Facts {
     pub merge: MergeState,
     /// The commit that branch points to now, or why it could not be read.
     pub tip: Result<String, String>,
+    /// Whether a merged branch ever had a commit of its own, or why that
+    /// could not be read. One that only followed the trunk had none.
+    pub own_commit: Result<bool, String>,
     /// The folder's identity, or why it could not be read.
     pub identity: Result<Identity, String>,
     /// The path with every link resolved.
@@ -300,14 +305,31 @@ fn end_of(l: &Lease, f: &Facts) -> End {
                 Ok(_) => End::Come(format!("job {pid} has exited")),
             }
         }
-        Until::BranchMerged { branch, tip, .. } => match &f.merge {
-            MergeState::Merged { how, .. } => match &f.tip {
-                Ok(now) if now == tip => End::NotYet(format!(
-                    "{branch} has not moved since the lease was taken, so nothing of it was merged"
-                )),
-                Ok(_) => End::Come(format!("{branch} is merged: {how}")),
-                Err(e) => End::Unknown(format!("could not see where {branch} points ({e})")),
-            },
+        Until::BranchMerged {
+            branch,
+            tip,
+            own_commit,
+            ..
+        } => match &f.merge {
+            MergeState::Merged { how, .. } => {
+                let merged = || End::Come(format!("{branch} is merged: {how}"));
+                match (&f.tip, &f.own_commit) {
+                    _ if *own_commit => merged(),
+                    (Ok(now), _) if now == tip => End::NotYet(format!(
+                        "{branch} has not moved since the lease was taken, so nothing of it was merged"
+                    )),
+                    (Ok(_), Ok(true)) => merged(),
+                    (Ok(_), Ok(false)) => End::NotYet(format!(
+                        "{branch} only followed the trunk and never had a commit of its own"
+                    )),
+                    (Err(e), _) => {
+                        End::Unknown(format!("could not see where {branch} points ({e})"))
+                    }
+                    (_, Err(e)) => End::Unknown(format!(
+                        "could not see whether {branch} had a commit of its own ({e})"
+                    )),
+                }
+            }
             MergeState::Unmerged { commits, against } => {
                 End::NotYet(format!("{branch} has {commits} commit(s) not in {against}"))
             }
@@ -575,6 +597,7 @@ mod tests {
             repo: "example/repo".into(),
             branch: "feat/x".into(),
             tip: "a1".into(),
+            own_commit: false,
         }
     }
 
@@ -608,6 +631,7 @@ mod tests {
                 pr: None,
             },
             tip: Ok("b2".into()),
+            own_commit: Ok(true),
             identity: Ok(Identity {
                 device: 1,
                 inode: 42,
@@ -808,7 +832,7 @@ mod tests {
     }
 
     #[test]
-    fn a_branch_ends_its_lease_only_after_it_moved() {
+    fn a_branch_ends_its_lease_only_with_a_merged_commit_of_its_own() {
         let merge = |commits| match commits {
             0 => free().merge,
             n => MergeState::Unmerged {
@@ -816,25 +840,38 @@ mod tests {
                 against: "origin/main".into(),
             },
         };
-        // Commits the trunk lacks, where the branch points now, the answer.
+        let no = Err("cannot be read");
+        // Whether it had a commit of its own when leased, commits the trunk
+        // lacks now, where it points now, whether it ever had a commit of
+        // its own, the answer.
         let table = [
-            (0, Ok("a1"), "keep"),
-            (0, Ok("b2"), "end"),
-            (0, Err("no such branch"), "stays"),
-            (2, Ok("a1"), "keep"),
-            (2, Ok("b2"), "keep"),
+            (false, 0, Ok("a1"), Ok(false), "keep"),
+            (false, 0, Ok("a1"), Ok(true), "keep"),
+            (false, 0, Ok("b2"), Ok(true), "end"),
+            (false, 0, Ok("b2"), Ok(false), "keep"),
+            (false, 0, Ok("b2"), Err("cannot be read"), "stays"),
+            (false, 0, no, Ok(true), "stays"),
+            (false, 2, Ok("b2"), Ok(true), "keep"),
+            (true, 0, Ok("a1"), Ok(true), "end"),
+            (true, 0, Ok("b2"), Ok(true), "end"),
+            (true, 2, Ok("a1"), Ok(true), "keep"),
         ];
-        for (commits, tip, want) in table {
+        for (at_lease, commits, tip, own, want) in table {
+            let mut l = lease(merged());
+            if let Until::BranchMerged { own_commit, .. } = &mut l.until {
+                *own_commit = at_lease;
+            }
             let f = with(|f| {
                 f.merge = merge(commits);
                 f.tip = tip.map(str::to_owned).map_err(str::to_owned);
+                f.own_commit = own.map_err(str::to_owned);
             });
-            let got = match decide(Some(&Ok(lease(merged()))), &f) {
+            let got = match decide(Some(&Ok(l)), &f) {
                 Decision::Keep { .. } => "keep",
                 Decision::End { .. } => "end",
                 Decision::Stays { .. } => "stays",
             };
-            assert_eq!(got, want, "{commits} commit(s), tip {tip:?}");
+            assert_eq!(got, want, "{at_lease} {commits} {tip:?} {own:?}");
         }
     }
 
