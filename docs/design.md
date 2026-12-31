@@ -1978,7 +1978,7 @@ A session should never spend a model turn to look at something a program can com
 
 **Status on change.** `foremain status` prints one line each for every job runner's relay (slots in use, queued, from its `STATUS`), the jobs the inchworm check holds (`held/`, 38), the sessions `top` shows as stalled, and each open pull request of the repositories that sessions which are not done work in, with its checks (`pass`, `fail`, `pending`, from the required checks when the base has any); a repository whose forge cannot be asked gives one line saying why. `--json` gives the same as data. The lines carry no clocks, so an unchanged state compares equal: the keeper (13.1) computes them every 3 minutes and posts to `sessions.bus` (topic `status`) only when a line differs from the last post, marking the new lines (`foremain_core::status_board`, last post in `${XDG_STATE_HOME}/foremain/sessions/keeper/status.last`). A coordinator reads the post, or runs `foremain status` once; it does not run periodic status turns. `crates/foremain/tests/status_e2e.rs` runs both with the built binary on this computer and on a job runner reached through `sessions.remote_cmd` over a stand-in `ssh`: the runner and held-job lines, a post on the keeper's first pass, none while nothing changes, and one naming the line that went. Written; review state and auto-merge per PR are designed.
 
-**Stalled waits.** A wait is stalled when the thing waited on is dead, when its resolver is not a live session, or when it outlived its bound. Each stalled wait has a resolver, the one who can clear it, and gets one notice on the bus (topic `stalled`) saying what clears it; if it is still stalled 30 minutes later, one more, and then none (`foremain_core::stalled`, sent by the keeper's 3-minute pass, counted in `${XDG_STATE_HOME}/foremain/sessions/keeper/stalled-notified.json`; a wait that clears and stalls again is told again). Nothing is refused and nothing is done for anyone.
+**Stalled waits.** When a wait is told, to whom and how often is the rule of 54.4, for every wait. The keeper's 3-minute pass finds the stalled ones below and gives each resolver a notice on the bus (topic `stalled`) saying what clears it: one at its bound and one more 30 minutes later (`foremain_core::stalled`, counted in `${XDG_STATE_HOME}/foremain/sessions/keeper/stalled-notified.json`; a wait that clears and stalls again is told again). With `waits.tell` (54.6), held jobs and sessions are told as waits of kind `room`, `dead` and `turn` instead, and only the requests on the bus, which 54.2 does not read, are left to this notice. Nothing is refused and nothing is done for anyone.
 
 | Wait | Stalled when | Notice goes to | Clears it | Status |
 |---|---|---|---|---|
@@ -4518,7 +4518,7 @@ Closing reads each session's process and its start time, then releases the lane'
 
 A focus lane is one the people running the work want never to sit idle. `foremain hunger focus add <lane>...` names lanes, `focus remove <lane>...` drops them, and `foremain hunger focus` lists them. A lane is named by its lease's lane or by its tab, so a session started without a lease can be one. The list is part of the setting (46.3): every change keeps it, `hunger set` and `hunger act` included, and every machine reads the same one. It holds at every level, at `off` too, since a focus lane is a lane already running, and it needs neither acting (46.7) nor `fleet.repo`.
 
-On each pass, every machine's keeper looks at the focus lanes running on it. When every session of the lane has been idle for 10 minutes, it reads the lane's window and does one of these:
+On each pass, every machine's keeper looks at the focus lanes running on it. When every session of the lane has been idle past the limit of a `turn` (3 minutes, 54.2), it reads the lane's window and does one of these:
 
 | The window shows | The keeper |
 |---|---|
@@ -4635,7 +4635,7 @@ Goldilocks' idle-session step (46.4, step 4) and the hunter use one function for
 | Outcome | When | The hunter | Goldilocks' card |
 |---|---|---|---|
 | left alone | a declared wait is still live | nothing; not a finding | none |
-| `waited-past-arrival` | a declared wait ended (its job finished or failed over 120 s ago, its wake is past due) and the session has stayed idle for `hunt.wake_after` since | one bus message to the session naming the wait that ended and its result; the session is not ended | `wake` |
+| `waited-past-arrival` | a declared wait ended (its job finished or failed over 120 s ago, its wake is past due) and the session has stayed idle for `hunt.wake_after` since | nothing: the session was told when its wait ended (`dead`, 54.4), and the lead hears of it through its `turn`; the session is not ended | `wake` |
 | `idle-with-work` | it has open work | checkpoint its uncommitted work and unpushed commits to `refs/foremain/wip/<session>` and push them (36.4), then one bus message to its owner (the ledger's `owner`, or the lane's lead) naming the work to pick up; the session is not ended | `hand off` |
 | `idle-unowned` | none of the above: no live or ended wait, no open work | end the session (`/exit`, as a move ends it, 31.3.1), after reading its open work again just before | `stop` |
 
@@ -4696,7 +4696,7 @@ Section `hunt` of the user config (12):
 | `keeper` | `false` | the keeper runs a dry run every 10 minutes |
 | `auto` | none | kinds the keeper cleans without asking |
 | `idle_after` | `hunger.idle_after`, else `2h` | idle time before a session is considered (49.2) |
-| `wake_after` | `15m` | idle time after a wait ended before `waited-past-arrival` |
+| `wake_after` | `15m` | idle time after a wait ended before the session is a finding, `waited-past-arrival`; when it is told is 54.4's |
 | `empty_after` | `30m` | time an emptied window stays before `empty-window` |
 | `orphan_after` | `10m` | time after its session ended before a process is `orphan-process` |
 | `orphan_keep` | `7d` | how long a process record outlives its session |
@@ -5161,7 +5161,7 @@ Each step is one pull request with its tests.
 
 ## 54. Nothing waits unseen
 
-**Status:** written: the waits, their clocks, the order of telling and the record as pure functions (`crates/workgraph/src/waits.rs`, `crates/workgraph/src/waits/record.rs`), with unit tests; and `foremain waits` (`crates/foremain/src/waits_cmd.rs`), which only reads. Designed, not built: keeping the record, telling anybody, and the line on the status page (54.7).
+**Status:** written: the waits, their clocks, the order of telling and the record as pure functions (`crates/workgraph/src/waits.rs` and `crates/workgraph/src/waits/`), with unit tests; `foremain waits` (`crates/foremain/src/waits_cmd.rs`), the record it and the keeper keep, telling on the bus, and the files of 54.2 (`crates/foremain/src/waits_files.rs`), all tested in a home of their own. Keeping and telling are off until the `waits` section turns them on (54.6). Designed, not built: telling the crossing of 53.5 before the floor is reached, and the line on the status page (54.7).
 
 Work stops in more ways than a graph shows. A lane ends its turn and nobody gives it the next piece; a job stands in a queue because a disk is full; a finished result lies where nobody looks. Each is a wait, and each has somebody who can end it. This section makes every wait a thing with a start, a limit and an address, so the one who can end it hears of it without asking.
 
@@ -5193,25 +5193,32 @@ A wait past its deadline is **overdue**. A wait that nothing bounds has no deadl
 | `run` | a session, for a job or task that is alive | the session's waits | what it follows | planned |
 | `step` | a node, for the nodes it depends on | the graph and its forecast | the nodes' owners | planned |
 
+Two more sources come from the configuration (54.6), by files alone. Each file in a folder of `waits.looks` is a result that waits for a `look` until its name stands in the list of those looked at; a file changed after its look waits again. Each entry of a list in `waits.queues` waits for its `start` until the folder of results holds something of its name.
+
 An idle session that holds nothing waits for nothing, and one idle for over 24 hours is left to close-out (25.5). A source that could not be read is named, and its waits are neither shown as ended nor counted as none.
 
 ### 54.3 A wait is an edge with a clock
 
 A `depends_on` edge says that one node follows another. A wait is the same edge seen in the actual layer ([drift.md](drift.md)): from the one that stands still to what it stands still for, with the time it has lasted. When the plan has that edge, the wait is planned and its deadline is the P90 of the forecast finish of what it follows. When the plan has no such edge, the wait is unplanned and its kind's limit holds.
 
-A lane that ended its turn is therefore judged by its nodes. When every open node it owns follows another, its rest is planned until the first of those can start. When one of them is ready, or it owns none and holds other work, nobody planned the rest and the clock of `turn` runs. The deadline of a planned wait is the one that held when the wait began: a forecast that moves later with every pass does not move it.
+A lane that ended its turn is therefore judged by its nodes. When every open node it owns follows another, its rest is planned until the first of those can start. When one of them is ready, or it owns none and holds other work, nobody planned the rest and the clock of `turn` runs. The deadline of a planned wait is the one that held when the wait began: a forecast that moves later with every pass does not move it. A forecast 10 minutes or more later than the one last reported is itself reported, with the deadline first given.
 
 A machine that nears its floor is foreseen by the crossing of 53.2. `floor` is what is left when the moves of 53.5 did not prevent it, and a job in `room` names the machine whose curve has to give.
 
-### 54.4 At the limit
+### 54.4 Who is told, and when
 
-| When | Told |
-|---|---|
-| at the deadline | the resolver |
-| one step later | the lead |
-| two steps later | everybody: the wait stands on the status page (50) until it ends |
+This is the one rule for telling anybody of a wait; 25.5, 46.8, 49.2 and 53.5 follow it.
 
-A step is the kind's limit, and at least 10 minutes. When the lead is the resolver, the second row falls away. A person is told once, then the page shows it; nothing repeats to them and work goes on around it. Each step is told once per wait. A message that could not be delivered counts as not told and is tried again on the next pass. Telling starts nothing, ends nothing and deletes nothing. Whoever is told looks first: what was waited for may be done and its signal lost.
+A wait is told three times at most: once when it passes its limit, once when it has lasted twice its limit, once when it ends. The end is told only of a wait that was told before. A kind with the limit 0 is told at its first reading, and its double is 10 minutes. A planned wait is told by its deadline in the same way.
+
+| Told | Of | To do |
+|---|---|---|
+| the machine's keeper | `floor`, `room` | see to the disk and the queue |
+| the session | `dead`; the end of `account`, always | go on: what it waited for is gone, or its usage limit is over |
+| the one it was laid out for | `look` with a name | look |
+| the lead | all others | look, then order |
+
+The lead stands in for a keeper or a reader without an address, and hears the end of an `account` whose session is gone. A pass sends each addressee one message with all its news. A message that could not be delivered counts as not told and is tried again on the next pass. A disk that is under its floor again within 10 minutes is still in the same wait, and its end is told after 10 minutes above the floor. Telling starts nothing, ends nothing and deletes nothing. Whoever is told looks first: what was waited for may be done and its signal lost.
 
 ### 54.5 The end of a wait, and what is measured
 
@@ -5219,9 +5226,11 @@ A wait ends when a reading of its source no longer shows it: the lane works, the
 
 The record keeps each wait's kind, source, start, end and whether it was planned. From it comes one number per day, **the longest unplanned wait**, with its key: the wait's age at the end of the day or when it ended. A wait over midnight counts on both days.
 
-### 54.6 The command
+The record lies in `${XDG_STATE_HOME}/foremain/waits/record.json`, replaced in one step and written by one pass at a time. It holds the open waits with their starts, first deadlines and what was told, the longest wait of each of the last 90 days, and the last 50 forecasts that moved. A session's wait is known by the session's id, since two may carry one name. A record that cannot be read is named and left as it is. A wait whose source has not been read for 24 hours ends when it was last seen.
 
-`foremain waits [--format json]` prints the overdue waits, the longest overdue first, then how many there are in all and how many of them are planned. The JSON holds every wait with its parts from 54.1, and `not_read`.
+### 54.6 The command and its configuration
+
+`foremain waits [--format json]` reads, changes nothing and tells nobody; with `--keep` it is one pass of the keeper: it writes the record and tells what is due. It prints the overdue waits, the longest overdue first, then how many there are in all and how many of them are planned. Then come the forecasts that moved and the day's longest unplanned wait. The JSON holds every wait with its parts from 54.1, `not_read`, `moved` and `longest_today`.
 
 ```text
 room     build-7 (host-b) waits for room: queued · 41m
@@ -5230,11 +5239,22 @@ turn     site-join (host-a) waits for its next piece · 12m
 not read: host-c: last heard from 26m ago
 ```
 
+Section `waits` of the user config (12):
+
+| Key | Default | Meaning |
+|---|---|---|
+| `keeper` | `false` | the keeper keeps the record, every 3 minutes |
+| `tell` | `false` | whoever keeps the record also tells, on `sessions.bus`, topic `waits`; on one machine of a fleet only, since every machine sees the same waits |
+| `lead` | none; needed by `tell` | the lead's address: `session:<id>`, `track:<name>` or `agent:<name>` |
+| `keepers` | none | the address of each machine's keeper, by machine |
+| `looks` | none | `name`, `folder`, `looked` (the list of names looked at, one on a line, each with the UTC time of the look after a tab when it is known, else the list's own time counts) and `by`, the reader's address |
+| `queues` | none | `name`, `list` (the first word of each line is an entry) and `results`, a folder with `<entry>` or `<entry>.<anything>` for each one done |
+
 ### 54.7 Build order
 
 | Step | Builds | Proof |
 |---|---|---|
-| 1 | the waits, the clocks, the order of telling, the record; `foremain waits` | unit tests on invented states; the command in an empty home |
-| 2 | the keeper keeps the record in its pass, with the deadline a planned wait began with | a restart between two passes loses no start; an unread source ends nothing |
-| 3 | results of jobs and files laid out for a look, and the mark that somebody looked | a result made anew waits again |
-| 4 | telling through the bus (`waits::Deliver`), taking over the notices of 25.5; the line on the status page | each kind forced once on a copy, told in its time and once |
+| 1 (written) | the waits, the clocks, the order of telling, the record; `foremain waits` | unit tests on invented states; the command in an empty home |
+| 2 (written) | the keeper keeps the record in its pass, with the deadline a planned wait began with | a restart between two passes loses no start; an unread source ends nothing |
+| 3 (files written, jobs' results designed) | results of jobs and files laid out for a look, and the mark that somebody looked | a result made anew waits again |
+| 4 (telling written, the status page designed) | telling through the bus (`waits::tell::Deliver`), taking over the notices of 25.5; the line on the status page | each kind forced once on a copy, told in its time and once |

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+`foremain waits` lists everything that stands still, for whom and how long, those past their limit first. `--keep`
+writes each wait's start to a record, and the `waits` section of the user config lets the keeper do so every 3 minutes
+and tell who can act: once at the limit, once at twice the limit, once at the end. Nothing is sent without `waits.tell`.
+
+A focus lane (`foremain hunger focus`) is prompted after 3 idle minutes; it was 10.
+
 `foremain room list` shows the largest folders below a root with size, last change and who holds each by its lease, or
 `no lease`. It reads only, stops after `--seconds` (45 by default) and says what it did not count. `--json` prints the
 `room-list` output (v1).
