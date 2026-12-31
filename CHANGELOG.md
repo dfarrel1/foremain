@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+`guard.wait-in-turn` (off by default) also refuses a foreground call that holds the turn in one `sleep` of 180 s or more,
+such as `sleep 540; tail -1 run.log`; before, it refused only a loop, `watch` and `foremain wait`.
+
 `foremain status efforts` shows a program's efforts from its efforts file (`status.efforts` in the user config),
 grouped focus, open, parked and complete, by priority. Each row's status is derived from its owner lane's session, the
 bus posts and the pull requests its pattern names, never from notes in the file; each shows when it last moved and

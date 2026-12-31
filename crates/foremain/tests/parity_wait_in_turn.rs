@@ -232,9 +232,21 @@ fn wait_guard_suite(harness: &'static str) {
             "watch -n 30 gh pr checks 12",
             Some(600_000),
         ),
+        case(
+            "one long sleep, no loop",
+            "deny",
+            "sleep 540; tail -1 run.log",
+            Some(600_000),
+        ),
+        case(
+            "one long sleep held by the group in the background",
+            "allow",
+            "(sleep 540; tail -1 run.log) &",
+            Some(600_000),
+        ),
         default_raised,
     ];
-    assert_eq!(cases.len(), 16);
+    assert_eq!(cases.len(), 18);
 
     let mut t = Tally::default();
     for c in &cases {
@@ -242,7 +254,7 @@ fn wait_guard_suite(harness: &'static str) {
         let got = f.decide(&f.plain, &input, &c.env);
         t.check(&c.label, expected(harness, c.want), got, &c.cmd);
     }
-    t.finish("wait-in-turn-guard", 16);
+    t.finish("wait-in-turn-guard", 18);
 }
 
 /// Off by default: with no config, every waiting call passes on every

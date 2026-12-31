@@ -1,6 +1,6 @@
 //! `guard.wait-in-turn` (design 9 and 13.3, off by default): refuse a
-//! foreground shell call that waits in a sleep loop and may run past three
-//! minutes.
+//! foreground shell call that waits in a sleep loop, or in one long `sleep`,
+//! and may run past three minutes.
 //!
 //! A session that waits inside its turn holds the turn for the whole wait,
 //! and every return re-reads its whole context. Run in the background, the
@@ -11,7 +11,9 @@
 //!
 //! - the command, or a `.sh` script it runs (`bash x.sh`, `sh x.sh`,
 //!   `./x.sh`, `/path/x.sh`, `~/x.sh`), has a loop (`until`, `while`, `for`)
-//!   and a `sleep N`, or runs `watch -...` or `foremain wait`;
+//!   and a `sleep N`, or runs `watch -...` or `foremain wait`; or the command
+//!   itself runs a `sleep` of [`LONG_SLEEP_SECS`] or more in the foreground
+//!   (`sleep 540; tail -1 run.log`);
 //! - the call may run past [`MAX_FOREGROUND_MS`]: its own time limit, or the
 //!   harness's default when it gave none, is above it.
 //!
@@ -27,12 +29,15 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use super::{Facts, GuardContext, GuardId, Refusal, command_allows, override_line};
-use crate::command::ParsedCommand;
+use crate::command::{Origin, ParsedCommand};
 use crate::event::ShellCall;
 
 /// A foreground call that may run longer than this, in milliseconds, is
 /// checked.
 pub const MAX_FOREGROUND_MS: u64 = 180_000;
+
+/// One foreground `sleep` this long, in seconds, is a wait with no loop.
+pub const LONG_SLEEP_SECS: f64 = 180.0;
 
 /// Claude Code's default time limit for a shell call, used when neither the
 /// call nor `BASH_DEFAULT_TIMEOUT_MS` gives one.
@@ -59,6 +64,17 @@ static FOREMAIN_WAIT: LazyLock<Regex> = LazyLock::new(|| {
 static SCRIPT: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?:^|[\s;&|(])(?:(?:bash|sh)\s+)?([~./][^\s;&|)]*\.sh)").expect("static regex")
 });
+/// A `sleep` that the shell waits for: what follows it is the end of the
+/// command, not `&`.
+static HELD_SLEEP: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(&format!(
+        r"{BEFORE}sleep\s+[0-9][0-9.]*[smhd]?[ \t]*(?:;|&&|\|\||\n|$)"
+    ))
+    .expect("static regex")
+});
+/// A subshell or group put in the background: `) &` or `} &`.
+static GROUP_BACKGROUND: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"[)}]\s*&(?:[^&>]|$)").expect("static regex"));
 static OVERRIDE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"(?:^|[\s;&|(])FOREMAIN_ALLOW=['"]?[A-Za-z0-9_.,-]*\bwait-in-turn\b"#)
         .expect("static regex")
@@ -70,6 +86,38 @@ pub fn is_wait(text: &str) -> bool {
     (LOOP.is_match(text) && SLEEP.is_match(text))
         || WATCH.is_match(text)
         || FOREMAIN_WAIT.is_match(text)
+}
+
+/// The seconds a `sleep` operand names (`90`, `1.5m`, `2h`).
+fn seconds(operand: &str) -> Option<f64> {
+    let (number, unit) = match operand.chars().last()? {
+        's' => (&operand[..operand.len() - 1], 1.0),
+        'm' => (&operand[..operand.len() - 1], 60.0),
+        'h' => (&operand[..operand.len() - 1], 3_600.0),
+        'd' => (&operand[..operand.len() - 1], 86_400.0),
+        _ => (operand, 1.0),
+    };
+    number.parse::<f64>().ok().map(|n| n * unit)
+}
+
+/// True when the command itself holds the turn in one long `sleep`. The
+/// parsed commands say that a `sleep` runs, so one written into a file or a
+/// message does not count; the text says that the shell waits for it.
+fn long_sleep(command: &str, parsed: &ParsedCommand) -> bool {
+    let runs = parsed.commands.iter().any(|c| {
+        c.origin == Origin::TopLevel
+            && c.name() == Some("sleep")
+            && c.effective()
+                .1
+                .iter()
+                .skip(1)
+                .filter_map(|w| w.literal.as_deref().and_then(seconds))
+                .sum::<f64>()
+                >= LONG_SLEEP_SECS
+    });
+    runs && HELD_SLEEP
+        .find(command)
+        .is_some_and(|m| !GROUP_BACKGROUND.is_match(&command[m.end()..]))
 }
 
 /// The scripts a command runs, as written.
@@ -85,18 +133,28 @@ enum Wait {
     Foremain,
     /// In the command itself.
     Command,
+    /// One long `sleep` in the command itself.
+    Sleep,
     /// In a script the command runs (absolute path).
     Script(String),
 }
 
 /// Where the wait is: the command itself, or the first script it runs that
 /// waits.
-fn wait_in(command: &str, ctx: &GuardContext, facts: &dyn Facts) -> Option<Wait> {
+fn wait_in(
+    command: &str,
+    parsed: &ParsedCommand,
+    ctx: &GuardContext,
+    facts: &dyn Facts,
+) -> Option<Wait> {
     if FOREMAIN_WAIT.is_match(command) {
         return Some(Wait::Foremain);
     }
     if is_wait(command) {
         return Some(Wait::Command);
+    }
+    if long_sleep(command, parsed) {
+        return Some(Wait::Sleep);
     }
     for word in scripts(command) {
         let Some(path) = ctx.resolve(&ctx.cwd, word) else {
@@ -147,7 +205,7 @@ pub fn check(
     if limit_ms <= MAX_FOREGROUND_MS {
         return None;
     }
-    let wait = wait_in(command, ctx, facts)?;
+    let wait = wait_in(command, parsed, ctx, facts)?;
     if allowed(command, parsed) {
         return None;
     }
@@ -155,6 +213,7 @@ pub fn check(
     let what = match &wait {
         Wait::Script(p) => format!("a foreground sleep loop (in {p}) with a {secs} s time limit"),
         Wait::Command => format!("a foreground sleep loop with a {secs} s time limit"),
+        Wait::Sleep => format!("a long foreground `sleep` with a {secs} s time limit"),
         Wait::Foremain => format!("a foreground `foremain wait` with a {secs} s time limit"),
     };
     let text = format!(
@@ -317,6 +376,63 @@ mod tests {
                 &files
             ),
             "deny"
+        );
+    }
+
+    /// Decide `cmd` with `words` as its parsed commands.
+    fn decide_parsed(cmd: &str, words: &[&[&str]], call: ShellCall) -> Option<String> {
+        let commands = words.iter().map(|w| SimpleCommand::from_words(w)).collect();
+        check(
+            cmd,
+            &parsed(commands),
+            call,
+            DEFAULT_TIMEOUT_MS,
+            &ctx(),
+            &Table::default(),
+        )
+        .map(|r| r.what)
+    }
+
+    #[test]
+    fn one_long_foreground_sleep_is_a_wait() {
+        let long = fg(Some(600_000));
+        let sleep_540: &[&[&str]] = &[&["sleep", "540"], &["tail", "-1", "run.log"]];
+        assert_eq!(
+            decide_parsed("sleep 540; tail -1 run.log", sleep_540, long).as_deref(),
+            Some("a long foreground `sleep` with a 600 s time limit")
+        );
+        assert!(decide_parsed("cd /x && sleep 3m", &[&["sleep", "3m"]], long).is_some());
+        assert!(
+            decide_parsed(
+                "(./run.sh > log 2>&1 &); sleep 180; tail log",
+                &[&["./run.sh"], &["sleep", "180"], &["tail", "log"]],
+                long
+            )
+            .is_some()
+        );
+        for (cmd, words) in [
+            ("sleep 170; tail -1 run.log", &["sleep", "170"][..]),
+            ("sleep 300 & ./serve", &["sleep", "300"][..]),
+            ("(sleep 300; kill 12) & ./serve", &["sleep", "300"][..]),
+            (
+                "FOREMAIN_ALLOW=wait-in-turn sleep 300",
+                &["sleep", "300"][..],
+            ),
+            (
+                "echo 'then: sleep 300' > notes",
+                &["echo", "then: sleep 300"][..],
+            ),
+        ] {
+            assert_eq!(decide_parsed(cmd, &[words], long), None, "{cmd}");
+        }
+        let bg = ShellCall {
+            timeout_ms: Some(600_000),
+            background: true,
+        };
+        assert_eq!(decide_parsed("sleep 540", &[&["sleep", "540"]], bg), None);
+        assert_eq!(
+            decide_parsed("sleep 540", &[&["sleep", "540"]], fg(None)),
+            None
         );
     }
 
