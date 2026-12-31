@@ -5158,3 +5158,83 @@ Each step is one pull request with its tests.
 | RM2, written but for jobs | `room take`; the folders of jobs and lanes take a lease |
 | RM3 | The proofs gathered, and the keeper's ending round as a dry run; then removal, with fault tests that kill the keeper at each step of 52.5 |
 | RM4 | Room left and the change of free disk in the heartbeat, placement and `fleet status`; the simulated fleet of ten jobs and three machines |
+
+## 54. Nothing waits unseen
+
+**Status:** written: the waits, their clocks, the order of telling and the record as pure functions (`crates/workgraph/src/waits.rs`, `crates/workgraph/src/waits/record.rs`), with unit tests; and `foremain waits` (`crates/foremain/src/waits_cmd.rs`), which only reads. Designed, not built: keeping the record, telling anybody, and the line on the status page (54.7).
+
+Work stops in more ways than a graph shows. A lane ends its turn and nobody gives it the next piece; a job stands in a queue because a disk is full; a finished result lies where nobody looks. Each is a wait, and each has somebody who can end it. This section makes every wait a thing with a start, a limit and an address, so the one who can end it hears of it without asking.
+
+### 54.1 What a wait is
+
+| Part | Meaning |
+|---|---|
+| who | the lane, job, node, result or machine that stands still |
+| on | the person, lane, node, room or look it stands still for |
+| resolver | the one who can end it |
+| since | when it began; when one reading cannot tell, when it was first seen |
+| planned | the graph or something alive accounts for it |
+| deadline | when it should have ended: its start and its kind's limit, or for a planned wait the forecast end of what it follows |
+
+A wait past its deadline is **overdue**. A wait that nothing bounds has no deadline, is counted, and is never overdue.
+
+### 54.2 The kinds and where each is read
+
+| Kind | Who waits for what | Read from | Resolver | Limit |
+|---|---|---|---|---|
+| `floor` | a machine, for free disk | the heartbeat's capacity (45) against `fleet.min_disk_gib` | the machine's keeper | 0 |
+| `dead` | a session, for something that is gone | the session's waits (27.4) | the session | 0 |
+| `turn` | a lane whose turn ended, for its next piece; it holds a branch, a worktree, a lane's lease or an open node | the session's row (27.4), the leases (45.4) | the lead | 3 min |
+| `room` | a job that is queued or held | the job queue's rows | the machine's keeper | 4 min |
+| `look` | a finished result, for a look: an open pull request whose checks passed, with no verdict at its head | the program's last pass (43) | the reviewer, else the lead | 10 min |
+| `start` | a ready node that no lane has | the program's last pass, less the lanes with a lease | the lead | 10 min |
+| `account` | a session stopped at a usage limit | the session's row | the lead | 10 min |
+| `answer` | a session, for a person's answer | the session's row | the person | 30 min |
+| `run` | a session, for a job or task that is alive | the session's waits | what it follows | planned |
+| `step` | a node, for the nodes it depends on | the graph and its forecast | the nodes' owners | planned |
+
+An idle session that holds nothing waits for nothing, and one idle for over 24 hours is left to close-out (25.5). A source that could not be read is named, and its waits are neither shown as ended nor counted as none.
+
+### 54.3 A wait is an edge with a clock
+
+A `depends_on` edge says that one node follows another. A wait is the same edge seen in the actual layer ([drift.md](drift.md)): from the one that stands still to what it stands still for, with the time it has lasted. When the plan has that edge, the wait is planned and its deadline is the P90 of the forecast finish of what it follows. When the plan has no such edge, the wait is unplanned and its kind's limit holds.
+
+A lane that ended its turn is therefore judged by its nodes. When every open node it owns follows another, its rest is planned until the first of those can start. When one of them is ready, or it owns none and holds other work, nobody planned the rest and the clock of `turn` runs. The deadline of a planned wait is the one that held when the wait began: a forecast that moves later with every pass does not move it.
+
+A machine that nears its floor is foreseen by the crossing of 53.2. `floor` is what is left when the moves of 53.5 did not prevent it, and a job in `room` names the machine whose curve has to give.
+
+### 54.4 At the limit
+
+| When | Told |
+|---|---|
+| at the deadline | the resolver |
+| one step later | the lead |
+| two steps later | everybody: the wait stands on the status page (50) until it ends |
+
+A step is the kind's limit, and at least 10 minutes. When the lead is the resolver, the second row falls away. A person is told once, then the page shows it; nothing repeats to them and work goes on around it. Each step is told once per wait. A message that could not be delivered counts as not told and is tried again on the next pass. Telling starts nothing, ends nothing and deletes nothing. Whoever is told looks first: what was waited for may be done and its signal lost.
+
+### 54.5 The end of a wait, and what is measured
+
+A wait ends when a reading of its source no longer shows it: the lane works, the job runs, the result has a look later than itself, free disk is at the floor or above. A result made anew after the look waits again. A lane that worked in between has two waits, not one long one.
+
+The record keeps each wait's kind, source, start, end and whether it was planned. From it comes one number per day, **the longest unplanned wait**, with its key: the wait's age at the end of the day or when it ended. A wait over midnight counts on both days.
+
+### 54.6 The command
+
+`foremain waits [--format json]` prints the overdue waits, the longest overdue first, then how many there are in all and how many of them are planned. The JSON holds every wait with its parts from 54.1, and `not_read`.
+
+```text
+room     build-7 (host-b) waits for room: queued · 41m
+turn     site-join (host-a) waits for its next piece · 12m
+2 past their limit, 9 waits in all, 6 of them planned
+not read: host-c: last heard from 26m ago
+```
+
+### 54.7 Build order
+
+| Step | Builds | Proof |
+|---|---|---|
+| 1 | the waits, the clocks, the order of telling, the record; `foremain waits` | unit tests on invented states; the command in an empty home |
+| 2 | the keeper keeps the record in its pass, with the deadline a planned wait began with | a restart between two passes loses no start; an unread source ends nothing |
+| 3 | results of jobs and files laid out for a look, and the mark that somebody looked | a result made anew waits again |
+| 4 | telling through the bus (`waits::Deliver`), taking over the notices of 25.5; the line on the status page | each kind forced once on a copy, told in its time and once |
