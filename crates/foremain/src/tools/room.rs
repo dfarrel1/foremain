@@ -17,6 +17,7 @@ use serde_json::json;
 use super::common::{free_bytes, refuse_to};
 
 mod take;
+pub use take::for_lane;
 
 /// The most threads that read folders; never more than half the cores.
 const WALKERS: usize = 8;
@@ -411,7 +412,12 @@ fn owner(r: &Row, leases: &[Lease], me: u32) -> String {
 /// Where the lease files are.
 fn leases_dir(ctx: &crate::repo::Ctx) -> Result<PathBuf, String> {
     let state = ctx.vars.paths().state().map_err(|e| e.to_string())?;
-    Ok(state.join("room").join("leases"))
+    Ok(leases_in(&state))
+}
+
+/// The same below foremAIn's state folder `state`.
+fn leases_in(state: &Path) -> PathBuf {
+    state.join("room").join("leases")
 }
 
 /// Run a verb.

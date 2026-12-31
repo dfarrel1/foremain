@@ -19,7 +19,7 @@ pub(crate) mod procs;
 mod prose;
 pub use procs::pid_alive as procs_pid_alive;
 mod reap;
-mod room;
+pub mod room;
 pub(crate) mod scratch;
 
 /// The built command for `group verb`, replacing its stub; `None` when this

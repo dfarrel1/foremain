@@ -7,7 +7,8 @@
 `room-list` output (v1).
 
 `foremain room take <name> --gib <n> --until job|branch-merged|days:<n>|keep --why <text>` makes a folder and writes its
-lease: who holds it, how much it will take and what ends it (design 52.1).
+lease: who holds it, how much it will take and what ends it (design 52.1). A lane's checkout takes a lease when the lane starts: 5 GiB until its
+branch is merged; a lane without a branch keeps its folder. A lease that cannot be written is a warning.
 
 `foremain status efforts` shows a program's efforts from its efforts file (`status.efforts` in the user config),
 grouped focus, open, parked and complete, by priority. Each row's status is derived from its owner lane's session, the

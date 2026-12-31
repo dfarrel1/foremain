@@ -1,11 +1,12 @@
-//! `foremain room take`: make a folder and write its lease (design 52.1).
+//! `foremain room take`: make a folder and write its lease (design 52.1); and
+//! the lease a lane's checkout takes when the lane starts.
 
 use std::fs;
 use std::os::unix::fs::{DirBuilderExt as _, MetadataExt};
 use std::path::Path;
 
 use clap::{Arg, ArgMatches, Command, value_parser};
-use foremain_core::room::{LEASE_SCHEMA, Lease, Owner, OwnerKind, Phase, Until};
+use foremain_core::room::{LEASE_SCHEMA, Lease, Owner, OwnerKind, Phase, Until, parse};
 
 use crate::tools::common::{Repo, git, refuse_to, write_private};
 use crate::tools::procs;
@@ -99,14 +100,18 @@ fn lease(w: Want<'_>) -> Result<Lease, String> {
     })
 }
 
+fn text_of(l: &Lease) -> Result<Vec<u8>, String> {
+    let mut text = serde_json::to_vec_pretty(l).map_err(|e| e.to_string())?;
+    text.push(b'\n');
+    Ok(text)
+}
+
 /// Write a new lease file. One that is there already stays as it is, also
 /// when two takes run at once.
 fn write_new(leases: &Path, l: &Lease) -> Result<(), String> {
-    let text = serde_json::to_string_pretty(l).map_err(|e| e.to_string())?;
     let file = leases.join(format!("{}.json", l.id));
     let tmp = leases.join(format!(".{}.new-{}", l.id, std::process::id()));
-    write_private(&tmp, format!("{text}\n").as_bytes())
-        .map_err(|e| format!("{}: {e}", tmp.display()))?;
+    write_private(&tmp, &text_of(l)?).map_err(|e| format!("{}: {e}", tmp.display()))?;
     let linked = fs::hard_link(&tmp, &file);
     let _ = fs::remove_file(&tmp);
     linked.map_err(|e| format!("{}: {e}", file.display()))
@@ -143,6 +148,78 @@ fn caller() -> Result<Until, String> {
         .ok_or_else(|| format!("the start of process {pid} cannot be read from /proc"))?;
     let boot = procs::boot_id()?;
     Ok(Until::Job { pid, start, boot })
+}
+
+/// What a lane's checkout is expected to hold, GiB.
+const LANE_GIB: u64 = 5;
+
+/// The lease of a lane's checkout. It ends when `branch` is merged; a lane
+/// without a branch of its own keeps its folder, and the lease says why. A
+/// lane started again in the same folder on the same branch keeps the lease
+/// it has.
+pub fn for_lane(
+    state: &Path,
+    lane: &str,
+    checkout: &Path,
+    branch: Option<&str>,
+) -> Result<(), String> {
+    let (until, why) = match branch {
+        None => (
+            Until::Keep,
+            "the lane names no branch whose merge could end it",
+        ),
+        Some(b) if Repo::discover(checkout).map_err(|e| e.to_string())?.trunk() == b => (
+            Until::Keep,
+            "the lane works on the trunk, which is never merged",
+        ),
+        Some(b) => (until_merged(checkout, b.to_owned())?, "a lane's checkout"),
+    };
+    let id = format!("lane-{lane}");
+    let new = lease(Want {
+        id: &id,
+        owner: Owner {
+            kind: OwnerKind::Lane,
+            name: lane.to_owned(),
+        },
+        path: checkout,
+        gib: LANE_GIB,
+        until,
+        why,
+    })?;
+    let leases = super::leases_in(state);
+    let file = leases.join(format!("{id}.json"));
+    let text = match fs::read_to_string(&file) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return write_new(&leases, &new),
+        Err(e) => return Err(format!("{}: {e}", file.display())),
+    };
+    let old = parse(&text).map_err(|e| format!("{}: {e}", file.display()))?;
+    if old.owner != new.owner || old.path != new.path || old.phase == Phase::Ending {
+        return Err(format!(
+            "{} is held by {} for {}",
+            file.display(),
+            old.owner,
+            old.path
+        ));
+    }
+    let same_folder = (old.device, old.inode, old.uid) == (new.device, new.inode, new.uid);
+    if same_folder && same_end(&old.until, &new.until) {
+        return Ok(());
+    }
+    write_private(&file, &text_of(&new)?).map_err(|e| format!("{}: {e}", file.display()))
+}
+
+/// Whether two leases wait for the same thing, wherever the branch points.
+fn same_end(a: &Until, b: &Until) -> bool {
+    match (a, b) {
+        (
+            Until::BranchMerged { repo, branch, .. },
+            Until::BranchMerged {
+                repo: r, branch: b, ..
+            },
+        ) => repo == r && branch == b,
+        _ => a == b,
+    }
 }
 
 fn owner(ask: Ask, name: &str, vars: &foremain_sys::ctx::Vars) -> Owner {

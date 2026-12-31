@@ -169,6 +169,57 @@ fn fleet(tmp: &tempfile::TempDir) -> (Machine, Machine, Machine, PathBuf) {
     (a, b, c, project)
 }
 
+/// The lease of a lane's folder on machine `m` (design 52.1).
+fn room(m: &Machine, lane: &str) -> serde_json::Value {
+    let p = m
+        .root
+        .join(format!("state/foremain/room/leases/lane-{lane}.json"));
+    let text = std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
+    serde_json::from_str(&text).unwrap()
+}
+
+#[test]
+fn a_started_lanes_folder_is_leased_and_a_failed_lease_stops_no_lane() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (a, _, c, project) = fleet(&tmp);
+    let first = room(&c, "fix-x");
+    assert_eq!(first["owner"]["kind"], "lane");
+    assert_eq!(first["gib"], 5);
+    assert_eq!(first["until"]["kind"], "branch-merged");
+    assert_eq!(first["until"]["branch"], "track/x");
+    // The lane has committed since; started again, it keeps its lease with
+    // the commit it began from.
+    let head = git(
+        &c.root.join("state/foremain/lanes/fix-x"),
+        &["rev-parse", "HEAD"],
+    );
+    assert_ne!(first["until"]["tip"], head.trim());
+    let (code, _, err) = c.run(&["lane", "start", "fix-x", "--no-launch"]);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(room(&c, "fix-x"), first);
+
+    let proj = project.to_str().unwrap();
+    let take = |lane: &str| {
+        let (code, _, err) = a.run(&["lane", "take", lane, "--repo", proj]);
+        assert_eq!(code, 0, "{err}");
+        a.run(&["lane", "start", lane, "--no-launch"])
+    };
+    let (code, _, err) = take("look");
+    assert_eq!(code, 0, "{err}");
+    let l = room(&a, "look");
+    assert_eq!(l["until"]["kind"], "keep");
+    assert!(l["why"].as_str().unwrap().contains("no branch"), "{l}");
+
+    // A file where the leases' folder belongs.
+    let leases = a.root.join("state/foremain/room/leases");
+    std::fs::rename(&leases, leases.with_file_name("moved")).unwrap();
+    std::fs::write(&leases, "").unwrap();
+    let (code, out, err) = take("look-2");
+    assert_eq!(code, 0, "{err}");
+    assert!(out.contains("launcher"), "{out}");
+    assert!(err.contains("warning: no lease"), "{err}");
+}
+
 /// host-b judges liveness with 60s, so a slow pass of host-a's never makes
 /// host-a look severed to host-b, and host-b, never the first live name,
 /// never proposes. host-b is there to take a lane, which needs no judging.
@@ -235,6 +286,14 @@ fn a_silent_machines_lanes_move_start_elsewhere_and_its_work_is_rescued_on_retur
     );
     let mut holders = Vec::new();
     for lane in ["fix-x", "fix-y"] {
+        // The keeper that started it leased its folder there.
+        assert!(
+            [&a, &b].iter().any(|m| m
+                .root
+                .join(format!("state/foremain/room/leases/lane-{lane}.json"))
+                .exists()),
+            "{lane}"
+        );
         let show = a.lease(lane);
         assert!(show.contains("(generation 2)"), "{show}");
         assert!(
