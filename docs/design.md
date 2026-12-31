@@ -5159,6 +5159,133 @@ Each step is one pull request with its tests.
 | RM3 | The proofs gathered, and the keeper's ending round as a dry run; then removal, with fault tests that kill the keeper at each step of 52.5 |
 | RM4 | Room left and the change of free disk in the heartbeat, placement and `fleet status`; the simulated fleet of ten jobs and three machines |
 
+## 53. Resources in the plan
+
+**Status:** designed, not built.
+
+The work graph (43) plans who does what and when, and its shadow, the actual layer ([drift.md](drift.md)), shows what happened. Neither knows what the work takes from a machine. Goldilocks (46.4) and placement (48.4) compare the disk that is free at the moment of a start with one number, so ten jobs that each fit now can fill the machine together three hours later. This section gives every node a third property beside its owner and its time: what it takes, when, and when it gives it back. The plan sums that per machine into a curve of free room, the shadow lays the measured use over the same nodes, and a difference between the two is acted on while there is still room.
+
+### 53.1 What a node takes
+
+For each of disk (GiB), memory (GiB) and processor (cores), a node has a **shape** over its run:
+
+| Part | Meaning | When nothing else is known |
+|---|---|---|
+| `peak` | the most it holds, as a median and a P90 | the promise of its room lease (52), for disk; else none |
+| `rise` | the share of the run after which the peak is reached; use grows evenly until then | 1: it grows to the end |
+| `stays` | the share of the peak still held when the run ends | disk 1, memory and processor 0 |
+| `cleanup.after` | the time from the end of the run to its cleanup, as a median and a P90 | none: nothing comes back |
+| `cleanup.leaves` | the share of what stayed that is still there after the cleanup | 0 |
+
+A shape belongs to a kind of work and a node inherits its kind's. A node may state its own `takes`, which replaces the kind's part by part. In the graph file:
+
+```yaml
+kinds:
+  build:
+    prior: {median: 40m, p90: 90m}
+    takes:
+      disk: {median: 9, p90: 14, rise: 0.8, stays: 1, cleanup: {median: 10m, p90: 1h}}
+      memory: {median: 6, p90: 10, rise: 0.2}
+```
+
+**Learning.** The peak and the cleanup delay are log-normal and are updated as the kind's durations are ([workgraph.md](workgraph.md), `Fit::update`): the stated prior counts as `weight` runs, and each measured run adds one. `rise`, `stays` and `leaves` are the medians of the last 20 measured runs. A run counts only when it was measured at least five times and none of its readings failed. The record of a measured run carries the date and the tool version, and loses weight with age as a runtime prior does (44.1), because a tool's use changes with its releases.
+
+### 53.2 The planned curve of a machine
+
+The forecast of the graph draws a start and a finish of every node in each of its passes. The curve uses the same draws, so a node that starts late because of the one before it also takes its room late. In each pass, free room at time *t* is
+
+free now − Σ over nodes (held at *t* − held now) − what leases without a planned node may still take + what those leases give back when they end − growth nobody owns
+
+The rules:
+
+- A running node starts from its measured use and rises to a peak not below it. Without a measurement it starts from its shape.
+- A finished node still holds what stayed until its cleanup. A cleanup that is overdue is not counted until it has been measured.
+- A lease (52) and the node it serves are one claim. When the node has a shape, the shape is used; when it has none, the lease's promise is.
+- Growth nobody owns goes on at its measured rate. How long is drawn so that growth that has lasted an hour has an even chance to last one more.
+- A node with neither a shape nor a lease is left out of the sum and named, and the machine's line says how many are not counted.
+
+The curve has one point every 5 minutes for 24 hours, each with the median of the passes and their P10, the pessimistic one. The **floor** is `fleet.min_disk_gib` for disk, a tenth of the machine's memory, and for the processor what the band's `high` (46.3) leaves. The **crossing** is the first point under the floor, given twice: `likely` on the median and `early` on the P10. Decisions use `early`; people are shown both.
+
+A start is allowed when the curve with that node added has no `early` crossing that the curve without it lacks. This replaces the comparison of free disk now with the floor in 46.4 and 48.4, and the room left of 52.6, which is the same sum with no time in it. Disk and memory can refuse a start. The processor only orders candidates, since too much load slows work and breaks nothing.
+
+### 53.3 The shadow: measured use on the same nodes
+
+Free disk, available memory and load come from the readings of 30.8, taken once a minute, and are not measured again. The keeper adds the use of each folder on its machine that holds a lease and of each job's process group. A folder's size is walked at most every 10 minutes, within the time limit of 52.7, and a figure carries the time it was read.
+
+Use is attributed in this order: the lease's owner (52.1), then the job, then the lane whose process it is. A measured amount is written to the node in the actual layer beside its planned one. What is left, the change in free room that no attributed change explains, is **other use**: files of other people, folders without a lease, logs. It has its own line with its rate and the largest folders behind it. It is planned for as growth and it is never removed.
+
+An owner that could not be read is named, and its change is inside other use until it can be.
+
+### 53.4 Catching a deviation
+
+A minute's reading is compared with the curve in force. It is **off** when one of these holds:
+
+| Test | Off when |
+|---|---|
+| level | free room is more than the margin under the P10 of the curve at that time |
+| slope | over the last 30 minutes the machine lost more than the margin beyond what the median planned, and a straight line through those readings reaches the floor within 3 hours, at a time when the P10 is still above it |
+
+The margin is 1 GiB for disk and memory and half a core for the processor. The slope test needs five readings over at least 10 minutes. It catches a leak while the level still looks right; the level test catches a cleanup that did not come.
+
+**Hysteresis.** Three readings in a row that are off raise the deviation. It ends after ten in a row at or above the P10 with neither test off. A reading between the P10 and the margin below it changes neither count's direction: it neither raises nor ends anything.
+
+**A false alarm costs one calculation.** A raised deviation first makes a new curve from what is measured now, other use and its rate included. When the new curve has no `early` crossing the matter ends there: one log line, no move, no message. Only a crossing in the new curve leads to 53.5. More room than planned makes a new curve and raises nothing.
+
+The line through the last hour in 30.8 (`full_in_secs`) knows no plan: it warns of a planned rise and misses a planned start. On a machine with a curve, the crossing takes its place in `top`, in the warnings and in the ask; without one, 30.8 stays as it is.
+
+Each deviation is recorded with the node whose measured use exceeds its plan the most, or `other use`. A kind that deviates three times in a row has its prior's weight halved, so its measured runs count for more.
+
+### 53.5 Adapting
+
+The moves are tried in this order. Each is first tried on the curve, and is taken only when it removes the `early` crossing or moves it later. The pass stops at the first set of moves that removes it.
+
+| # | Move | Limits |
+|---|---|---|
+| 1 | end leases that are already over | only through 52.3 and 52.5, with every proof |
+| 2 | start a node earlier whose cleanup gives room back | it is ready, its program grants `start`, and its own peak stays above the floor |
+| 3 | place new work on another machine | the other machine's curve has room for it (48.4) |
+| 4 | delay a start | least critical first; it starts in the first pass whose curve has room, and its forecast shows the delay |
+| 5 | ask a person | one ask per machine and crossing: the time, the largest holders with their owners, and what was already done |
+
+Nothing is deleted without a finished lease, at any move and however little room is left. Running work is not stopped or moved: when only that would help, move 5 says so. A person is asked at once when the `early` crossing is less than 30 minutes away, while moves 1 to 4 go on.
+
+### 53.6 Shadow mode and what a person sees
+
+As in 46.5, the pass first proposes and logs. Every curve, deviation and move goes to `${XDG_STATE_HOME}/foremain/room/plan.jsonl` when it differs from the last one, and nothing is started, delayed or ended. Acting is turned on per move, in the order of 53.5, once a week of logged curves had 80% or more of the measured readings above their P10, and each proposed move matched what people did or would have prevented a crossing that came.
+
+`foremain room plan` prints one line per machine, the nearest crossing first:
+
+```text
+host-a  disk 41 GiB free, at the floor (20) in 3 h 10 min, as early as 2 h 05 min; at 14:20 the cleanup of site/build returns 9 GiB
+host-b  disk 212 GiB free, no crossing in 24 h; 2 nodes not counted
+host-c  not measured for 26 min; last known 60 GiB free
+```
+
+`--machine <name>` adds the nodes with planned and measured use side by side, and other use with its rate. `--json` prints the curve. The status surface (50) shows the same line.
+
+### 53.7 When a part fails
+
+| Failure | What happens |
+|---|---|
+| No measurement for 10 minutes | The curve is shown with the age of its last reading, no deviation is judged, and the machine gets no new work that takes disk until it is measured |
+| A machine is out of reach | The same, seen from the proposer. Its own keeper goes on measuring and ends its own finished leases, since leases are on the machine (52.1) |
+| A node has no prior | Its lease's promise is used; without one it is named as not counted, and its first measured run becomes the kind's prior with weight 1 |
+| Clocks differ | A reading is placed by its age in the heartbeat, not by its time of day. A machine more than 5 minutes off is named, and a reading that is not newer than the last is dropped |
+| Two planners at once | One machine plans: the proposer of 45.5. A start is checked again on its target against a fresh reading, and leases are ended only under the lease's lock (52.5), so a second planner can repeat a proposal and cannot act twice |
+| The planner itself fails | Starts fall back to comparing free disk now with the floor, as in 46.4 |
+
+### 53.8 Build order
+
+Each step is one pull request with its tests.
+
+| Step | Builds | Proof |
+|---|---|---|
+| RP1 | The core in `crates/workgraph/src/resources.rs`, with no I/O: shapes, the curve per machine, the crossing, other use and the deviation check | Table tests: a cleanup after the crossing and one before it, growth no node explains, a missing prior, a deviation that returns by itself |
+| RP2 | `takes` in `work-graph.v1` with its validation; the measured use per lease and job, and leases in brief in the heartbeat; the update of the priors | A recorded day of readings gives the same priors on every run; a run with a failed reading is not learned from |
+| RP3 | `foremain room plan` and the pass in shadow mode, with `plan.jsonl` | On a recorded week, at least 80% of readings lie above their P10, and each real crossing was reported an hour or more ahead |
+| RP4 | Moves 3 and 4 in goldilocks and placement, then 2 | The simulated fleet of RM4: ten jobs on three machines finish with no machine under its floor |
+| RP5 | Move 1 through the ending round of RM3, and move 5 | Fault tests: with every proof missing in turn, nothing is removed and a person is asked once |
+
 ## 54. Nothing waits unseen
 
 **Status:** written: the waits, their clocks, the order of telling and the record as pure functions (`crates/workgraph/src/waits.rs` and `crates/workgraph/src/waits/`), with unit tests; `foremain waits` (`crates/foremain/src/waits_cmd.rs`), the record it and the keeper keep, telling on the bus, and the files of 54.2 (`crates/foremain/src/waits_files.rs`), all tested in a home of their own. Keeping and telling are off until the `waits` section turns them on (54.6). Designed, not built: telling the crossing of 53.5 before the floor is reached, and the line on the status page (54.7).
