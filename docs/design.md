@@ -5161,7 +5161,7 @@ Each step is one pull request with its tests.
 
 ## 53. Resources in the plan
 
-**Status:** designed, not built.
+**Status:** written: the curve of a machine from shapes, leases and the forecast's draws, its crossing, other use between two readings, and the deviation check (`crates/workgraph/src/resources.rs`, `crates/workgraph/src/resources/watch.rs`), with unit tests on invented input. Nothing calls them yet. Designed, not built: everything that reads a machine or a graph file, learns, prints or acts (53.8).
 
 The work graph (43) plans who does what and when, and its shadow, the actual layer ([drift.md](drift.md)), shows what happened. Neither knows what the work takes from a machine. Goldilocks (46.4) and placement (48.4) compare the disk that is free at the moment of a start with one number, so ten jobs that each fit now can fill the machine together three hours later. This section gives every node a third property beside its owner and its time: what it takes, when, and when it gives it back. The plan sums that per machine into a curve of free room, the shadow lays the measured use over the same nodes, and a difference between the two is acted on while there is still room.
 
@@ -5223,11 +5223,11 @@ A minute's reading is compared with the curve in force. It is **off** when one o
 | Test | Off when |
 |---|---|
 | level | free room is more than the margin under the P10 of the curve at that time |
-| slope | over the last 30 minutes the machine lost more than the margin beyond what the median planned, and a straight line through those readings reaches the floor within 3 hours, at a time when the P10 is still above it |
+| slope | over the last 30 minutes the machine lost more than the margin beyond what the median planned, and that extra loss, continued on a straight line on top of the median, reaches the floor within 3 hours, at a time when the P10 is still above it |
 
 The margin is 1 GiB for disk and memory and half a core for the processor. The slope test needs five readings over at least 10 minutes. It catches a leak while the level still looks right; the level test catches a cleanup that did not come.
 
-**Hysteresis.** Three readings in a row that are off raise the deviation. It ends after ten in a row at or above the P10 with neither test off. A reading between the P10 and the margin below it changes neither count's direction: it neither raises nor ends anything.
+**Hysteresis.** Three readings in a row that are off raise the deviation. It ends after ten in a row at or above the P10 with neither test off. A reading between the P10 and the margin below it breaks either row, so it neither raises nor ends a deviation.
 
 **A false alarm costs one calculation.** A raised deviation first makes a new curve from what is measured now, other use and its rate included. When the new curve has no `early` crossing the matter ends there: one log line, no move, no message. Only a crossing in the new curve leads to 53.5. More room than planned makes a new curve and raises nothing.
 
@@ -5245,9 +5245,9 @@ The moves are tried in this order. Each is first tried on the curve, and is take
 | 2 | start a node earlier whose cleanup gives room back | it is ready, its program grants `start`, and its own peak stays above the floor |
 | 3 | place new work on another machine | the other machine's curve has room for it (48.4) |
 | 4 | delay a start | least critical first; it starts in the first pass whose curve has room, and its forecast shows the delay |
-| 5 | ask a person | one ask per machine and crossing: the time, the largest holders with their owners, and what was already done |
+| 5 | tell who can act | by the rule of 54.4, as the machine's `floor` wait foreseen: the time, the largest holders with their owners, and what was already done |
 
-Nothing is deleted without a finished lease, at any move and however little room is left. Running work is not stopped or moved: when only that would help, move 5 says so. A person is asked at once when the `early` crossing is less than 30 minutes away, while moves 1 to 4 go on.
+Nothing is deleted without a finished lease, at any move and however little room is left. Running work is not stopped or moved: when only that would help, move 5 says so. Move 5 comes at once when the `early` crossing is less than 30 minutes away, while moves 1 to 4 go on.
 
 ### 53.6 Shadow mode and what a person sees
 
@@ -5280,11 +5280,11 @@ Each step is one pull request with its tests.
 
 | Step | Builds | Proof |
 |---|---|---|
-| RP1 | The core in `crates/workgraph/src/resources.rs`, with no I/O: shapes, the curve per machine, the crossing, other use and the deviation check | Table tests: a cleanup after the crossing and one before it, growth no node explains, a missing prior, a deviation that returns by itself |
+| RP1, written | The core in `crates/workgraph/src/resources.rs`, with no I/O: shapes, the curve per machine, the crossing, other use and the deviation check | Table tests: a cleanup after the crossing and one before it, growth no node explains, a missing prior, a deviation that returns by itself |
 | RP2 | `takes` in `work-graph.v1` with its validation; the measured use per lease and job, and leases in brief in the heartbeat; the update of the priors | A recorded day of readings gives the same priors on every run; a run with a failed reading is not learned from |
 | RP3 | `foremain room plan` and the pass in shadow mode, with `plan.jsonl` | On a recorded week, at least 80% of readings lie above their P10, and each real crossing was reported an hour or more ahead |
 | RP4 | Moves 3 and 4 in goldilocks and placement, then 2 | The simulated fleet of RM4: ten jobs on three machines finish with no machine under its floor |
-| RP5 | Move 1 through the ending round of RM3, and move 5 | Fault tests: with every proof missing in turn, nothing is removed and a person is asked once |
+| RP5 | Move 1 through the ending round of RM3, and move 5 | Fault tests: with every proof missing in turn, nothing is removed and the machine's keeper is told once, as 54.4 has it |
 
 ## 54. Nothing waits unseen
 

@@ -29,6 +29,16 @@ pub struct Range {
     pub p90: i64,
 }
 
+/// When one node starts and finishes in one pass (Unix seconds). A done
+/// node starts and finishes at its done time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Span {
+    /// Its start; the time it became ready when that has passed.
+    pub start: i64,
+    /// Its finish.
+    pub end: i64,
+}
+
 /// One node's forecast.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct NodeForecast {
@@ -65,12 +75,7 @@ fn range(mut v: Vec<i64>) -> Range {
 /// Simulate the remaining work `samples` times. `fits` are by kind; a node
 /// with no fitted kind takes the plan's remaining time as fixed. `done`
 /// and `ready` are as for [`super::plan::plan`].
-#[allow(
-    clippy::cast_precision_loss,
-    clippy::cast_possible_truncation,
-    clippy::too_many_arguments,
-    clippy::too_many_lines
-)]
+#[allow(clippy::too_many_arguments)]
 pub fn forecast(
     g: &WorkGraph,
     fits: &BTreeMap<String, Fit>,
@@ -81,6 +86,26 @@ pub fn forecast(
     samples: u32,
     seed: u64,
 ) -> Forecast {
+    forecast_spans(g, fits, pl, done, ready, now, samples, seed).0
+}
+
+/// [`forecast`], and each node's start and finish in every pass.
+#[allow(
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    clippy::too_many_arguments,
+    clippy::too_many_lines
+)]
+pub fn forecast_spans(
+    g: &WorkGraph,
+    fits: &BTreeMap<String, Fit>,
+    pl: &Plan,
+    done: &BTreeMap<String, i64>,
+    ready: &BTreeMap<String, i64>,
+    now: i64,
+    samples: u32,
+    seed: u64,
+) -> (Forecast, BTreeMap<String, Vec<Span>>) {
     let order = g.topo_order();
     let idx: BTreeMap<&str, usize> = order
         .iter()
@@ -114,14 +139,14 @@ pub fn forecast(
     let n = order.len();
     let samples = samples.max(1);
     let mut rng = Rng::new(seed);
-    let mut finishes: Vec<Vec<i64>> = vec![Vec::with_capacity(samples as usize); n];
+    let mut spans: Vec<Vec<Span>> = vec![Vec::with_capacity(samples as usize); n];
     let mut program = Vec::with_capacity(samples as usize);
     let mut critical = vec![0u32; n];
     let mut fin = vec![0i64; n];
     for _ in 0..samples {
         for (i, id) in order.iter().enumerate() {
-            fin[i] = if let Some(&at) = done.get(id) {
-                at
+            let span = if let Some(&at) = done.get(id) {
+                Span { start: at, end: at }
             } else {
                 let start = deps[i].iter().map(|&d| fin[d]).fold(now, i64::max);
                 let fixed = pl.nodes.get(id).map_or(0, |p| p.remaining);
@@ -133,9 +158,13 @@ pub fn forecast(
                     (Some(f), None) => f.draw(&mut rng).clamp(0.0, MAX_DRAW) as i64,
                     (None, _) => fixed,
                 };
-                start.saturating_add(took)
+                Span {
+                    start: ready.get(id).map_or(start, |&since| since.min(start)),
+                    end: start.saturating_add(took),
+                }
             };
-            finishes[i].push(fin[i]);
+            fin[i] = span.end;
+            spans[i].push(span);
         }
         // The end, then back along the dependency that finished last.
         let end = goal.or_else(|| {
@@ -167,24 +196,25 @@ pub fn forecast(
             (
                 id.clone(),
                 NodeForecast {
-                    finish: range(std::mem::take(&mut finishes[i])),
+                    finish: range(spans[i].iter().map(|s| s.end).collect()),
                     p_critical: f64::from(critical[i]) / f64::from(samples),
                 },
             )
         })
         .collect();
-    Forecast {
-        nodes,
-        program: if program.is_empty() {
-            Range {
-                p10: now,
-                p50: now,
-                p90: now,
-            }
-        } else {
-            range(program)
-        },
-    }
+    let program = if program.is_empty() {
+        Range {
+            p10: now,
+            p50: now,
+            p90: now,
+        }
+    } else {
+        range(program)
+    };
+    (
+        Forecast { nodes, program },
+        order.into_iter().zip(spans).collect(),
+    )
 }
 
 #[cfg(test)]
@@ -265,6 +295,20 @@ mod tests {
         assert!((f.nodes["end"].p_critical - 1.0).abs() < 1e-9);
         // Deterministic with the fixed seed.
         assert_eq!(f, run(&g, &BTreeMap::new(), &ready));
+    }
+
+    #[test]
+    fn a_span_starts_when_its_dependency_ends_in_the_same_pass() {
+        let g = graph(
+            "  - {id: x, owner: unassigned, kind: a, done: {kind: manual, approver: \"person:p\"}}\n  - {id: y, owner: unassigned, kind: b, depends_on: [x], done: {kind: manual, approver: \"person:p\"}}\n",
+        );
+        let ready = BTreeMap::from([("x".to_owned(), T0 - H)]);
+        let pl = plan(&g, &BTreeMap::new(), &ready, T0);
+        let (f, s) = forecast_spans(&g, &fits(&g), &pl, &BTreeMap::new(), &ready, T0, 200, SEED);
+        assert_eq!(s["x"].len(), 200);
+        assert!(s["x"].iter().all(|s| s.start == T0 - H && s.end >= T0));
+        assert!(s["x"].iter().zip(&s["y"]).all(|(x, y)| y.start == x.end));
+        assert_eq!(f.nodes["y"].finish, f.program);
     }
 
     #[test]
