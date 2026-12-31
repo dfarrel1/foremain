@@ -341,3 +341,29 @@ fn a_ready_node_that_nobody_measured_plans_its_whole_peak() {
         }
     }
 }
+
+#[test]
+fn a_reading_ahead_of_the_clock_is_refused_and_does_not_silence_the_watch() {
+    let c = plan(&machine(60.0), &[], &[], &BTreeMap::new());
+    let rule = Rule::default();
+    let mut w = Watch::default();
+    let ahead = Sample {
+        at: T0 + 10 * H,
+        free: 60.0,
+    };
+    assert_eq!(w.look(&c, &[ahead], T0, &rule), Look::Blind);
+    let mut raised = false;
+    for i in 1..=4 {
+        let at = T0 + i * M;
+        let s = Sample { at, free: 30.0 };
+        // Also when it stands behind the good reading in the list.
+        raised |= matches!(w.look(&c, &[s, ahead], at, &rule), Look::Raised(_));
+    }
+    assert!(raised);
+    // A few seconds between two clocks are no fault.
+    let near = Sample {
+        at: T0 + 5 * M + 20,
+        free: 30.0,
+    };
+    assert_eq!(w.look(&c, &[near], T0 + 5 * M, &rule), Look::Still);
+}

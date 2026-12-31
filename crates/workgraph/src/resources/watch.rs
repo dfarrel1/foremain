@@ -24,6 +24,9 @@ pub struct Rule {
     pub end_after: u32,
     /// Seconds after which the last reading is too old to judge.
     pub stale: i64,
+    /// Seconds a reading may be ahead of the clock; one further ahead is
+    /// refused.
+    pub skew: i64,
 }
 
 impl Default for Rule {
@@ -37,6 +40,7 @@ impl Default for Rule {
             raise_after: 3,
             end_after: 10,
             stale: 600,
+            skew: 60,
         }
     }
 }
@@ -94,8 +98,14 @@ pub struct Watch {
 
 impl Watch {
     /// Judge the newest of `samples` (oldest first) at `now`. A reading
-    /// no newer than the last one judged changes nothing.
+    /// no newer than the last one judged changes nothing, and one dated
+    /// after `now` is left out.
     pub fn look(&mut self, plan: &Curve, samples: &[Sample], now: i64, rule: &Rule) -> Look {
+        let latest = now + rule.skew;
+        let samples: Vec<Sample> = samples.iter().copied().filter(|s| s.at <= latest).collect();
+        let samples = samples.as_slice();
+        // The clock was set back: what was judged ahead of it is void.
+        self.last = self.last.filter(|&l| l <= latest);
         let Some(s) = samples.last() else {
             return Look::Blind;
         };
