@@ -216,17 +216,31 @@ fn stalled_notices_go_on_until_waits_are_really_told() {
     let said = c.keeper();
     assert!(told("job-e"), "{said}");
 
-    // That pass told everything: the next notice is the waits' own.
+    // That pass told everything, but it does not read this queue.
+    hold("job-g");
+    let said = c.keeper();
+    assert!(told("job-g"), "{said}");
+
+    // A job among the waits is told as one.
+    let record = c.root.join("state/foremain/waits/record.json");
+    let edit = |ago: i64| {
+        let mut r: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&record).unwrap()).unwrap();
+        let at = r["at"].as_i64().unwrap();
+        r["told_all"] = (at - ago).into();
+        r["open"]["room:runner/job-f"] = serde_json::json!({
+            "key": "room:runner/job-f", "who": "job-f", "kind": "room", "source": "runner",
+            "planned": false, "from": at - 60, "seen": at,
+        });
+        fs::write(&record, r.to_string()).unwrap();
+    };
+    edit(0);
     hold("job-f");
     let said = c.keeper();
     assert!(!told("job-f"), "{said}");
 
     // Nobody has told anything for a while.
-    let record = c.root.join("state/foremain/waits/record.json");
-    let mut r: serde_json::Value =
-        serde_json::from_str(&fs::read_to_string(&record).unwrap()).unwrap();
-    r["told_all"] = (r["told_all"].as_i64().unwrap() - 601).into();
-    fs::write(&record, r.to_string()).unwrap();
+    edit(601);
     let said = c.keeper();
     assert!(told("job-f"), "{said}");
 }

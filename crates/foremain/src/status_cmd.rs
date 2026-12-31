@@ -300,9 +300,13 @@ fn stalled_pass(ctx: &Ctx, bus: &str, rows: &[Row]) -> Result<usize, String> {
     let msgs = messages(ctx, bus)?;
     let mut all = stalled::stalls(rows, &msgs, ctx.now);
     // Sessions and jobs that stand still are told of as waits (54.4), as
-    // long as somebody does tell of them.
-    if crate::waits_cmd::tells(ctx) {
-        all.retain(|s| s.key.starts_with("request:"));
+    // long as somebody does tell of them. A held job is one only when the
+    // waits read its queue.
+    if let Some(r) = crate::waits_cmd::told(ctx) {
+        all.retain(|s| {
+            let unread = |job| !r.open.contains_key(&format!("room:{job}"));
+            s.key.starts_with("request:") || s.key.strip_prefix("held:").is_some_and(unread)
+        });
     }
     let path = ctx.keeper_dir().join("stalled-notified.json");
     let sent: BTreeMap<String, stalled::Sent> = std::fs::read_to_string(&path)

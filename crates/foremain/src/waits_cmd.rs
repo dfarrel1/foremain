@@ -109,11 +109,13 @@ pub(crate) fn config(sctx: &SCtx) -> Result<Config, String> {
 /// notices (25.5) are left to it: three passes of the keeper, seconds.
 const TOLD_FRESH_SECS: u64 = 600;
 
-/// Whether waits are told now: configured, and a pass told everything a
-/// short while ago. A section or a record that cannot be read tells nobody.
-pub(crate) fn tells(sctx: &SCtx) -> bool {
-    config(sctx).is_ok_and(|c| c.tell)
-        && load(&record_path(sctx)).is_ok_and(|r| sctx.now.abs_diff(r.told_all) < TOLD_FRESH_SECS)
+/// The record when waits are told now: configured, and a pass told
+/// everything a short while ago. A section or a record that cannot be read
+/// tells nobody.
+pub(crate) fn told(sctx: &SCtx) -> Option<Record> {
+    config(sctx).ok().filter(|c| c.tell)?;
+    let r = load(&record_path(sctx)).ok()?;
+    (sctx.now.abs_diff(r.told_all) < TOLD_FRESH_SECS).then_some(r)
 }
 
 /// Tells by posting on the bus, topic `waits`.
