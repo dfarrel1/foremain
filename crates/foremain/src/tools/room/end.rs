@@ -706,6 +706,7 @@ impl Running {
 fn running(proc: &Path, me: u32) -> Result<Running, String> {
     let none = |_| "no process table in /proc".to_owned();
     fs::metadata(proc.join("self/stat")).map_err(none)?;
+    let here = fs::read_link(proc.join("self/ns/mnt")).ok();
     let mut r = Running {
         procs: Vec::new(),
         unread: Vec::new(),
@@ -729,10 +730,17 @@ fn running(proc: &Path, me: u32) -> Result<Running, String> {
         }
         let name = field(&status, "Name:").unwrap_or("?").to_owned();
         let who = format!("{name} ({pid})");
-        let open = open_paths(&dir);
-        if let Some(open) = open {
-            r.procs.push((who, open));
-            continue;
+        let mut who = who;
+        if let Some(open) = open_paths(&dir) {
+            // A path of another mount namespace may name another file here,
+            // or the folder by another name.
+            let same = fs::read_link(dir.join("ns/mnt")).ok() == here;
+            let known = same || same_files_here(&dir);
+            r.procs.push((who.clone(), open));
+            if known {
+                continue;
+            }
+            who.push_str(" in another mount namespace");
         }
         if !dir.exists() || state(&dir) == Some('Z') {
             continue;
@@ -752,6 +760,39 @@ fn running(proc: &Path, me: u32) -> Result<Running, String> {
         }
     }
     Ok(r)
+}
+
+/// Whether every file and folder a process has open is the same one under
+/// the same path here.
+fn same_files_here(dir: &Path) -> bool {
+    let mut links = vec![dir.join("cwd"), dir.join("root"), dir.join("exe")];
+    if let Ok(fds) = fs::read_dir(dir.join("fd")) {
+        links.extend(fds.flatten().map(|e| e.path()));
+    }
+    let open = links.iter().all(|l| {
+        let Ok(path) = fs::read_link(l) else {
+            return true;
+        };
+        // Pipes and sockets are no files, and a removed one is in no folder.
+        if !path.starts_with("/") || path.to_string_lossy().ends_with(" (deleted)") {
+            return true;
+        }
+        match (fs::metadata(l), fs::metadata(&path)) {
+            (Ok(m), _) if !m.is_file() && !m.is_dir() => true,
+            (Ok(m), Ok(h)) => (m.dev(), m.ino()) == (h.dev(), h.ino()),
+            _ => false,
+        }
+    });
+    // `maps`: address, rights, offset, device, inode, path.
+    let maps = fs::read(dir.join("maps")).unwrap_or_default();
+    let mapped = String::from_utf8_lossy(&maps).lines().all(|l| {
+        let Some(path) = l.find('/').map(|i| &l[i..]) else {
+            return true;
+        };
+        let inode = l.split_whitespace().nth(4).and_then(|i| i.parse().ok());
+        path.ends_with(" (deleted)") || fs::metadata(path).is_ok_and(|h| Some(h.ino()) == inode)
+    });
+    open && mapped
 }
 
 /// Every path a process has open, mapped or as a directory of its own;
@@ -855,6 +896,34 @@ mod tests {
         assert!(running(none, 0).is_err());
         assert!(mounts_inside(none, Path::new("/x")).is_err());
         assert_eq!(clock(none).boot, "");
+    }
+
+    #[test]
+    fn a_process_in_another_mount_namespace_is_known_only_by_the_same_files() {
+        use std::os::unix::fs::symlink;
+        let t = tempfile::tempdir().unwrap();
+        let proc = t.path().join("proc");
+        let folder = t.path().join("folder");
+        fs::create_dir_all(&folder).unwrap();
+        let me = rustix::process::getuid().as_raw();
+        let put = |pid: &str, ns: &str, cwd: &Path| {
+            let d = proc.join(pid);
+            fs::create_dir_all(d.join("ns")).unwrap();
+            fs::create_dir_all(d.join("fd")).unwrap();
+            symlink(ns, d.join("ns/mnt")).unwrap();
+            symlink(cwd, d.join("cwd")).unwrap();
+            let status = format!("Name:\tp{pid}\nState:\tS\nUid:\t{me}\t{me}\t{me}\t{me}\n");
+            fs::write(d.join("status"), status).unwrap();
+        };
+        put("self", "mnt:[1]", &folder);
+        fs::write(proc.join("self/stat"), "").unwrap();
+        let elsewhere = Path::new("/no-such-folder/inside");
+        put("10", "mnt:[1]", elsewhere);
+        put("11", "mnt:[2]", elsewhere);
+        put("12", "mnt:[2]", &folder);
+        let r = running(&proc, me).unwrap().inside(&folder);
+        assert_eq!(r.unread, ["p11 (11) in another mount namespace"]);
+        assert_eq!(r.using, ["p12 (12)"]);
     }
 
     #[test]
