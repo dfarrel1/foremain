@@ -69,6 +69,7 @@ pub mod usage;
 pub mod user_config;
 pub mod wait_cmd;
 pub mod waits_cmd;
+mod waits_files;
 
 #[cfg(test)]
 mod config_golden;

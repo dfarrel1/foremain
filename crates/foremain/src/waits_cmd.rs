@@ -2,7 +2,8 @@
 //! whom and how long, those past their limit first. Read from what foremAIn
 //! already holds: the heartbeats of the live machines with their sessions,
 //! job queues and free disk (45), the lanes' leases (45.4) and the last pass
-//! of each `dag.graphs` program (43). Without `--keep` it reads and prints;
+//! of each `dag.graphs` program (43), and from the folders and lists the
+//! `waits` section names ([`crate::waits_files`]). Without `--keep` it reads and prints;
 //! with it, and in the keeper's pass, it also writes the record of the waits
 //! ([`record_path`]), so a wait keeps its start from one run to the next, and
 //! with `waits.tell` tells the one who can act.
@@ -181,19 +182,22 @@ fn pass(sctx: &SCtx, keep: bool) -> Result<Pass, String> {
     let path = record_path(sctx);
     let _one = keep.then(|| lock(&path)).transpose()?;
     let mut record = load(&path)?;
-    let seen = crate::hunger_cmd::seen(sctx)?;
-    let states = states(
+    let mut seen = crate::hunger_cmd::seen(sctx)?;
+    let mut states = states(
         &seen.machines,
         &seen.leases,
         &seen.passes,
         seen.min_disk_gib,
     );
+    let (files, unread) = crate::waits_files::read(&sctx.home, &config, &mut states);
+    seen.unread.extend(unread);
     let mut found = waits::waits(&states, sctx.now);
     let read: BTreeSet<String> = seen
         .machines
         .iter()
         .map(|m| m.machine.clone())
         .chain(seen.passes.iter().map(|(_, p)| p.program.clone()))
+        .chain(files)
         .collect();
     let change = record.pass(&mut found, &read, sctx.now);
     let mut untold = Vec::new();

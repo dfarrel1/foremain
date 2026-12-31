@@ -387,6 +387,16 @@ fn the_longest_unplanned_wait_counts_on_each_day_it_lasted() {
     assert_eq!(l.len(), 2);
 }
 
+#[test]
+fn two_sources_of_one_name_are_refused() {
+    let c: Config = serde_json::from_str(
+        r#"{"looks":[{"name":"x","folder":"a","looked":"b"}],
+            "queues":[{"name":"x","list":"c","results":"d"}]}"#,
+    )
+    .unwrap();
+    assert!(c.check().unwrap_err().contains("two sources"));
+}
+
 fn all() -> BTreeSet<String> {
     BTreeSet::from(["host-a".to_owned(), "site".to_owned()])
 }
