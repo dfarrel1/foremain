@@ -320,3 +320,24 @@ fn an_old_reading_is_blind_and_a_repeated_one_counts_once() {
         assert_eq!(w.look(&c, &s, T0, &rule), Look::Quiet);
     }
 }
+
+#[test]
+fn a_ready_node_that_nobody_measured_plans_its_whole_peak() {
+    // Ready for an hour, an hour of work left: nothing says it has begun.
+    for rise in [1.0, 0.4, 0.0] {
+        let shape = Shape {
+            rise,
+            ..disk(10.0, None)
+        };
+        for used in [None, Some(0.0)] {
+            let w = Work {
+                used,
+                ..work("a", Some(shape.clone()))
+            };
+            let c = plan(&machine(40.0), &[w], &[], &spans(&[("a", -H, H)]));
+            assert!(near(c.points[0].p50, 40.0), "{rise} {used:?}");
+            let end = c.at(T0 + H).unwrap().p50;
+            assert!(near(end, 30.0), "{rise} {used:?}: {end}");
+        }
+    }
+}

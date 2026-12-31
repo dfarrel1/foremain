@@ -33,7 +33,8 @@ pub struct Range {
 /// node starts and finishes at its done time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Span {
-    /// Its start; the time it became ready when that has passed.
+    /// Its start; the time it became ready when that has passed, which does
+    /// not say that anybody began it.
     pub start: i64,
     /// Its finish.
     pub end: i64,

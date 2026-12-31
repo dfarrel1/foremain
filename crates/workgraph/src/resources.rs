@@ -79,7 +79,9 @@ pub struct Work {
     pub on: String,
     /// Its own shape or its kind's; `None` without a prior.
     pub shape: Option<Shape>,
-    /// What it was measured to hold now.
+    /// What it was measured to hold now. Without a measurement, or with
+    /// nothing held, the node counts as not begun and its whole peak is
+    /// still to come.
     pub used: Option<f64>,
 }
 
@@ -232,10 +234,17 @@ struct Run {
 impl Run {
     #[allow(clippy::cast_precision_loss)]
     fn draw(shape: &Shape, used: Option<f64>, span: Span, now: i64, rng: &mut Rng) -> Run {
-        let start = (span.start - now) as f64;
-        let end = ((span.end - now) as f64).max(start);
+        let ready = (span.start - now) as f64;
+        let end = ((span.end - now) as f64).max(ready);
+        let used = used.filter(|&u| ready <= 0.0 && (u > 0.0 || end <= 0.0));
+        // A span begins when the node became ready, which is no sign that
+        // anybody began it: only what it holds is one.
+        let start = if used.is_none() && end > 0.0 {
+            ready.max(0.0)
+        } else {
+            ready
+        };
         let top_at = start + (end - start) * shape.rise.clamp(0.0, 1.0);
-        let used = used.filter(|_| start <= 0.0);
         // A measured node past its rise, or already over a fixed peak,
         // stays where it is.
         let peak = match used {
@@ -264,7 +273,9 @@ impl Run {
     }
 
     fn held(&self, t: f64) -> f64 {
-        if t < self.start {
+        // One that begins now holds nothing yet, however steep its rise.
+        let begins = t <= self.start && self.end > self.start && self.from == (self.start, 0.0);
+        if t < self.start || begins {
             0.0
         } else if t < self.end {
             let (t0, held) = self.from;
