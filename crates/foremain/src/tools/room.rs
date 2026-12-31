@@ -494,6 +494,7 @@ impl Report<'_> {
                     "path": r.path.to_string_lossy(),
                     "bytes": r.bytes,
                     "at_least": r.at_least(),
+                    "unfinished_folders": r.unfinished(),
                     "own_files_only": r.split,
                     "changed_at": r.newest,
                     "uid": r.uid,
@@ -575,9 +576,21 @@ impl Report<'_> {
         }
         let unfinished: usize = s.rows.iter().map(Row::unfinished).sum();
         if unfinished > 0 {
+            let mut open: Vec<&Row> = s.rows.iter().filter(|r| r.unfinished() > 0).collect();
+            open.sort_by_key(|r| std::cmp::Reverse(r.unfinished()));
+            let named: Vec<String> = open
+                .iter()
+                .take(3)
+                .map(|r| {
+                    let path = plain(&r.path.to_string_lossy());
+                    format!("{path} ({} left)", r.unfinished())
+                })
+                .collect();
             crate::say!(
                 io.out,
-                "not counted: {unfinished} folder(s) found but not read in the time, and all below them; --seconds gives more"
+                "not counted: {unfinished} folder(s) found but not read in the time, and all below them; {} row(s) may be larger than they read, most of all {}; --seconds gives more",
+                open.len(),
+                named.join(", ")
             );
         }
         let unreadable: usize = s.rows.iter().map(|r| r.unreadable).sum();

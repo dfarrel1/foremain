@@ -5140,7 +5140,7 @@ A start refused for disk first has the target end what can end, then asks again.
 
 `foremain room list [--root <dir>] [--depth <n>] [--top <n>] [--seconds <n>] [--json]` shows the largest folders below a root with size, last change and owner: the lease's, or `no lease`. A leased folder has its own row at any depth, and its size is not counted again in the folder above. Sizes are blocks on disk, and a file with several names counts once.
 
-The walk stops after `--seconds` (default 45). A row it did not finish reads `at least`, and the last lines say what was not counted: unfinished folders, folders it could not read, other file systems. The use of the whole file system stands beside the sum, so a gap shows. It follows no link. Designed: `--machine`, and docker images and volumes, counted and never touched.
+The walk stops after `--seconds` (default 45). A row it did not finish reads `at least`, and the last lines say what was not counted: unfinished folders, with the three rows that have most of them, folders it could not read, other file systems. The use of the whole file system stands beside the sum, so a gap shows. It follows no link. Designed: `--machine`, and docker images and volumes, counted and never touched.
 
 ### 52.8 Build order
 
