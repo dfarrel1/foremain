@@ -54,6 +54,10 @@ pub const SECTIONS: &[(&str, &str)] = &[
     ("status", "status: the efforts file, focus and repositories"),
     ("team", "team: the membership check"),
     ("wait_in_turn", "hook: the wait-in-turn guard"),
+    (
+        "waits",
+        "waits: whether the record is kept and who is told of a wait",
+    ),
 ];
 
 /// The user config document. Sections are kept as written and parsed by

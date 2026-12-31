@@ -381,7 +381,7 @@ mod tests {
     fn a_lane_counts_as_idle_only_when_every_session_of_it_is() {
         let rows = [
             row("idle", View::Idle, 700, 1),
-            row("young", View::Idle, 500, 2),
+            row("young", View::Idle, IDLE_SECS - 1, 2),
             row("two", View::Idle, 700, 3),
             row("two", View::Busy, 0, 4),
             row("asks", View::Ask, 700, 5),
