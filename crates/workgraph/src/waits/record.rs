@@ -50,6 +50,9 @@ pub struct Span {
     /// The one a result was laid out for.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub by: Option<String>,
+    /// What a `dead` wait stands for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cause: Option<String>,
     /// What was told of it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub told: Option<Moment>,
@@ -82,6 +85,15 @@ pub struct Change {
     pub moved: Vec<Moved>,
 }
 
+/// How often one cause of a `dead` wait was told, over all its waits.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Cause {
+    /// Messages.
+    pub told: u32,
+    /// When the last one was.
+    pub at: i64,
+}
+
 /// The longest unplanned wait of one day.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Longest {
@@ -109,6 +121,9 @@ pub struct Record {
     /// Ended waits whose end is still to be told.
     #[serde(default)]
     pub ending: Vec<Span>,
+    /// The causes told of, by the wait's key and what it stands for.
+    #[serde(default)]
+    pub causes: BTreeMap<String, Cause>,
 }
 
 impl Default for Record {
@@ -120,6 +135,7 @@ impl Default for Record {
             days: BTreeMap::new(),
             moved: Vec::new(),
             ending: Vec::new(),
+            causes: BTreeMap::new(),
         }
     }
 }
@@ -166,6 +182,7 @@ impl Record {
         }
         let first = now.div_euclid(DAY) - DAYS_KEPT;
         self.days.retain(|d, _| *d > first);
+        self.causes.retain(|_, c| now - c.at < DAYS_KEPT * DAY);
         self.moved.extend(change.moved.iter().cloned());
         let over = self.moved.len().saturating_sub(MOVED_KEPT);
         self.moved.drain(..over);
@@ -192,9 +209,19 @@ pub fn keep(
     let mut next = BTreeMap::new();
     for w in seen.iter_mut() {
         let mut before = open.remove(&w.key);
-        let from = w.since.or(before.as_ref().map(|b| b.from)).unwrap_or(now);
+        // A session that stirs has not ended what it waits for in vain.
+        let same_cause = |b: &&Span| w.cause.is_some() && b.cause == w.cause;
+        let from = before
+            .as_ref()
+            .filter(same_cause)
+            .map(|b| b.from)
+            .or(w.since)
+            .or(before.as_ref().map(|b| b.from))
+            .unwrap_or(now);
         // It ended and began again, or what was planned no longer is.
-        if let Some(mut b) = before.take_if(|b| b.from != from || b.planned != w.planned) {
+        if let Some(mut b) =
+            before.take_if(|b| b.from != from || b.planned != w.planned || b.cause != w.cause)
+        {
             b.to = Some(if b.from == from {
                 now
             } else {
@@ -218,6 +245,7 @@ pub fn keep(
                 Resolver::Named(by) if w.kind == Kind::Look => Some(by.clone()),
                 _ => None,
             },
+            cause: w.cause.clone(),
             told: before.as_ref().and_then(|b| b.told),
         };
         if w.planned {

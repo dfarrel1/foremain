@@ -112,7 +112,16 @@ struct Bus<'a> {
     config: &'a Config,
 }
 
+fn save(path: &Path, record: &Record) -> Result<(), String> {
+    let text = serde_json::to_vec(record).map_err(|e| e.to_string())?;
+    crate::hook::state::write_private(path, &text).map_err(|e| format!("{}: {e}", path.display()))
+}
+
 impl Deliver for Bus<'_> {
+    fn save(&mut self, record: &Record) -> Result<(), String> {
+        save(&record_path(self.ctx), record)
+    }
+
     fn tell(&mut self, to: &To, news: &[News]) -> Result<(), String> {
         let to = address(self.config, to)?;
         crate::status_cmd::post(self.ctx, self.name, "waits", Some(&to), message(news))
@@ -237,9 +246,7 @@ fn pass(sctx: &SCtx, keep: bool) -> Result<Pass, String> {
         } else {
             record.ending.clear();
         }
-        let text = serde_json::to_vec(&record).map_err(|e| e.to_string())?;
-        crate::hook::state::write_private(&path, &text)
-            .map_err(|e| format!("{}: {e}", path.display()))?;
+        save(&path, &record)?;
     }
     Ok(Pass {
         found,
@@ -389,8 +396,14 @@ fn lane(r: &Row, leases: &[Lease]) -> Lane {
         View::Limit => Doing::Limit(r.note.clone().unwrap_or_else(|| "a usage limit".into())),
         View::Idle | View::Unknown => match session_view::rest(r) {
             Rest::Waiting(on) => Doing::On(on.trim_start_matches("waits on ").to_owned()),
-            Rest::Stalled(why) if r.waits.iter().any(|w| w.dead.is_some()) => Doing::Dead(why),
-            Rest::Stalled(_) | Rest::Done => Doing::Ended,
+            Rest::Stalled(why) => match r.waits.iter().find(|w| w.dead.is_some()) {
+                Some(w) => Doing::Dead {
+                    why,
+                    what: w.on.clone(),
+                },
+                None => Doing::Ended,
+            },
+            Rest::Done => Doing::Ended,
         },
     };
     Lane {
@@ -532,6 +545,7 @@ mod tests {
     fn a_message_lists_what_waits_and_counts_the_rest() {
         let n = News {
             key: "k".into(),
+            cause: None,
             moment: Moment::Limit,
             kind: Kind::Turn,
             who: "a".into(),
@@ -571,7 +585,7 @@ mod tests {
                 "idle",
                 r#","waits":[{"on":"job b","dead":"job b ended"}]"#
             )),
-            Doing::Dead(_)
+            Doing::Dead { what, .. } if what == "job b"
         ));
     }
 

@@ -101,8 +101,13 @@ pub enum Doing {
     Limit(String),
     /// Follows something alive.
     On(String),
-    /// Follows something that is gone, with why.
-    Dead(String),
+    /// Follows something that is gone.
+    Dead {
+        /// Why it counts as gone, in words that may change with the clock.
+        why: String,
+        /// What it follows, the same as long as it follows it.
+        what: String,
+    },
     /// Its turn ended and it follows nothing.
     Ended,
 }
@@ -227,6 +232,9 @@ pub struct Wait {
     pub session: Option<String>,
     /// For whom or what.
     pub on: String,
+    /// What a `dead` wait stands for, whatever the session does meanwhile.
+    #[serde(skip)]
+    pub cause: Option<String>,
     /// Who can end it.
     pub resolver: Resolver,
     /// The machine or program it was read from.
@@ -252,6 +260,7 @@ impl Wait {
             who: who.to_owned(),
             session: None,
             on,
+            cause: None,
             resolver,
             source: source.to_owned(),
             planned: kind.limit().is_none(),
@@ -357,7 +366,7 @@ fn of_lane(l: &Lane, s: &States, now: i64) -> Option<Wait> {
         Doing::Limit(why) => (Kind::Account, why.clone(), Resolver::Lead),
         Doing::On(what) => (Kind::Run, what.clone(), Resolver::Named(what.clone())),
         _ if now - l.since > RECENT_SECS => return None,
-        Doing::Dead(why) => (Kind::Dead, why.clone(), Resolver::Session(l.id.clone())),
+        Doing::Dead { why, .. } => (Kind::Dead, why.clone(), Resolver::Session(l.id.clone())),
         Doing::Ended => {
             let own: Vec<&Node> = s
                 .nodes
@@ -386,11 +395,13 @@ fn of_lane(l: &Lane, s: &States, now: i64) -> Option<Wait> {
             (Kind::Turn, "its next piece".into(), Resolver::Lead)
         }
     };
-    Some(
-        Wait::new(kind, &l.machine, &l.name, on, r)
-            .of(l)
-            .since(l.since),
-    )
+    let mut w = Wait::new(kind, &l.machine, &l.name, on, r)
+        .of(l)
+        .since(l.since);
+    if let Doing::Dead { what, .. } = &l.doing {
+        w.cause = Some(what.clone());
+    }
+    Some(w)
 }
 
 #[cfg(test)]

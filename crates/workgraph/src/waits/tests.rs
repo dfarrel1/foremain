@@ -116,11 +116,7 @@ fn following_something_alive_is_planned_and_something_gone_is_over_at_once() {
         9000,
     )]));
     assert_eq!((w.planned, w.deadline, w.overdue), (true, None, None));
-    let w = one(&lanes(vec![lane(
-        "a",
-        Doing::Dead("job build-1 ended".into()),
-        0,
-    )]));
+    let w = one(&lanes(vec![lane("a", dead("job build-1 ended"), 0)]));
     assert_eq!(w.overdue, Some(0));
     assert_eq!(w.resolver, Resolver::Session("id-a".into()));
 }
@@ -195,9 +191,20 @@ fn a_clock_that_runs_ahead_gives_no_negative_age() {
 struct Spy {
     said: Vec<(To, Moment, String)>,
     broken: bool,
+    /// The record cannot be saved.
+    full: bool,
+    saved: Vec<Record>,
 }
 
 impl Deliver for Spy {
+    fn save(&mut self, record: &Record) -> Result<(), String> {
+        if self.full {
+            return Err("no space".into());
+        }
+        self.saved.push(record.clone());
+        Ok(())
+    }
+
     fn tell(&mut self, to: &To, news: &[News]) -> Result<(), String> {
         if self.broken {
             return Err("no way there".into());
@@ -284,7 +291,7 @@ fn a_disk_is_told_to_its_keeper_and_trembling_about_the_floor_is_one_wait() {
 #[test]
 fn what_could_not_be_told_is_tried_again() {
     let mut r = Record::default();
-    let s = lanes(vec![lane("a", Doing::Dead("job b ended".into()), 0)]);
+    let s = lanes(vec![lane("a", dead("job b ended 1m ago"), 0)]);
     let mut w = waits(&s, NOW);
     r.pass(&mut w, &all(), NOW);
     let mut spy = Spy {
@@ -368,6 +375,7 @@ fn the_longest_unplanned_wait_counts_on_each_day_it_lasted() {
         deadline: None,
         forecast: None,
         by: None,
+        cause: None,
         told: None,
         kind: Kind::Turn,
         source: "host-a".into(),
@@ -472,4 +480,78 @@ fn a_source_unread_for_a_day_ends_its_waits_when_they_were_last_seen() {
     assert_eq!(r.pass(&mut [], &none, NOW + RECENT_SECS).ended, []);
     let c = r.pass(&mut [], &none, NOW + RECENT_SECS + 1);
     assert_eq!(c.ended[0].to, Some(NOW));
+}
+
+#[test]
+fn nothing_is_told_before_the_record_says_so() {
+    let s = lanes(vec![lane("a", Doing::Ended, 200)]);
+    let mut r = Record::default();
+    let mut w = waits(&s, NOW);
+    r.pass(&mut w, &all(), NOW);
+    let mut spy = Spy {
+        full: true,
+        ..Spy::default()
+    };
+    for _ in 0..3 {
+        let failed = tell(&mut r, &w, &BTreeSet::new(), &mut spy);
+        assert!(failed[0].contains("no space"), "{failed:?}");
+    }
+    assert_eq!(spy.said, []);
+    assert_eq!(r.open[&w[0].key].told, None);
+
+    spy.full = false;
+    tell(&mut r, &w, &BTreeSet::new(), &mut spy);
+    assert_eq!(spy.said.len(), 1);
+    // A pass cut short after the message finds it told.
+    assert_eq!(spy.saved[0].open[&w[0].key].told, Some(Moment::Limit));
+}
+
+/// Dead with `why`; what was waited for is always job b.
+fn dead(why: &str) -> Doing {
+    Doing::Dead {
+        why: why.into(),
+        what: "job b".into(),
+    }
+}
+
+#[test]
+fn one_dead_cause_is_told_three_times_at_most_however_the_session_moves() {
+    let mut r = Record::default();
+    let mut said = Vec::new();
+    // Each message wakes the session: it works, then stands again.
+    for i in 0..40 {
+        let now = NOW + i * 1200;
+        let why = format!("job b ended {i}m ago");
+        let mut l = lane("a", dead(&why), 0);
+        l.since = now - 5;
+        said.extend(round(&mut r, &lanes(vec![l.clone()]), now));
+        l.since = now + 300;
+        said.extend(round(&mut r, &lanes(vec![l.clone()]), now + 600));
+        if i % 2 == 0 {
+            l.doing = Doing::Busy;
+            said.extend(round(&mut r, &lanes(vec![l]), now + 900));
+        }
+    }
+    assert_eq!(said.len(), 3, "{said:?}");
+    // Another cause is another wait.
+    let mut l = lane("a", dead("job c ended"), 0);
+    l.doing = Doing::Dead {
+        why: "job c ended".into(),
+        what: "job c".into(),
+    };
+    let now = NOW + 50_000;
+    l.since = now;
+    assert_eq!(round(&mut r, &lanes(vec![l]), now).len(), 1);
+}
+
+#[test]
+fn a_dead_wait_keeps_its_start_while_its_cause_is_the_same() {
+    let mut r = Record::default();
+    let mut l = lane("a", dead("job b ended 1m ago"), 0);
+    let mut w = waits(&lanes(vec![l.clone()]), NOW);
+    r.pass(&mut w, &all(), NOW);
+    l.since = NOW + 500;
+    let mut w = waits(&lanes(vec![l]), NOW + 600);
+    let c = r.pass(&mut w, &all(), NOW + 600);
+    assert_eq!((c.ended, w[0].age), (vec![], Some(600)));
 }
