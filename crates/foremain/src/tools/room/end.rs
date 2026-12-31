@@ -132,7 +132,9 @@ impl Look<'_> {
 
     fn end_facts(&self, l: &Lease) -> Facts {
         let (merge, tip, own_commit) = match &l.until {
-            Until::BranchMerged { repo, branch, .. } => self.branch(Path::new(repo), branch),
+            Until::BranchMerged {
+                repo, branch, tip, ..
+            } => self.branch(Path::new(repo), branch, tip),
             _ => (unknown("no branch"), unread(), unread()),
         };
         Facts {
@@ -163,6 +165,7 @@ impl Look<'_> {
         &self,
         repo: &Path,
         branch: &str,
+        leased_at: &str,
     ) -> (MergeState, Result<String, String>, Result<bool, String>) {
         let repo = match Repo::discover(repo) {
             Ok(r) => r,
@@ -176,9 +179,9 @@ impl Look<'_> {
             git(&repo.main, &["rev-parse", "-q", "--verify", &name]).map(|t| t.trim().to_owned());
         let rm = gather_remotes(&repo, &self.ctx.vars);
         let merge = branch_merge(&repo, &rm, branch);
-        let own = match (&merge, &tip) {
-            (MergeState::Merged { pr: Some(_), .. }, _) => Ok(true),
-            (MergeState::Merged { .. }, Ok(tip)) => own_commit(&repo, &rm.trunks(), &name, tip),
+        let own = match &merge {
+            MergeState::Merged { pr: Some(_), .. } => Ok(true),
+            MergeState::Merged { .. } => own_commit(&repo, &name, leased_at),
             _ => Err("the branch is not merged".to_owned()),
         };
         (merge, tip, own)
@@ -364,23 +367,16 @@ fn fed(dir: &Path, args: &[&str], input: &str) -> Result<String, String> {
     }
 }
 
-/// Whether a merged branch ever had a commit of its own, or only followed
-/// the trunk. Its tip off the trunk's first-parent line is such a commit.
-/// On that line it may be a fast-forward merge, which the branch's own log
-/// tells from a pull.
-fn own_commit(repo: &Repo, trunks: &[String], name: &str, tip: &str) -> Result<bool, String> {
-    let mut on_trunk = false;
-    for t in trunks {
-        let line = git(&repo.main, &["rev-list", "--first-parent", t])?;
-        on_trunk |= line.lines().any(|c| c == tip);
-    }
-    if !on_trunk {
-        return Ok(true);
-    }
-    let log = git(&repo.main, &["log", "-g", "--format=%gs", name, "--"])?;
+/// Whether a commit was made on a merged branch after its lease was taken,
+/// when it pointed to `leased_at`. The branch's own log tells one from a
+/// pull or a merge of the trunk or of the branch it was begun on.
+fn own_commit(repo: &Repo, name: &str, leased_at: &str) -> Result<bool, String> {
+    let log = git(&repo.main, &["log", "-g", "--format=%H %gs", name, "--"])?;
     Ok(log
         .lines()
-        .any(|l| l.starts_with("commit") || l.starts_with("cherry-pick")))
+        .filter_map(|l| l.split_once(' '))
+        .take_while(|(sha, _)| *sha != leased_at)
+        .any(|(_, what)| what.starts_with("commit") || what.starts_with("cherry-pick")))
 }
 
 /// For a worktree whose repository lies outside the folder: commits of a

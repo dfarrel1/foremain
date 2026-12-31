@@ -62,14 +62,6 @@ pub(super) struct Remotes {
     forges: Vec<(String, Box<dyn foremain_forge::Forge>)>,
 }
 
-impl Remotes {
-    /// Every fetched trunk that can be compared with, as `remote/trunk`.
-    pub(super) fn trunks(&self) -> Vec<String> {
-        let trunk = &self.trunk;
-        self.usable.iter().map(|r| format!("{r}/{trunk}")).collect()
-    }
-}
-
 pub(super) fn gather_remotes(repo: &Repo, vars: &foremain_sys::ctx::Vars) -> Remotes {
     let net = net_timeout(vars);
     let trunk = repo.trunk();

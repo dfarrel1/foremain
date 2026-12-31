@@ -5095,7 +5095,7 @@ A lease is one JSON file (`room-lease.v1`), `${XDG_STATE_HOME}/foremain/room/lea
 | end | the lease's end has come and every proof of 52.3 holds; the answer lists the proofs |
 | stays | the end has come, or cannot be judged, and a proof is missing; the answer lists every reason |
 
-A new branch has no commit the trunk lacks, so git calls it merged. A branch that had no commit of its own when leased therefore counts as merged only once it has moved and had one: a merged pull request at its tip, a tip off the trunk's first-parent line, or a commit in the branch's own log. One that only followed the trunk is kept. A branch leased with commits of its own counts as merged when they are, whether it moved or not.
+A new branch has no commit the trunk lacks, so git calls it merged. A branch that had no commit of its own when leased therefore counts as merged only once it has moved and had one: a merged pull request at its tip, or a commit in the branch's own log after the lease was taken. One that only followed the trunk, or the branch it was begun on, is kept, and commits of another branch are not its own when it is leased either. A branch leased with commits of its own counts as merged when they are, whether it moved or not.
 
 A folder without a lease always stays. It is listed and never removed, whatever its age.
 

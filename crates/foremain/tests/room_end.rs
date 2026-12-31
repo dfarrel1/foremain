@@ -341,10 +341,29 @@ fn a_branch_ends_its_lease_only_with_a_merged_commit_of_its_own() {
     w.git(&work, &["checkout", "-q", "followed"]);
     w.git(&work, &["merge", "-q", "--ff-only", "main"]);
 
+    // `stacked` begins on the work of another branch, which is then merged;
+    // `moved` follows that branch once more after its lease was taken.
+    w.git(&work, &["checkout", "-q", "-b", "base", "main"]);
+    w.commit(&work, "base-1");
+    for b in ["stacked", "moved"] {
+        w.git(&work, &["branch", "-q", b, "base"]);
+        take(b, b);
+    }
+    w.git(&work, &["checkout", "-q", "base"]);
+    w.commit(&work, "base-2");
+    w.git(&work, &["checkout", "-q", "moved"]);
+    w.git(&work, &["merge", "-q", "--ff-only", "base"]);
+    w.git(&work, &["checkout", "-q", "main"]);
+    w.git(&work, &["pull", "-q", "--ff-only", "origin", "main"]);
+    w.git(&work, &["merge", "-q", "--no-ff", "-m", "base", "base"]);
+    w.git(&work, &["push", "-q", "origin", "main"]);
+
     let out = w.end();
     for (id, word, reason) in [
+        ("stacked", "keep", "has not moved"),
+        ("moved", "keep", "never had a commit of its own"),
         ("new", "keep", "has not moved"),
-        ("followed", "keep", "only followed the trunk"),
+        ("followed", "keep", "only followed other branches"),
         ("worked", "end", ""),
         ("ready", "end", ""),
         ("open", "keep", "1 commit(s) not in origin/main"),

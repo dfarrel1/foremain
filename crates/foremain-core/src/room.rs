@@ -246,8 +246,9 @@ pub struct Facts {
     pub merge: MergeState,
     /// The commit that branch points to now, or why it could not be read.
     pub tip: Result<String, String>,
-    /// Whether a merged branch ever had a commit of its own, or why that
-    /// could not be read. One that only followed the trunk had none.
+    /// Whether a commit was made on a merged branch after the lease was
+    /// taken, or why that could not be read. One that only followed the
+    /// trunk or the branch it was begun on had none.
     pub own_commit: Result<bool, String>,
     /// The folder's identity, or why it could not be read.
     pub identity: Result<Identity, String>,
@@ -351,7 +352,7 @@ fn end_of(l: &Lease, f: &Facts) -> End {
                     )),
                     (Ok(_), Ok(true)) => merged(),
                     (Ok(_), Ok(false)) => End::NotYet(format!(
-                        "{branch} only followed the trunk and never had a commit of its own"
+                        "{branch} only followed other branches and never had a commit of its own"
                     )),
                     (Err(e), _) => {
                         End::Unknown(format!("could not see where {branch} points ({e})"))
