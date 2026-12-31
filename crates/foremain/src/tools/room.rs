@@ -305,26 +305,50 @@ impl Walk {
     }
 }
 
+/// A lease file that could not be read.
+struct BadLease {
+    /// The file and the reason.
+    why: String,
+    /// The folder it is for, when the file still says so.
+    path: Option<PathBuf>,
+}
+
 /// The lease files of this machine: the leases, and the files that could not
-/// be read with the reason.
-fn leases(dir: &Path) -> (Vec<Lease>, Vec<String>) {
+/// be read.
+fn leases(dir: &Path) -> (Vec<Lease>, Vec<BadLease>) {
     let (mut good, mut bad) = (Vec::new(), Vec::new());
     let entries = match fs::read_dir(dir) {
         Ok(e) => e,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return (good, bad),
-        Err(e) => return (good, vec![format!("{}: {e}", dir.display())]),
+        Err(e) => {
+            let why = format!("{}: {e}", dir.display());
+            return (good, vec![BadLease { why, path: None }]);
+        }
     };
-    let mut files: Vec<PathBuf> = entries
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|x| x == "json"))
-        .collect();
+    let mut files = Vec::new();
+    for e in entries {
+        match e.map(|e| e.path()) {
+            Ok(p) if p.extension().is_some_and(|x| x == "json") => files.push(p),
+            Ok(_) => {}
+            Err(e) => bad.push(BadLease {
+                why: format!("{}: {e}", dir.display()),
+                path: None,
+            }),
+        }
+    }
     files.sort();
     for p in files {
         let read = fs::read_to_string(&p).map_err(|e| e.to_string());
-        match read.and_then(|t| core::parse(&t)) {
+        match read.as_deref().map_err(Clone::clone).and_then(core::parse) {
             Ok(l) => good.push(l),
-            Err(e) => bad.push(format!("{}: {e}", p.display())),
+            Err(e) => bad.push(BadLease {
+                why: format!("{}: {e}", p.display()),
+                path: read.ok().and_then(|t| {
+                    let v: serde_json::Value = serde_json::from_str(&t).ok()?;
+                    let path = Path::new(v.get("path")?.as_str()?);
+                    path.is_absolute().then(|| path.to_path_buf())
+                }),
+            }),
         }
     }
     (good, bad)
@@ -461,7 +485,7 @@ fn list(m: &ArgMatches, ctx: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>) ->
     };
     let (held, bad_leases) = match leases_dir(ctx) {
         Ok(d) => leases(&d),
-        Err(e) => (Vec::new(), vec![e]),
+        Err(why) => (Vec::new(), vec![BadLease { why, path: None }]),
     };
     let depth = m.get_one::<u32>("depth").copied().unwrap_or(1);
     let top = m.get_one::<u32>("top").copied().unwrap_or(20) as usize;
@@ -509,7 +533,7 @@ struct Report<'a> {
     free: Option<u64>,
     /// In use on the whole file system, whoever may read it.
     used: Option<u64>,
-    bad_leases: &'a [String],
+    bad_leases: &'a [BadLease],
     me: u32,
     now: i64,
 }
@@ -550,7 +574,7 @@ impl Report<'_> {
                         "unreadable_folders": s.rows.iter().map(|r| r.unreadable).sum::<usize>(),
                         "other_file_systems": s.other_fs.iter().map(|p| p.to_string_lossy()).collect::<Vec<_>>(),
                     },
-                    "unread_leases": self.bad_leases,
+                    "unread_leases": self.bad_leases.iter().map(|b| &b.why).collect::<Vec<_>>(),
                 }),
             ),
         );
@@ -650,7 +674,7 @@ impl Report<'_> {
             crate::say!(
                 io.out,
                 "lease not read, so its folder reads `no lease`: {}",
-                plain(b)
+                plain(&b.why)
             );
         }
     }

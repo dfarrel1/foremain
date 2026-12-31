@@ -363,12 +363,17 @@ fn a_lease_that_cannot_be_read_stays_and_days_need_the_clock() {
     w.lease("plain", &plain, &json!({ "kind": "days", "days": 1 }));
     fs::write(w.leases.join("half.json"), "{").unwrap();
     let out = w.end();
-    assert_eq!(World::answer(&out, "plain").0, "end", "{}", out.all());
+    // It may be the lease of a folder inside this one.
+    let (word, why) = World::answer(&out, "plain");
+    assert_eq!(word, "stays", "{}", out.all());
+    assert!(why.contains("half.json"), "{why}");
     assert!(
         out.out.contains("its lease cannot be read"),
         "{}",
         out.all()
     );
+    fs::remove_file(w.leases.join("half.json")).unwrap();
+    assert_eq!(World::answer(&w.end(), "plain").0, "end");
     tool(&w.fx, "timedatectl", "echo no");
     let out = w.end();
     let (word, why) = World::answer(&out, "plain");
@@ -422,4 +427,20 @@ fn a_folder_inside_a_checkout_stays_while_git_lacks_a_file_of_it() {
     for id in ["clean", "nested", "cache", "clone"] {
         assert_eq!(World::answer(&out, id).0, "end", "{id}: {}", out.all());
     }
+}
+
+#[test]
+fn a_newer_lease_inside_a_leased_folder_holds_the_outer_one_only() {
+    let w = world();
+    for id in ["outer", "beside"] {
+        fs::create_dir_all(w.jobs.join(id).join("inner")).unwrap();
+        w.lease(id, &w.jobs.join(id), &ended());
+    }
+    let inner = json!({ "schema": "room-lease.v9", "path": w.jobs.join("outer/inner") });
+    fs::write(w.leases.join("inner.json"), inner.to_string()).unwrap();
+    let out = w.end();
+    let (word, why) = World::answer(&out, "outer");
+    assert_eq!(word, "stays", "{}", out.all());
+    assert!(why.contains("inner.json"), "{why}");
+    assert_eq!(World::answer(&out, "beside").0, "end", "{}", out.all());
 }

@@ -64,6 +64,7 @@ pub fn run(m: &ArgMatches, ctx: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>)
     let (leases, bad) = super::leases(&dir);
     let look = Look {
         leases: &leases,
+        bad: &bad,
         dir: &dir,
         ctx,
         proc: Path::new("/proc"),
@@ -95,7 +96,7 @@ pub fn run(m: &ArgMatches, ctx: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>)
         crate::say!(
             io.out,
             "stays  its lease cannot be read: {}",
-            super::plain(b)
+            super::plain(&b.why)
         );
     }
     crate::say!(
@@ -108,6 +109,7 @@ pub fn run(m: &ArgMatches, ctx: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>)
 /// One look at every lease; what is the same for all is read once.
 struct Look<'a> {
     leases: &'a [Lease],
+    bad: &'a [super::BadLease],
     dir: &'a Path,
     ctx: &'a crate::repo::Ctx,
     proc: &'a Path,
@@ -219,6 +221,16 @@ impl Look<'_> {
             .filter(|o| o.id != l.id && Path::new(&o.path).starts_with(&real))
             .map(|o| format!("{} (lease {})", o.path, o.id))
             .collect();
+        // A lease nobody can read still holds its folder. When it does not
+        // say which one, that may lie in any other.
+        f.leased_inside.extend(self.bad.iter().filter_map(|b| {
+            let inside = b.path.as_ref().map(|p| {
+                let p = fs::canonicalize(p).unwrap_or_else(|_| p.clone());
+                p.starts_with(&real).then(|| p.display().to_string())
+            });
+            let at = inside.unwrap_or_else(|| Some("perhaps one".to_owned()))?;
+            Some(format!("{at} (its lease cannot be read: {})", b.why))
+        }));
         match search(&real) {
             Ok(s) => {
                 f.links_out = s.links_out;
@@ -483,7 +495,8 @@ fn files_only_here(top: &Path, part: &Path) -> Result<Vec<(String, &'static str)
         top,
         &["--literal-pathspecs", "ls-files", "-v", "-z", "--", part],
     )?
-    .split('\0') {
+    .split('\0')
+    {
         let Some((mark, p)) = e.split_once(' ') else {
             continue;
         };
