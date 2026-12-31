@@ -5109,11 +5109,15 @@ Each proof is a fact somebody read. A fact that could not be read counts against
 | It is the leased folder | the device, inode or user differs from the lease, or the user is not the keeper's own |
 | It is where the lease says | the path runs through a link, or another file system is mounted inside |
 | Nobody holds it | a process holds the lease's lock file (`flock`, which the kernel releases when the holder dies) |
-| Nobody uses it | a process of any user has an open file, a mapped file or its current directory inside |
+| Nobody uses it | a process has an open file, a mapped file or its current directory inside, or a process of the keeper's own user cannot be read. How many processes of other users could not be read stands in the proof |
 | No container has it | a running or stopped container mounts the folder, a part of it or a folder above it |
-| Git has every file | a tree in it has a changed, untracked or ignored file. Ignored files in a folder with a `CACHEDIR.TAG` are build output and do not count |
-| Git has every commit | a commit of any branch, stash or detached head is on no remote |
-| Nothing leans on it | a worktree outside the folder uses a repository inside it |
+| Git has every file | a tree in it has a changed, untracked or ignored file. An ignored file may go only under a folder with a `CACHEDIR.TAG` |
+| Git has every commit | a commit of any branch, stash or detached head is on no remote, compared with the tips `git ls-remote` reports at that moment. A remote that lies inside the folder does not count. A worktree whose repository is outside the folder can lose only a detached head |
+| Nothing leans on it | a worktree outside the folder uses a repository inside it, or another leased folder lies inside |
+
+**Status:** `room::decide` weighs these facts (written). Gathering them, the count of unread processes, the check for a leased folder inside and `foremain room end --dry-run`, which prints keep, end or stays with every reason for each lease and writes no lease and removes nothing, are designed, not built.
+
+Without `/proc`, whether a job runs and who has a file open read as unknown, never as gone, so the folder stays. A clone made with `git clone --shared` from a leased folder borrows its objects and leaves no mark there, so it cannot be detected: nobody makes one from a leased folder.
 
 Files outside every git tree go with the folder: taking the lease said so. A link inside the folder is removed as a link; what it points to is never opened. The answer counts the links that lead out.
 
@@ -5142,7 +5146,7 @@ A start refused for disk first has the target end what can end, then asks again.
 
 `foremain room list [--root <dir>] [--depth <n>] [--top <n>] [--seconds <n>] [--json]` shows the largest folders below a root with size, last change and owner: the lease's, or `no lease`. A leased folder has its own row at any depth, and its size is not counted again in the folder above. Sizes are blocks on disk, and a file with several names counts once.
 
-The walk stops after `--seconds` (default 45). A row it did not finish reads `at least`, and the last lines say what was not counted: unfinished folders, with the three rows that have most of them, folders it could not read, other file systems. The use of the whole file system stands beside the sum, so a gap shows. It follows no link. Designed: `--machine`, and docker images and volumes, counted and never touched.
+The walk stops after `--seconds` (default 45). A row it did not finish reads `at least`, and the last lines say what was not counted: unfinished folders, with the three rows that have most of them, folders it could not read, other file systems. The use of the whole file system stands beside the sum, so a gap shows. It follows no link. Designed, not built: one slow walk a day, whose result `room list` shows at once with its age, and `--fresh` to walk now; `--machine`; and docker images and volumes, counted and never touched.
 
 ### 52.8 Build order
 
@@ -5151,6 +5155,6 @@ Each step is one pull request with its tests.
 | Step | Builds |
 |---|---|
 | RM1, written | The lease, the decision, the promised room, `room list` |
-| RM2 | `room take`; the folders of jobs and lanes take a lease |
+| RM2, written but for jobs | `room take`; the folders of jobs and lanes take a lease |
 | RM3 | The proofs gathered, and the keeper's ending round as a dry run; then removal, with fault tests that kill the keeper at each step of 52.5 |
 | RM4 | Room left and the change of free disk in the heartbeat, placement and `fleet status`; the simulated fleet of ten jobs and three machines |
