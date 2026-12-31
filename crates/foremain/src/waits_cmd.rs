@@ -2,17 +2,22 @@
 //! whom and how long, those past their limit first. Read from what foremAIn
 //! already holds: the heartbeats of the live machines with their sessions,
 //! job queues and free disk (45), the lanes' leases (45.4) and the last pass
-//! of each `dag.graphs` program (43). It reads and prints; it tells nobody.
+//! of each `dag.graphs` program (43). Without `--keep` it reads and prints;
+//! with it, and in the keeper's pass, it also writes the record of the waits
+//! ([`record_path`]), so a wait keeps its start from one run to the next.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
 
 use clap::{Arg, ArgMatches, Command};
 use foremain_core::fleet::{Lease, MachineFile};
 use foremain_core::session_view::{self, JobKind, Rest, Row, View, ago};
+use foremain_core::time::utc_seconds;
 use foremain_workgraph::WorkGraph;
 use foremain_workgraph::actual::PrFacts;
 use foremain_workgraph::goldilocks;
 use foremain_workgraph::reconcile::{NodeStatus, Outcome, Status};
+use foremain_workgraph::waits::record::{Change, Record, VERSION};
 use foremain_workgraph::waits::{self, Disk, Doing, Finished, Job, Lane, Node, States, Wait};
 
 use crate::repo::{Ctx, Io};
@@ -31,6 +36,12 @@ pub fn command() -> Command {
                 .default_value("text")
                 .help("How to print it"),
         )
+        .arg(
+            Arg::new("keep")
+                .long("keep")
+                .action(clap::ArgAction::SetTrue)
+                .help("Also write the record of the waits, as the keeper's pass does"),
+        )
         .arg(crate::output::json_flag().help("The same as --format json"))
 }
 
@@ -45,19 +56,90 @@ pub fn run(m: &ArgMatches, ctx: &Ctx, io: &mut Io<'_>) -> u8 {
     }
 }
 
-fn show(m: &ArgMatches, ctx: &Ctx, io: &mut Io<'_>) -> Result<(), String> {
-    let sctx = SCtx::from_repo(ctx)?;
-    let seen = crate::hunger_cmd::seen(&sctx)?;
+/// The record of the waits: their starts, first deadlines and longest days.
+pub fn record_path(ctx: &SCtx) -> PathBuf {
+    ctx.state.join("waits/record.json")
+}
+
+/// The record in its file; an empty one when there is no file yet.
+fn load(path: &Path) -> Result<Record, String> {
+    let text = match std::fs::read_to_string(path) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Record::default()),
+        Err(e) => return Err(format!("{}: {e}", path.display())),
+    };
+    let r: Record = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+    if r.schema_version != VERSION {
+        return Err(format!(
+            "{}: version {}, this foremAIn reads {VERSION}",
+            path.display(),
+            r.schema_version
+        ));
+    }
+    Ok(r)
+}
+
+/// One reading of everything that waits, set against the record.
+struct Pass {
+    found: Vec<Wait>,
+    unread: Vec<String>,
+    record: Record,
+    change: Change,
+}
+
+/// Read what waits now. With `keep`, the record is written, one writer at a
+/// time; without it nothing is.
+fn pass(sctx: &SCtx, keep: bool) -> Result<Pass, String> {
+    let path = record_path(sctx);
+    let _one = keep.then(|| lock(&path)).transpose()?;
+    let mut record = load(&path)?;
+    let seen = crate::hunger_cmd::seen(sctx)?;
     let states = states(
         &seen.machines,
         &seen.leases,
         &seen.passes,
         seen.min_disk_gib,
     );
-    let found = waits::waits(&states, sctx.now);
+    let mut found = waits::waits(&states, sctx.now);
+    let read: BTreeSet<String> = seen
+        .machines
+        .iter()
+        .map(|m| m.machine.clone())
+        .chain(seen.passes.iter().map(|(_, p)| p.program.clone()))
+        .collect();
+    let change = record.pass(&mut found, &read, sctx.now);
+    if keep {
+        let text = serde_json::to_vec(&record).map_err(|e| e.to_string())?;
+        crate::hook::state::write_private(&path, &text)
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+    }
+    Ok(Pass {
+        found,
+        unread: seen.unread,
+        record,
+        change,
+    })
+}
+
+/// Held while the record is read, changed and written.
+fn lock(path: &Path) -> Result<std::fs::File, String> {
+    let p = path.with_extension("lock");
+    let err = |e: std::io::Error| format!("{}: {e}", p.display());
+    if let Some(d) = p.parent() {
+        std::fs::create_dir_all(d).map_err(err)?;
+    }
+    let f = std::fs::File::create(&p).map_err(err)?;
+    f.try_lock()
+        .map_err(|_| "another pass is writing the record".to_owned())?;
+    Ok(f)
+}
+
+fn show(m: &ArgMatches, ctx: &Ctx, io: &mut Io<'_>) -> Result<(), String> {
+    let sctx = SCtx::from_repo(ctx)?;
+    let p = pass(&sctx, m.get_flag("keep"))?;
     let json = m.get_flag("json") || m.get_one::<String>("format").is_some_and(|f| f == "json");
     if json {
-        let over = found.iter().filter(|w| w.overdue.is_some()).count();
+        let over = p.found.iter().filter(|w| w.overdue.is_some()).count();
         crate::output::write_json(
             io.out,
             &crate::output::stamped(
@@ -65,17 +147,48 @@ fn show(m: &ArgMatches, ctx: &Ctx, io: &mut Io<'_>) -> Result<(), String> {
                 &serde_json::json!({
                     "at": sctx.now,
                     "over": over,
-                    "waits": found,
-                    "not_read": seen.unread,
+                    "waits": p.found,
+                    "not_read": p.unread,
+                    "longest_today": p.record.today(),
+                    "moved": p.change.moved,
                 }),
             ),
         );
         return Ok(());
     }
-    for l in lines(&found, &seen.unread, sctx.now) {
+    for l in lines(&p.found, &p.unread, sctx.now) {
+        say!(io.out, "{l}");
+    }
+    for l in kept(&p, sctx.now) {
         say!(io.out, "{l}");
     }
     Ok(())
+}
+
+/// What the record adds: the day's longest wait, and forecasts that moved.
+fn kept(p: &Pass, now: i64) -> Vec<String> {
+    let mut out: Vec<String> = p
+        .change
+        .moved
+        .iter()
+        .map(|m| {
+            format!(
+                "moved: {} was to go on by {}, now by {}; first given {}",
+                m.who,
+                utc_seconds(m.from),
+                utc_seconds(m.to),
+                utc_seconds(m.deadline)
+            )
+        })
+        .collect();
+    if let Some(l) = p.record.today().filter(|l| l.secs > 0) {
+        out.push(format!(
+            "longest unplanned wait today: {} · {}",
+            l.who,
+            ago(now, now - l.secs)
+        ));
+    }
+    out
 }
 
 /// The waits' inputs, from heartbeats, leases and the programs' last passes.

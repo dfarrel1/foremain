@@ -1,4 +1,4 @@
-use super::record::{Span, keep, longest_per_day};
+use super::record::{Change, Record, Span, keep, longest_per_day};
 use super::*;
 
 const NOW: i64 = 1_800_000_000;
@@ -243,7 +243,7 @@ fn each_is_told_once_a_failure_is_tried_again_and_an_ended_wait_is_forgotten() {
     spy.broken = false;
     assert_eq!(deliver(&w, &mut told, &mut spy), Vec::<String>::new());
     deliver(&w, &mut told, &mut spy);
-    assert_eq!(spy.said, [(Told::Lead, "turn:host-a/a".to_owned())]);
+    assert_eq!(spy.said, [(Told::Lead, "turn:host-a/id-a".to_owned())]);
     deliver(&[], &mut told, &mut spy);
     assert!(told.is_empty());
 }
@@ -260,14 +260,23 @@ fn the_record_dates_a_wait_and_ends_it_only_when_its_source_was_read() {
     };
     let mut open = BTreeMap::new();
     let none = BTreeSet::new();
-    assert_eq!(keep(&mut open, &mut waits(&s, NOW), &none, NOW), []);
+    assert_eq!(
+        keep(&mut open, &mut waits(&s, NOW), &none, NOW),
+        Change::default()
+    );
     let mut later = waits(&s, NOW + 700);
-    assert_eq!(keep(&mut open, &mut later, &none, NOW + 700), []);
+    assert_eq!(
+        keep(&mut open, &mut later, &none, NOW + 700),
+        Change::default()
+    );
     assert_eq!((later[0].age, later[0].overdue), (Some(700), Some(700)));
     let unread = BTreeSet::from(["host-a".to_owned()]);
-    assert_eq!(keep(&mut open, &mut [], &unread, NOW + 800), []);
+    assert_eq!(
+        keep(&mut open, &mut [], &unread, NOW + 800),
+        Change::default()
+    );
     assert_eq!(open.len(), 1);
-    let ended = keep(&mut open, &mut [], &none, NOW + 900);
+    let ended = keep(&mut open, &mut [], &none, NOW + 900).ended;
     assert_eq!((ended[0].from, ended[0].to), (NOW, Some(NOW + 900)));
     assert!(open.is_empty());
 }
@@ -279,9 +288,9 @@ fn a_lane_that_worked_in_between_has_two_waits() {
     let mut first = waits(&lanes(vec![lane("a", Doing::Ended, 500)]), NOW);
     keep(&mut open, &mut first, &none, NOW);
     let mut second = waits(&lanes(vec![lane("a", Doing::Ended, 100)]), NOW);
-    let ended = keep(&mut open, &mut second, &none, NOW);
+    let ended = keep(&mut open, &mut second, &none, NOW).ended;
     assert_eq!((ended[0].from, ended[0].to), (NOW - 500, Some(NOW - 100)));
-    assert_eq!(open["turn:host-a/a"].from, NOW - 100);
+    assert_eq!(open["turn:host-a/id-a"].from, NOW - 100);
 }
 
 #[test]
@@ -290,6 +299,11 @@ fn the_longest_unplanned_wait_counts_on_each_day_it_lasted() {
     let start = day * 86_400;
     let span = |key: &str, from, to, planned| Span {
         key: key.into(),
+        who: key.into(),
+        session: None,
+        seen: start,
+        deadline: None,
+        forecast: None,
         kind: Kind::Turn,
         source: "host-a".into(),
         planned,
@@ -306,4 +320,81 @@ fn the_longest_unplanned_wait_counts_on_each_day_it_lasted() {
     assert_eq!(l[&(day - 1)], (100, "night".to_owned()));
     assert_eq!(l[&day], (150, "night".to_owned()));
     assert_eq!(l.len(), 2);
+}
+
+fn all() -> BTreeSet<String> {
+    BTreeSet::from(["host-a".to_owned(), "site".to_owned()])
+}
+
+#[test]
+fn a_restart_between_two_passes_loses_no_start() {
+    let s = States {
+        disks: vec![Disk {
+            machine: "host-a".into(),
+            free: 1,
+            floor: 20,
+        }],
+        ..States::default()
+    };
+    let mut r = Record::default();
+    r.pass(&mut waits(&s, NOW), &all(), NOW);
+    let text = serde_json::to_string(&r).unwrap();
+    let mut r: Record = serde_json::from_str(&text).unwrap();
+    let mut later = waits(&s, NOW + 700);
+    let c = r.pass(&mut later, &all(), NOW + 700);
+    assert_eq!((later[0].age, c), (Some(700), Change::default()));
+    assert_eq!(
+        r.today().map(|l| (l.secs, l.who.as_str())),
+        Some((700, "disk"))
+    );
+}
+
+#[test]
+fn two_sessions_of_one_name_are_two_waits_that_both_last() {
+    let mut twin = lane("a", Doing::Ended, 100);
+    twin.id = "other".into();
+    let s = lanes(vec![lane("a", Doing::Ended, 500), twin]);
+    let mut r = Record::default();
+    r.pass(&mut waits(&s, NOW), &all(), NOW);
+    let c = r.pass(&mut waits(&s, NOW + 60), &all(), NOW + 60);
+    assert_eq!((c, r.open.len()), (Change::default(), 2));
+}
+
+#[test]
+fn a_planned_deadline_stays_as_first_given_and_a_later_forecast_is_reported_once() {
+    let at = |deadline| States {
+        nodes: vec![Node {
+            deadline: Some(deadline),
+            ..node("b", None, &["a"])
+        }],
+        ..States::default()
+    };
+    let mut r = Record::default();
+    let first = NOW + 1000;
+    let mut go = |deadline, now| {
+        let mut w = waits(&at(deadline), now);
+        let c = r.pass(&mut w, &all(), now);
+        assert_eq!(w[0].deadline, Some(first));
+        (c.moved, w[0].overdue)
+    };
+    assert_eq!(go(first, NOW), (vec![], None));
+    // A forecast trembles; that is no move.
+    assert_eq!(go(first + STEP_SECS - 1, NOW + 60), (vec![], None));
+    let (moved, _) = go(first + 5000, NOW + 120);
+    assert_eq!(
+        (moved[0].deadline, moved[0].from, moved[0].to),
+        (first, first, first + 5000)
+    );
+    assert_eq!(go(first + 5000, NOW + 1200), (vec![], Some(200)));
+}
+
+#[test]
+fn a_source_unread_for_a_day_ends_its_waits_when_they_were_last_seen() {
+    let mut r = Record::default();
+    let mut w = waits(&lanes(vec![lane("a", Doing::Ended, 500)]), NOW);
+    r.pass(&mut w, &all(), NOW);
+    let none = BTreeSet::new();
+    assert_eq!(r.pass(&mut [], &none, NOW + RECENT_SECS).ended, []);
+    let c = r.pass(&mut [], &none, NOW + RECENT_SECS + 1);
+    assert_eq!(c.ended[0].to, Some(NOW));
 }

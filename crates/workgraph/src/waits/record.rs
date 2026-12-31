@@ -1,18 +1,32 @@
-//! When waits began and ended, and the longest one of each day (54.5).
+//! What is kept of the waits between two passes (54.5): when each began and
+//! ended, the deadline it was first given, and the longest one of each day.
+//!
+//! No I/O: the caller reads and writes the file a [`Record`] lies in.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use super::{Kind, Wait};
+use super::{Kind, RECENT_SECS, STEP_SECS, Wait};
 
 const DAY: i64 = 86_400;
+/// The version of the record's file.
+pub const VERSION: u32 = 1;
+/// The days the record keeps.
+pub const DAYS_KEPT: i64 = 90;
+/// The moved deadlines the record keeps.
+const MOVED_KEPT: usize = 50;
 
 /// A wait that is open or has ended.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Span {
     /// The wait's key.
     pub key: String,
+    /// The one that stands still.
+    pub who: String,
+    /// The session that stands still, when it is one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
     /// Its kind.
     pub kind: Kind,
     /// The machine or program it was read from.
@@ -24,57 +38,201 @@ pub struct Span {
     /// When it was found ended; `None` while it is open.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub to: Option<i64>,
+    /// When a pass last saw it.
+    pub seen: i64,
+    /// A planned wait's deadline as it was first given.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deadline: Option<i64>,
+    /// The latest forecast that was reported for it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub forecast: Option<i64>,
+}
+
+/// A planned wait whose forecast went later than what was last reported.
+/// Its deadline stays the first one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Moved {
+    /// The wait's key.
+    pub key: String,
+    /// The one that stands still.
+    pub who: String,
+    /// When the move was seen.
+    pub at: i64,
+    /// The deadline as first given.
+    pub deadline: i64,
+    /// The forecast reported before.
+    pub from: i64,
+    /// The forecast now.
+    pub to: i64,
+}
+
+/// What a pass changed.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Change {
+    /// The waits that ended.
+    pub ended: Vec<Span>,
+    /// The forecasts that moved later.
+    pub moved: Vec<Moved>,
+}
+
+/// The longest unplanned wait of one day.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Longest {
+    /// Its key.
+    pub key: String,
+    /// The one that stood still.
+    pub who: String,
+    /// Its age at the end of the day or when it ended, seconds.
+    pub secs: i64,
+}
+
+/// The record, as it lies in its file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Record {
+    /// [`VERSION`].
+    pub schema_version: u32,
+    /// When the last pass was.
+    pub at: i64,
+    /// The open waits by key.
+    pub open: BTreeMap<String, Span>,
+    /// The longest unplanned wait of each day (days since 1970, UTC).
+    pub days: BTreeMap<i64, Longest>,
+    /// The last forecasts that moved later, oldest first.
+    pub moved: Vec<Moved>,
+}
+
+impl Default for Record {
+    fn default() -> Self {
+        Record {
+            schema_version: VERSION,
+            at: 0,
+            open: BTreeMap::new(),
+            days: BTreeMap::new(),
+            moved: Vec::new(),
+        }
+    }
+}
+
+impl Record {
+    /// Take in what one pass has `seen`, with the sources it could read.
+    /// The waits get their starts and first deadlines from the record. A
+    /// wait of a source that was not read stays open; after
+    /// [`RECENT_SECS`] unseen it ends when it was last seen.
+    pub fn pass(&mut self, seen: &mut [Wait], read: &BTreeSet<String>, now: i64) -> Change {
+        let unread = self
+            .open
+            .values()
+            .filter(|s| !read.contains(&s.source) && now - s.seen <= RECENT_SECS)
+            .map(|s| s.source.clone())
+            .collect();
+        let change = keep(&mut self.open, seen, &unread, now);
+        super::sort(seen);
+        self.at = now;
+        let spans: Vec<Span> = change
+            .ended
+            .iter()
+            .chain(self.open.values())
+            .cloned()
+            .collect();
+        for (d, (secs, key)) in longest_per_day(&spans, now) {
+            if self.days.get(&d).is_some_and(|l| l.secs >= secs) {
+                continue;
+            }
+            let who = spans
+                .iter()
+                .find(|s| s.key == key)
+                .map_or_else(String::new, |s| s.who.clone());
+            self.days.insert(d, Longest { key, who, secs });
+        }
+        let first = now.div_euclid(DAY) - DAYS_KEPT;
+        self.days.retain(|d, _| *d > first);
+        self.moved.extend(change.moved.iter().cloned());
+        let over = self.moved.len().saturating_sub(MOVED_KEPT);
+        self.moved.drain(..over);
+        change
+    }
+
+    /// Today's longest unplanned wait.
+    pub fn today(&self) -> Option<&Longest> {
+        self.days.get(&self.at.div_euclid(DAY))
+    }
 }
 
 /// Compare what is seen now with the waits that were `open`. A wait without
-/// a start gets the time it was first seen. Returns those that ended. A wait
-/// whose source is in `unread` stays open: not seen is not ended.
+/// a start gets the time it was first seen, and a planned one the deadline
+/// it was first given. A wait whose source is in `unread` stays open: not
+/// seen is not ended.
 pub fn keep(
     open: &mut BTreeMap<String, Span>,
     seen: &mut [Wait],
     unread: &BTreeSet<String>,
     now: i64,
-) -> Vec<Span> {
-    let mut ended = Vec::new();
+) -> Change {
+    let mut out = Change::default();
     let mut next = BTreeMap::new();
     for w in seen.iter_mut() {
-        let before = open.remove(&w.key);
+        let mut before = open.remove(&w.key);
         let from = w.since.or(before.as_ref().map(|b| b.from)).unwrap_or(now);
         // It ended and began again, or what was planned no longer is.
-        if let Some(mut b) = before
-            && (b.from != from || b.planned != w.planned)
-        {
+        if let Some(mut b) = before.take_if(|b| b.from != from || b.planned != w.planned) {
             b.to = Some(if b.from == from {
                 now
             } else {
                 from.clamp(b.from, now)
             });
-            ended.push(b);
+            out.ended.push(b);
+        }
+        let mut span = Span {
+            key: w.key.clone(),
+            who: w.who.clone(),
+            session: w.session.clone(),
+            kind: w.kind,
+            source: w.source.clone(),
+            planned: w.planned,
+            from,
+            to: None,
+            seen: now,
+            deadline: None,
+            forecast: None,
+        };
+        if w.planned {
+            let given = w.deadline;
+            span.deadline = before.as_ref().and_then(|b| b.deadline).or(given);
+            span.forecast = before.as_ref().and_then(|b| b.forecast).or(given);
+            if let (Some(deadline), Some(was), Some(to)) = (span.deadline, span.forecast, given)
+                && to - was >= STEP_SECS
+            {
+                out.moved.push(Moved {
+                    key: w.key.clone(),
+                    who: w.who.clone(),
+                    at: now,
+                    deadline,
+                    from: was,
+                    to,
+                });
+                span.forecast = Some(to);
+            }
+            w.deadline = span.deadline;
         }
         w.since = Some(from);
         w.clock(now);
-        next.insert(
-            w.key.clone(),
-            Span {
-                key: w.key.clone(),
-                kind: w.kind,
-                source: w.source.clone(),
-                planned: w.planned,
-                from,
-                to: None,
-            },
-        );
+        next.insert(w.key.clone(), span);
     }
     for (k, mut b) in std::mem::take(open) {
         if unread.contains(&b.source) {
             next.insert(k, b);
         } else {
-            b.to = Some(now);
-            ended.push(b);
+            // Unseen for long: it ended at the latest reading there is.
+            b.to = Some(if now - b.seen > RECENT_SECS {
+                b.seen
+            } else {
+                now
+            });
+            out.ended.push(b);
         }
     }
     *open = next;
-    ended
+    out
 }
 
 /// The longest unplanned wait of each day (days since 1970, UTC): its age at

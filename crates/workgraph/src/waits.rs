@@ -219,6 +219,9 @@ pub struct Wait {
     pub kind: Kind,
     /// Who waits.
     pub who: String,
+    /// The session that stands still, when it is one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
     /// For whom or what.
     pub on: String,
     /// Who can end it.
@@ -244,6 +247,7 @@ impl Wait {
             key: format!("{}:{source}/{who}", kind.word()),
             kind,
             who: who.to_owned(),
+            session: None,
             on,
             resolver,
             source: source.to_owned(),
@@ -253,6 +257,13 @@ impl Wait {
             age: None,
             overdue: None,
         }
+    }
+
+    /// The wait of a session: two may carry one name, so its key is its id.
+    fn of(mut self, l: &Lane) -> Wait {
+        self.key = format!("{}:{}/{}", self.kind.word(), self.source, l.id);
+        self.session = Some(l.id.clone());
+        self
     }
 
     fn since(mut self, t: i64) -> Wait {
@@ -358,7 +369,8 @@ fn of_lane(l: &Lane, s: &States, now: i64) -> Option<Wait> {
                     .collect();
                 let on = after.into_iter().collect::<Vec<_>>().join(", ");
                 let first = own[0].after[0].clone();
-                let mut w = Wait::new(Kind::Turn, &l.machine, &l.name, on, Resolver::Named(first));
+                let mut w =
+                    Wait::new(Kind::Turn, &l.machine, &l.name, on, Resolver::Named(first)).of(l);
                 w.planned = true;
                 // It can go on when the first of its nodes can.
                 w.deadline = own.iter().filter_map(|n| n.deadline).min();
@@ -371,7 +383,11 @@ fn of_lane(l: &Lane, s: &States, now: i64) -> Option<Wait> {
             (Kind::Turn, "its next piece".into(), Resolver::Lead)
         }
     };
-    Some(Wait::new(kind, &l.machine, &l.name, on, r).since(l.since))
+    Some(
+        Wait::new(kind, &l.machine, &l.name, on, r)
+            .of(l)
+            .since(l.since),
+    )
 }
 
 /// Who has been told of a wait past its deadline, in order.
