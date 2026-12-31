@@ -69,7 +69,7 @@ impl World {
         let l = json!({
             "schema": "room-lease.v1", "id": id,
             "owner": { "kind": "job", "name": id },
-            "path": folder, "device": m.dev(), "inode": m.ino(), "uid": m.uid(),
+            "path": folder, "device": MetadataExt::dev(&m), "inode": m.ino(), "uid": m.uid(),
             "gib": 1, "taken_at": 1_000_000_000, "until": until, "why": "a test",
         });
         fs::write(self.leases.join(format!("{id}.json")), l.to_string()).unwrap();

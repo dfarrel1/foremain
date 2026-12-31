@@ -483,7 +483,7 @@ fn search(folder: &Path) -> Result<Search, String> {
             let m = fs::symlink_metadata(&p).map_err(|e| at(&p, e))?;
             if m.is_symlink() {
                 out.links_out += usize::from(leads_out(&p, folder));
-            } else if m.is_dir() && m.dev() == device {
+            } else if m.is_dir() && MetadataExt::dev(&m) == device {
                 dirs.push(p);
             }
             names.insert(e.file_name());
