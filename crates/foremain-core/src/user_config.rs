@@ -132,6 +132,9 @@ pub struct UserConfigFile {
     /// Hook: the wait-in-turn guard.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub wait_in_turn: Option<serde_json::Value>,
+    /// Waits: whether the record is kept and who is told of a wait.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub waits: Option<serde_json::Value>,
 }
 
 impl UserConfig {

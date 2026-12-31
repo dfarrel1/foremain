@@ -7,7 +7,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use super::{Kind, RECENT_SECS, STEP_SECS, Wait};
+use super::tell::Moment;
+use super::{Kind, RECENT_SECS, Resolver, STEP_SECS, Wait};
 
 const DAY: i64 = 86_400;
 /// The version of the record's file.
@@ -46,6 +47,12 @@ pub struct Span {
     /// The latest forecast that was reported for it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub forecast: Option<i64>,
+    /// The one a result was laid out for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
+    /// What was told of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub told: Option<Moment>,
 }
 
 /// A planned wait whose forecast went later than what was last reported.
@@ -99,6 +106,9 @@ pub struct Record {
     pub days: BTreeMap<i64, Longest>,
     /// The last forecasts that moved later, oldest first.
     pub moved: Vec<Moved>,
+    /// Ended waits whose end is still to be told.
+    #[serde(default)]
+    pub ending: Vec<Span>,
 }
 
 impl Default for Record {
@@ -109,6 +119,7 @@ impl Default for Record {
             open: BTreeMap::new(),
             days: BTreeMap::new(),
             moved: Vec::new(),
+            ending: Vec::new(),
         }
     }
 }
@@ -119,6 +130,14 @@ impl Record {
     /// wait of a source that was not read stays open; after
     /// [`RECENT_SECS`] unseen it ends when it was last seen.
     pub fn pass(&mut self, seen: &mut [Wait], read: &BTreeSet<String>, now: i64) -> Change {
+        // A disk under its floor again so soon was never out of the wait.
+        for w in seen.iter().filter(|w| w.kind == Kind::Floor) {
+            let back = |s: &Span| s.key == w.key && s.to.is_some_and(|t| now - t < STEP_SECS);
+            if let Some(i) = self.ending.iter().position(back) {
+                let s = self.ending.swap_remove(i);
+                self.open.insert(s.key.clone(), Span { to: None, ..s });
+            }
+        }
         let unread = self
             .open
             .values()
@@ -127,6 +146,7 @@ impl Record {
             .collect();
         let change = keep(&mut self.open, seen, &unread, now);
         super::sort(seen);
+        self.ending.extend(change.ended.iter().cloned());
         self.at = now;
         let spans: Vec<Span> = change
             .ended
@@ -194,6 +214,11 @@ pub fn keep(
             seen: now,
             deadline: None,
             forecast: None,
+            by: match &w.resolver {
+                Resolver::Named(by) if w.kind == Kind::Look => Some(by.clone()),
+                _ => None,
+            },
+            told: before.as_ref().and_then(|b| b.told),
         };
         if w.planned {
             let given = w.deadline;

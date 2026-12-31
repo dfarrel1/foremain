@@ -256,7 +256,13 @@ pub(crate) fn messages(ctx: &Ctx, bus: &str) -> Result<Vec<foremain_core::bus_vi
 }
 
 /// Post `msg` to `bus` with `topic`, addressed to `to` when given.
-fn post(ctx: &Ctx, bus: &str, topic: &str, to: Option<&str>, msg: String) -> Result<(), String> {
+pub(crate) fn post(
+    ctx: &Ctx,
+    bus: &str,
+    topic: &str,
+    to: Option<&str>,
+    msg: String,
+) -> Result<(), String> {
     let opened =
         foremain_bus::ops::open(&ctx.env, &ctx.home, Some(bus)).map_err(|e| e.to_string())?;
     let o = foremain_bus::ops::PostOpts {
@@ -292,7 +298,11 @@ fn status_pass(ctx: &Ctx, bus: &str, rows: &[Row]) -> Result<Option<usize>, Stri
 /// [`stalled::REPEAT_SECS`] (design 25.5). Returns how many were sent.
 fn stalled_pass(ctx: &Ctx, bus: &str, rows: &[Row]) -> Result<usize, String> {
     let msgs = messages(ctx, bus)?;
-    let all = stalled::stalls(rows, &msgs, ctx.now);
+    let mut all = stalled::stalls(rows, &msgs, ctx.now);
+    // Sessions and jobs that stand still are told of as waits (54.4).
+    if crate::waits_cmd::config(ctx)?.tell {
+        all.retain(|s| s.key.starts_with("request:"));
+    }
     let path = ctx.keeper_dir().join("stalled-notified.json");
     let sent: BTreeMap<String, stalled::Sent> = std::fs::read_to_string(&path)
         .ok()

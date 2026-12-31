@@ -2,18 +2,21 @@
 //! for whom or what, since when, and whether it is past its limit.
 //!
 //! No I/O: sessions, jobs, nodes, results and machines come in as plain
-//! states with the clock. [`Deliver`] is where telling somebody is
+//! states with the clock. [`tell::Deliver`] is where telling somebody is
 //! connected; nothing here sends anything.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
+pub mod config;
 pub mod record;
+pub mod tell;
 
 /// A session idle for longer than this is left to close-out (25.5), seconds.
 pub const RECENT_SECS: i64 = 24 * 3600;
-/// The least time between telling one and telling the next, seconds.
+/// The least a forecast has to move to be reported, and what counts as the
+/// limit of a kind that has none when its doubling is told, seconds.
 pub const STEP_SECS: i64 = 600;
 
 /// What kind of wait it is.
@@ -388,62 +391,6 @@ fn of_lane(l: &Lane, s: &States, now: i64) -> Option<Wait> {
             .of(l)
             .since(l.since),
     )
-}
-
-/// Who has been told of a wait past its deadline, in order.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum Told {
-    /// The one who can end it.
-    Resolver,
-    /// The lead.
-    Lead,
-    /// Everybody, on the status page.
-    Page,
-}
-
-/// How far a wait's telling should have come by now; `None` before its
-/// deadline. A person is not told again and again: their wait goes from the
-/// person straight to the page.
-pub fn step(w: &Wait) -> Option<Told> {
-    let steps = w.overdue? / w.kind.limit().unwrap_or(0).max(STEP_SECS);
-    let path: &[Told] = match w.resolver {
-        Resolver::Lead => &[Told::Lead, Told::Page],
-        Resolver::Person => &[Told::Resolver, Told::Page],
-        _ => &[Told::Resolver, Told::Lead, Told::Page],
-    };
-    let i = usize::try_from(steps).unwrap_or(usize::MAX);
-    Some(path[i.min(path.len() - 1)])
-}
-
-/// Where telling somebody is connected.
-pub trait Deliver {
-    /// Tell `to` of `w`. An error leaves it untold, so it is tried again.
-    fn tell(&mut self, to: Told, w: &Wait) -> Result<(), String>;
-}
-
-/// Tell what is due and not yet told, and forget waits that ended. Returns
-/// what could not be told.
-pub fn deliver(
-    waits: &[Wait],
-    told: &mut BTreeMap<String, Told>,
-    by: &mut dyn Deliver,
-) -> Vec<String> {
-    let mut failed = Vec::new();
-    told.retain(|k, _| waits.iter().any(|w| w.key == *k && w.overdue.is_some()));
-    for w in waits {
-        let Some(to) = step(w) else { continue };
-        if told.get(&w.key).is_some_and(|t| *t >= to) {
-            continue;
-        }
-        match by.tell(to, w) {
-            Ok(()) => {
-                told.insert(w.key.clone(), to);
-            }
-            Err(e) => failed.push(format!("{}: {e}", w.key)),
-        }
-    }
-    failed
 }
 
 #[cfg(test)]

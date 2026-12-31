@@ -1,5 +1,8 @@
+use super::config::Config;
 use super::record::{Change, Record, Span, keep, longest_per_day};
+use super::tell::{Deliver, Moment, News, To, tell};
 use super::*;
+use std::collections::BTreeMap;
 
 const NOW: i64 = 1_800_000_000;
 
@@ -187,65 +190,125 @@ fn a_clock_that_runs_ahead_gives_no_negative_age() {
     assert_eq!((w.age, w.overdue), (Some(0), None));
 }
 
-fn over(kind: Doing, by: i64) -> Wait {
-    let w = one(&lanes(vec![lane("a", kind, 0)]));
-    Wait {
-        overdue: Some(by),
-        ..w
-    }
-}
-
-#[test]
-fn telling_goes_from_the_one_who_can_end_it_to_the_lead_to_the_page() {
-    let dead = |by| step(&over(Doing::Dead("x".into()), by));
-    assert_eq!(dead(0), Some(Told::Resolver));
-    assert_eq!(dead(STEP_SECS), Some(Told::Lead));
-    assert_eq!(dead(STEP_SECS * 2), Some(Told::Page));
-    assert_eq!(dead(STEP_SECS * 99), Some(Told::Page));
-    let turn = |by| step(&over(Doing::Ended, by));
-    assert_eq!(
-        (turn(0), turn(STEP_SECS)),
-        (Some(Told::Lead), Some(Told::Page))
-    );
-    let ask = |by| step(&over(Doing::Asks("x".into()), by));
-    assert_eq!(
-        (ask(0), ask(1800)),
-        (Some(Told::Resolver), Some(Told::Page))
-    );
-}
-
+/// A sender that keeps what it was given.
 #[derive(Default)]
 struct Spy {
-    said: Vec<(Told, String)>,
+    said: Vec<(To, Moment, String)>,
     broken: bool,
 }
 
 impl Deliver for Spy {
-    fn tell(&mut self, to: Told, w: &Wait) -> Result<(), String> {
+    fn tell(&mut self, to: &To, news: &[News]) -> Result<(), String> {
         if self.broken {
             return Err("no way there".into());
         }
-        self.said.push((to, w.key.clone()));
+        self.said
+            .extend(news.iter().map(|n| (to.clone(), n.moment, n.who.clone())));
         Ok(())
     }
 }
 
+/// One pass over `s` at `now`, and what it told.
+fn round(r: &mut Record, s: &States, now: i64) -> Vec<(To, Moment, String)> {
+    let mut spy = Spy::default();
+    let mut w = waits(s, now);
+    r.pass(&mut w, &all(), now);
+    let idle = s.lanes.iter().filter(|l| l.doing != Doing::Busy);
+    let idle = idle.map(|l| l.id.clone()).collect();
+    assert_eq!(tell(r, &w, &idle, &mut spy), Vec::<String>::new());
+    spy.said
+}
+
 #[test]
-fn each_is_told_once_a_failure_is_tried_again_and_an_ended_wait_is_forgotten() {
-    let w = [over(Doing::Ended, 0)];
-    let mut told = BTreeMap::new();
+fn a_wait_is_told_at_its_limit_at_its_double_and_at_its_end_and_never_between() {
+    let mut r = Record::default();
+    let still = lanes(vec![lane("a", Doing::Ended, 0)]);
+    let a = |m| vec![(To::Lead, m, "a".to_owned())];
+    assert_eq!(round(&mut r, &still, NOW + 179), []);
+    assert_eq!(round(&mut r, &still, NOW + 180), a(Moment::Limit));
+    assert_eq!(round(&mut r, &still, NOW + 359), []);
+    assert_eq!(round(&mut r, &still, NOW + 360), a(Moment::Doubled));
+    assert_eq!(round(&mut r, &still, NOW + 9000), []);
+    let busy = lanes(vec![lane("a", Doing::Busy, 0)]);
+    assert_eq!(round(&mut r, &busy, NOW + 9060), a(Moment::Ended));
+    assert_eq!(round(&mut r, &busy, NOW + 9120), []);
+}
+
+#[test]
+fn a_wait_that_ends_within_its_limit_is_never_told() {
+    let mut r = Record::default();
+    round(&mut r, &lanes(vec![lane("a", Doing::Ended, 0)]), NOW + 60);
+    assert_eq!(round(&mut r, &States::default(), NOW + 120), []);
+    assert!(r.ending.is_empty());
+}
+
+#[test]
+fn a_session_hears_that_its_usage_limit_is_over_and_the_lead_when_it_is_gone() {
+    let limit = lanes(vec![lane("a", Doing::Limit("week".into()), 0)]);
+    let mut r = Record::default();
+    round(&mut r, &limit, NOW + 60);
+    let mut idle = lanes(vec![lane("a", Doing::Ended, 0)]);
+    idle.lanes[0].holds = false;
+    assert_eq!(
+        round(&mut r, &idle, NOW + 120),
+        [(To::Session("id-a".into()), Moment::Ended, "a".into())]
+    );
+    let mut r = Record::default();
+    round(&mut r, &limit, NOW + 700);
+    assert_eq!(
+        round(&mut r, &States::default(), NOW + 800),
+        [(To::Lead, Moment::Ended, "a".into())]
+    );
+}
+
+#[test]
+fn a_disk_is_told_to_its_keeper_and_trembling_about_the_floor_is_one_wait() {
+    let disk = |free| States {
+        disks: vec![Disk {
+            machine: "host-a".into(),
+            free,
+            floor: 20,
+        }],
+        ..States::default()
+    };
+    let to = |m| vec![(To::Keeper("host-a".into()), m, "disk".to_owned())];
+    let mut r = Record::default();
+    assert_eq!(round(&mut r, &disk(19), NOW), to(Moment::Limit));
+    assert_eq!(round(&mut r, &disk(20), NOW + 180), []);
+    assert_eq!(round(&mut r, &disk(19), NOW + 360), []);
+    assert_eq!(round(&mut r, &disk(19), NOW + 600), to(Moment::Doubled));
+    assert_eq!(round(&mut r, &disk(20), NOW + 700), []);
+    assert_eq!(round(&mut r, &disk(20), NOW + 1300), to(Moment::Ended));
+}
+
+#[test]
+fn what_could_not_be_told_is_tried_again() {
+    let mut r = Record::default();
+    let s = lanes(vec![lane("a", Doing::Dead("job b ended".into()), 0)]);
+    let mut w = waits(&s, NOW);
+    r.pass(&mut w, &all(), NOW);
     let mut spy = Spy {
         broken: true,
         ..Spy::default()
     };
-    assert_eq!(deliver(&w, &mut told, &mut spy).len(), 1);
-    assert!(told.is_empty());
+    assert_eq!(tell(&mut r, &w, &BTreeSet::new(), &mut spy).len(), 1);
     spy.broken = false;
-    assert_eq!(deliver(&w, &mut told, &mut spy), Vec::<String>::new());
-    deliver(&w, &mut told, &mut spy);
-    assert_eq!(spy.said, [(Told::Lead, "turn:host-a/id-a".to_owned())]);
-    deliver(&[], &mut told, &mut spy);
-    assert!(told.is_empty());
+    tell(&mut r, &w, &BTreeSet::new(), &mut spy);
+    tell(&mut r, &w, &BTreeSet::new(), &mut spy);
+    let to = To::Session("id-a".into());
+    assert_eq!(spy.said, [(to, Moment::Limit, "a".into())]);
+}
+
+#[test]
+fn telling_needs_a_lead_and_addresses_the_bus_knows() {
+    let mut c = Config::default();
+    assert_eq!(c.check(), Ok(()));
+    c.tell = true;
+    assert!(c.check().unwrap_err().contains("waits.lead"));
+    c.lead = Some("track:lead".into());
+    assert_eq!(c.check(), Ok(()));
+    c.keepers.insert("host-b".into(), "somebody".into());
+    assert!(c.check().unwrap_err().contains("waits.keepers.host-b"));
 }
 
 #[test]
@@ -304,6 +367,8 @@ fn the_longest_unplanned_wait_counts_on_each_day_it_lasted() {
         seen: start,
         deadline: None,
         forecast: None,
+        by: None,
+        told: None,
         kind: Kind::Turn,
         source: "host-a".into(),
         planned,

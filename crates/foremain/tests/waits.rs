@@ -105,3 +105,49 @@ fn a_damaged_record_is_said_and_left_as_it_is() {
         assert_eq!(fs::read_to_string(record(home)).unwrap(), bad);
     }
 }
+
+/// The bus's events of topic `waits`.
+fn told(home: &Path) -> Vec<serde_json::Value> {
+    let mut files = vec![home.to_path_buf()];
+    let mut out = Vec::new();
+    while let Some(p) = files.pop() {
+        if p.is_dir() {
+            files.extend(fs::read_dir(&p).unwrap().map(|e| e.unwrap().path()));
+        } else if let Ok(text) = fs::read_to_string(&p) {
+            out.extend(
+                text.lines()
+                    .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+                    // The bus also logs each event's hops.
+                    .filter(|v| v["topic"] == "waits" && v["hop"].is_null()),
+            );
+        }
+    }
+    out
+}
+
+#[test]
+fn a_wait_is_told_once_on_the_bus_and_only_when_configured() {
+    let t = tempfile::tempdir().unwrap();
+    let home = t.path();
+    let config = |waits: &str| {
+        floor(home, 1_000_000_000);
+        let p = home.join("config/foremain/config.yaml");
+        let more = format!("sessions: {{bus: test-bus}}\n{waits}");
+        fs::write(&p, fs::read_to_string(&p).unwrap() + &more).unwrap();
+    };
+    config("");
+    assert_eq!(fm(home, &["waits", "--keep"]).0, 0);
+    assert_eq!(told(home).len(), 0);
+
+    config("waits: {tell: true, lead: 'track:lead'}\n");
+    assert_eq!(fm(home, &["waits"]).0, 0);
+    assert_eq!(told(home).len(), 0, "a reading told somebody");
+    for _ in 0..2 {
+        let (code, _, err) = fm(home, &["waits", "--keep"]);
+        assert_eq!((code, err.as_str()), (0, ""));
+    }
+    let said = told(home);
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert_eq!(said[0]["to"], serde_json::json!(["track:lead"]));
+    assert!(said[0].to_string().contains("past its limit: floor disk"));
+}

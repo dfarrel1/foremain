@@ -4,7 +4,8 @@
 //! job queues and free disk (45), the lanes' leases (45.4) and the last pass
 //! of each `dag.graphs` program (43). Without `--keep` it reads and prints;
 //! with it, and in the keeper's pass, it also writes the record of the waits
-//! ([`record_path`]), so a wait keeps its start from one run to the next.
+//! ([`record_path`]), so a wait keeps its start from one run to the next, and
+//! with `waits.tell` tells the one who can act.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -17,8 +18,10 @@ use foremain_workgraph::WorkGraph;
 use foremain_workgraph::actual::PrFacts;
 use foremain_workgraph::goldilocks;
 use foremain_workgraph::reconcile::{NodeStatus, Outcome, Status};
+use foremain_workgraph::waits::config::{Config, is_address};
 use foremain_workgraph::waits::record::{Change, Record, VERSION};
-use foremain_workgraph::waits::{self, Disk, Doing, Finished, Job, Lane, Node, States, Wait};
+use foremain_workgraph::waits::tell::{self, Deliver, Moment, News, To};
+use foremain_workgraph::waits::{self, Disk, Doing, Finished, Job, Kind, Lane, Node, States, Wait};
 
 use crate::repo::{Ctx, Io};
 use crate::say;
@@ -40,7 +43,7 @@ pub fn command() -> Command {
             Arg::new("keep")
                 .long("keep")
                 .action(clap::ArgAction::SetTrue)
-                .help("Also write the record of the waits, as the keeper's pass does"),
+                .help("Also write the record of the waits and, with waits.tell, tell who can act"),
         )
         .arg(crate::output::json_flag().help("The same as --format json"))
 }
@@ -85,11 +88,96 @@ struct Pass {
     unread: Vec<String>,
     record: Record,
     change: Change,
+    /// What could not be told.
+    untold: Vec<String>,
+}
+
+/// The `waits` section, checked.
+pub(crate) fn config(sctx: &SCtx) -> Result<Config, String> {
+    let c = sctx
+        .user_config()
+        .or_default()
+        .parse_section::<Config>("waits")?
+        .unwrap_or_default();
+    c.check()?;
+    Ok(c)
+}
+
+/// Tells by posting on the bus, topic `waits`.
+struct Bus<'a> {
+    ctx: &'a SCtx,
+    bus: &'a str,
+    config: &'a Config,
+}
+
+impl Deliver for Bus<'_> {
+    fn tell(&mut self, to: &To, news: &[News]) -> Result<(), String> {
+        let to = address(self.config, to)?;
+        crate::status_cmd::post(self.ctx, self.bus, "waits", Some(&to), message(news))
+    }
+}
+
+/// Where on the bus `to` is; the lead stands in for one without an address.
+fn address(c: &Config, to: &To) -> Result<String, String> {
+    let own = match to {
+        To::Session(id) => Some(format!("session:{id}")),
+        To::Keeper(m) => c.keepers.get(m).cloned(),
+        To::Named(n) => Some(n.clone()).filter(|n| is_address(n)),
+        To::Lead => None,
+    };
+    own.or_else(|| c.lead.clone())
+        .ok_or_else(|| "waits.lead is not set".to_owned())
+}
+
+/// The most waits one message lists.
+const LISTED: usize = 20;
+
+fn message(news: &[News]) -> String {
+    let mut out: Vec<String> = news.iter().take(LISTED).map(line).collect();
+    if news.len() > LISTED {
+        let more = news.len() - LISTED;
+        out.push(format!("{more} more: foremain waits"));
+    }
+    if news.iter().any(|n| n.moment != Moment::Ended) {
+        out.push("Look first: what is waited for may be done.".into());
+    }
+    out.join("\n")
+}
+
+fn line(n: &News) -> String {
+    let lasted = ago(n.secs, 0);
+    let who = format!("{} {} ({})", n.kind.word(), n.who, n.source);
+    let on = session_view::one_line(&n.on);
+    let on = session_view::clip(&on, 100);
+    match n.moment {
+        Moment::Limit => format!("past its limit: {who} waits for {on} · {lasted}"),
+        Moment::Doubled => format!("twice its limit: {who} still waits for {on} · {lasted}"),
+        Moment::Ended if n.kind == Kind::Account => {
+            format!("the usage limit is over, go on: {who} · {lasted}")
+        }
+        Moment::Ended => format!("ended: {who} · {lasted}"),
+    }
+}
+
+/// The keeper's pass, with `waits.keeper`: keep the record and tell who can
+/// act. Returns a line for the keeper's log when something went wrong.
+pub fn keeper_pass(sctx: &SCtx) -> Option<String> {
+    let said = match config(sctx) {
+        Ok(c) if !c.keeper => return None,
+        Ok(_) => pass(sctx, true).map(|p| p.untold),
+        Err(e) => Err(e),
+    };
+    match said {
+        Ok(untold) if untold.is_empty() => None,
+        Ok(untold) => Some(format!("waits: not told: {}", untold.join("; "))),
+        Err(e) => Some(format!("waits: {e}")),
+    }
 }
 
 /// Read what waits now. With `keep`, the record is written, one writer at a
 /// time; without it nothing is.
 fn pass(sctx: &SCtx, keep: bool) -> Result<Pass, String> {
+    let config = config(sctx)?;
     let path = record_path(sctx);
     let _one = keep.then(|| lock(&path)).transpose()?;
     let mut record = load(&path)?;
@@ -108,7 +196,29 @@ fn pass(sctx: &SCtx, keep: bool) -> Result<Pass, String> {
         .chain(seen.passes.iter().map(|(_, p)| p.program.clone()))
         .collect();
     let change = record.pass(&mut found, &read, sctx.now);
+    let mut untold = Vec::new();
     if keep {
+        if config.tell {
+            let bus = sctx
+                .config
+                .bus
+                .as_deref()
+                .ok_or("waits.tell needs sessions.bus")?;
+            let idle = states
+                .lanes
+                .iter()
+                .filter(|l| !matches!(l.doing, Doing::Busy | Doing::Limit(_)))
+                .map(|l| l.id.clone())
+                .collect();
+            let mut by = Bus {
+                ctx: sctx,
+                bus,
+                config: &config,
+            };
+            untold = tell::tell(&mut record, &found, &idle, &mut by);
+        } else {
+            record.ending.clear();
+        }
         let text = serde_json::to_vec(&record).map_err(|e| e.to_string())?;
         crate::hook::state::write_private(&path, &text)
             .map_err(|e| format!("{}: {e}", path.display()))?;
@@ -118,6 +228,7 @@ fn pass(sctx: &SCtx, keep: bool) -> Result<Pass, String> {
         unread: seen.unread,
         record,
         change,
+        untold,
     })
 }
 
@@ -137,6 +248,9 @@ fn lock(path: &Path) -> Result<std::fs::File, String> {
 fn show(m: &ArgMatches, ctx: &Ctx, io: &mut Io<'_>) -> Result<(), String> {
     let sctx = SCtx::from_repo(ctx)?;
     let p = pass(&sctx, m.get_flag("keep"))?;
+    for u in &p.untold {
+        say!(io.err, "foremain waits: not told: {u}");
+    }
     let json = m.get_flag("json") || m.get_one::<String>("format").is_some_and(|f| f == "json");
     if json {
         let over = p.found.iter().filter(|w| w.overdue.is_some()).count();
@@ -382,6 +496,45 @@ mod tests {
     }
 
     #[test]
+    fn each_is_told_at_its_own_address_and_the_lead_stands_in() {
+        let c: Config = serde_json::from_str(
+            r#"{"tell":true,"lead":"track:lead","keepers":{"host-a":"session:k"}}"#,
+        )
+        .unwrap();
+        let at = |to: To| address(&c, &to).unwrap();
+        assert_eq!(at(To::Lead), "track:lead");
+        assert_eq!(at(To::Keeper("host-a".into())), "session:k");
+        assert_eq!(at(To::Keeper("host-b".into())), "track:lead");
+        assert_eq!(at(To::Session("s-1".into())), "session:s-1");
+        assert_eq!(at(To::Named("a reader".into())), "track:lead");
+        assert!(address(&Config::default(), &To::Lead).is_err());
+    }
+
+    #[test]
+    fn a_message_lists_what_waits_and_counts_the_rest() {
+        let n = News {
+            key: "k".into(),
+            moment: Moment::Limit,
+            kind: Kind::Turn,
+            who: "a".into(),
+            source: "host-a".into(),
+            on: "its next piece".into(),
+            secs: 240,
+        };
+        let m = message(&vec![n.clone(); LISTED + 2]);
+        assert!(
+            m.starts_with("past its limit: turn a (host-a) waits for its next piece · 4m\n"),
+            "{m}"
+        );
+        assert!(m.contains("\n2 more: foremain waits\nLook first"), "{m}");
+        let over = News {
+            moment: Moment::Ended,
+            ..n
+        };
+        assert_eq!(message(&[over]), "ended: turn a (host-a) · 4m");
+    }
+
+    #[test]
     fn a_session_row_says_what_it_waits_for() {
         let doing = |r: &Row| lane(r, &[]).doing;
         assert_eq!(doing(&row("busy", "")), Doing::Busy);
@@ -487,11 +640,11 @@ mod tests {
         };
         let all = found(&[]);
         let of = |k| all.iter().find(|w: &&Wait| w.kind == k).unwrap();
-        assert_eq!(of(waits::Kind::Start).overdue, Some(100));
-        let b = of(waits::Kind::Step);
+        assert_eq!(of(Kind::Start).overdue, Some(100));
+        let b = of(Kind::Step);
         assert_eq!((b.on.as_str(), b.deadline), ("site/a", Some(NOW + 50)));
         // The session `l` owns only b, so the graph planned its rest.
-        let t = of(waits::Kind::Turn);
+        let t = of(Kind::Turn);
         assert!(t.planned);
         assert_eq!((t.on.as_str(), t.overdue), ("site/a", None));
     }

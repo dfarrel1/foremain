@@ -288,6 +288,7 @@ pub fn run(
     let mut last_review: Option<Instant> = None;
     let mut last_checkpoint: Option<Instant> = None;
     let mut last_dag: Option<Instant> = None;
+    let mut last_waits: Option<Instant> = None;
     let mut last_status: Option<Instant> = None;
     let mut last_fleet_store: Option<Instant> = None;
     let mut last_team: Option<Instant> = None;
@@ -358,6 +359,13 @@ pub fn run(
                 // Status lines, posted to the bus only when one changes (25.5).
                 if let Some(l) = crate::status_cmd::keeper_pass(&ctx, &mut last_status) {
                     eprintln!("keeper: {l}");
+                }
+                // What waits: its record, and telling who can act (54).
+                if last_waits.is_none_or(|t| t.elapsed() >= Duration::from_secs(180)) {
+                    last_waits = Some(Instant::now());
+                    if let Some(l) = crate::waits_cmd::keeper_pass(&ctx) {
+                        eprintln!("keeper: {l}");
+                    }
                 }
                 // The daily membership check (design 39.9), with
                 // team.membership_check on, on an admin's machine.
