@@ -10,6 +10,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use clap::{Arg, ArgMatches, Command};
 use foremain_core::fleet::{Lease, MachineFile};
@@ -107,14 +108,14 @@ pub(crate) fn config(sctx: &SCtx) -> Result<Config, String> {
 /// Tells by posting on the bus, topic `waits`.
 struct Bus<'a> {
     ctx: &'a SCtx,
-    bus: &'a str,
+    name: &'a str,
     config: &'a Config,
 }
 
 impl Deliver for Bus<'_> {
     fn tell(&mut self, to: &To, news: &[News]) -> Result<(), String> {
         let to = address(self.config, to)?;
-        crate::status_cmd::post(self.ctx, self.bus, "waits", Some(&to), message(news))
+        crate::status_cmd::post(self.ctx, self.name, "waits", Some(&to), message(news))
     }
 }
 
@@ -160,9 +161,22 @@ fn line(n: &News) -> String {
     }
 }
 
+/// [`keeper_pass`] every [`KEEPER_EVERY_SECS`](crate::status_cmd::KEEPER_EVERY_SECS),
+/// with what went wrong in the keeper's log.
+pub fn keeper_tick(sctx: &SCtx, last: &mut Option<Instant>) {
+    let every = Duration::from_secs(crate::status_cmd::KEEPER_EVERY_SECS);
+    if last.is_some_and(|t| t.elapsed() < every) {
+        return;
+    }
+    *last = Some(Instant::now());
+    if let Some(l) = keeper_pass(sctx) {
+        eprintln!("keeper: {l}");
+    }
+}
+
 /// The keeper's pass, with `waits.keeper`: keep the record and tell who can
 /// act. Returns a line for the keeper's log when something went wrong.
-pub fn keeper_pass(sctx: &SCtx) -> Option<String> {
+fn keeper_pass(sctx: &SCtx) -> Option<String> {
     let said = match config(sctx) {
         Ok(c) if !c.keeper => return None,
         Ok(_) => pass(sctx, true).map(|p| p.untold),
@@ -216,7 +230,7 @@ fn pass(sctx: &SCtx, keep: bool) -> Result<Pass, String> {
                 .collect();
             let mut by = Bus {
                 ctx: sctx,
-                bus,
+                name: bus,
                 config: &config,
             };
             untold = tell::tell(&mut record, &found, &idle, &mut by);

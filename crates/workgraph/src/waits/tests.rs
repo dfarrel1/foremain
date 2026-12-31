@@ -239,7 +239,7 @@ fn a_wait_that_ends_within_its_limit_is_never_told() {
     let mut r = Record::default();
     round(&mut r, &lanes(vec![lane("a", Doing::Ended, 0)]), NOW + 60);
     assert_eq!(round(&mut r, &States::default(), NOW + 120), []);
-    assert!(r.ending.is_empty());
+    assert_eq!(r.ending, []);
 }
 
 #[test]
