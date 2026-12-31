@@ -1,5 +1,5 @@
 use super::config::Config;
-use super::record::{Change, Record, Span, keep, longest_per_day};
+use super::record::{Change, Doubt, Record, Span, keep, longest_per_day};
 use super::tell::{Deliver, Moment, News, To, tell};
 use super::*;
 use std::collections::BTreeMap;
@@ -219,7 +219,7 @@ impl Deliver for Spy {
 fn round(r: &mut Record, s: &States, now: i64) -> Vec<(To, Moment, String)> {
     let mut spy = Spy::default();
     let mut w = waits(s, now);
-    r.pass(&mut w, &all(), now);
+    r.pass(&mut w, &all(), &Doubt::new(), now);
     let idle = s.lanes.iter().filter(|l| l.doing != Doing::Busy);
     let idle = idle.map(|l| l.id.clone()).collect();
     assert_eq!(tell(r, &w, &idle, &mut spy), Vec::<String>::new());
@@ -293,7 +293,7 @@ fn what_could_not_be_told_is_tried_again() {
     let mut r = Record::default();
     let s = lanes(vec![lane("a", dead("job b ended 1m ago"), 0)]);
     let mut w = waits(&s, NOW);
-    r.pass(&mut w, &all(), NOW);
+    r.pass(&mut w, &all(), &Doubt::new(), NOW);
     let mut spy = Spy {
         broken: true,
         ..Spy::default()
@@ -344,7 +344,7 @@ fn the_record_dates_a_wait_and_ends_it_only_when_its_source_was_read() {
         Change::default()
     );
     assert_eq!((later[0].age, later[0].overdue), (Some(700), Some(700)));
-    let unread = BTreeSet::from(["host-a".to_owned()]);
+    let unread = Doubt::from([(Kind::Floor, "host-a".to_owned())]);
     assert_eq!(
         keep(&mut open, &mut [], &unread, NOW + 800),
         Change::default()
@@ -424,11 +424,11 @@ fn a_restart_between_two_passes_loses_no_start() {
         ..States::default()
     };
     let mut r = Record::default();
-    r.pass(&mut waits(&s, NOW), &all(), NOW);
+    r.pass(&mut waits(&s, NOW), &all(), &Doubt::new(), NOW);
     let text = serde_json::to_string(&r).unwrap();
     let mut r: Record = serde_json::from_str(&text).unwrap();
     let mut later = waits(&s, NOW + 700);
-    let c = r.pass(&mut later, &all(), NOW + 700);
+    let c = r.pass(&mut later, &all(), &Doubt::new(), NOW + 700);
     assert_eq!((later[0].age, c), (Some(700), Change::default()));
     assert_eq!(
         r.today().map(|l| (l.secs, l.who.as_str())),
@@ -442,8 +442,8 @@ fn two_sessions_of_one_name_are_two_waits_that_both_last() {
     twin.id = "other".into();
     let s = lanes(vec![lane("a", Doing::Ended, 500), twin]);
     let mut r = Record::default();
-    r.pass(&mut waits(&s, NOW), &all(), NOW);
-    let c = r.pass(&mut waits(&s, NOW + 60), &all(), NOW + 60);
+    r.pass(&mut waits(&s, NOW), &all(), &Doubt::new(), NOW);
+    let c = r.pass(&mut waits(&s, NOW + 60), &all(), &Doubt::new(), NOW + 60);
     assert_eq!((c, r.open.len()), (Change::default(), 2));
 }
 
@@ -460,7 +460,7 @@ fn a_planned_deadline_stays_as_first_given_and_a_later_forecast_is_reported_once
     let first = NOW + 1000;
     let mut go = |deadline, now| {
         let mut w = waits(&at(deadline), now);
-        let c = r.pass(&mut w, &all(), now);
+        let c = r.pass(&mut w, &all(), &Doubt::new(), now);
         assert_eq!(w[0].deadline, Some(first));
         (c.moved, w[0].overdue)
     };
@@ -479,10 +479,14 @@ fn a_planned_deadline_stays_as_first_given_and_a_later_forecast_is_reported_once
 fn a_source_unread_for_a_day_ends_its_waits_when_they_were_last_seen() {
     let mut r = Record::default();
     let mut w = waits(&lanes(vec![lane("a", Doing::Ended, 500)]), NOW);
-    r.pass(&mut w, &all(), NOW);
+    r.pass(&mut w, &all(), &Doubt::new(), NOW);
     let none = BTreeSet::new();
-    assert_eq!(r.pass(&mut [], &none, NOW + RECENT_SECS).ended, []);
-    let c = r.pass(&mut [], &none, NOW + RECENT_SECS + 1);
+    assert_eq!(
+        r.pass(&mut [], &none, &Doubt::new(), NOW + RECENT_SECS)
+            .ended,
+        []
+    );
+    let c = r.pass(&mut [], &none, &Doubt::new(), NOW + RECENT_SECS + 1);
     assert_eq!(c.ended[0].to, Some(NOW));
 }
 
@@ -491,7 +495,7 @@ fn nothing_is_told_before_the_record_says_so() {
     let s = lanes(vec![lane("a", Doing::Ended, 200)]);
     let mut r = Record::default();
     let mut w = waits(&s, NOW);
-    r.pass(&mut w, &all(), NOW);
+    r.pass(&mut w, &all(), &Doubt::new(), NOW);
     let mut spy = Spy {
         full: true,
         ..Spy::default()
@@ -553,9 +557,28 @@ fn a_dead_wait_keeps_its_start_while_its_cause_is_the_same() {
     let mut r = Record::default();
     let mut l = lane("a", dead("job b ended 1m ago"), 0);
     let mut w = waits(&lanes(vec![l.clone()]), NOW);
-    r.pass(&mut w, &all(), NOW);
+    r.pass(&mut w, &all(), &Doubt::new(), NOW);
     l.since = NOW + 500;
     let mut w = waits(&lanes(vec![l]), NOW + 600);
-    let c = r.pass(&mut w, &all(), NOW + 600);
+    let c = r.pass(&mut w, &all(), &Doubt::new(), NOW + 600);
     assert_eq!((c.ended, w[0].age), (vec![], Some(600)));
+}
+
+#[test]
+fn a_kind_in_doubt_keeps_its_waits_open_and_the_others_end() {
+    let mut s = lanes(vec![lane("a", Doing::Ended, 500)]);
+    s.disks = vec![Disk {
+        machine: "host-a".into(),
+        free: 1,
+        floor: 20,
+    }];
+    let mut r = Record::default();
+    r.pass(&mut waits(&s, NOW), &all(), &Doubt::new(), NOW);
+    let doubt = Doubt::from([(Kind::Floor, "host-a".to_owned())]);
+    let c = r.pass(&mut [], &all(), &doubt, NOW + 60);
+    let ended: Vec<Kind> = c.ended.iter().map(|s| s.kind).collect();
+    assert_eq!(ended, [Kind::Turn]);
+    assert_eq!(r.open["floor:host-a/disk"].from, NOW);
+    let c = r.pass(&mut [], &all(), &Doubt::new(), NOW + 120);
+    assert_eq!(c.ended[0].kind, Kind::Floor);
 }

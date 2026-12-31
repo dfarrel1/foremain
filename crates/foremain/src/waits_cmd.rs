@@ -21,7 +21,7 @@ use foremain_workgraph::actual::PrFacts;
 use foremain_workgraph::goldilocks;
 use foremain_workgraph::reconcile::{NodeStatus, Outcome, Status};
 use foremain_workgraph::waits::config::{Config, is_address};
-use foremain_workgraph::waits::record::{Change, Record, VERSION};
+use foremain_workgraph::waits::record::{Change, Doubt, Record, VERSION};
 use foremain_workgraph::waits::tell::{self, Deliver, Moment, News, To};
 use foremain_workgraph::waits::{self, Disk, Doing, Finished, Job, Kind, Lane, Node, States, Wait};
 
@@ -233,7 +233,12 @@ fn pass(sctx: &SCtx, keep: bool) -> Result<Pass, String> {
         .chain(seen.passes.iter().map(|(_, p)| p.program.clone()))
         .chain(files)
         .collect();
-    let change = record.pass(&mut found, &read, sctx.now);
+    let doubt = doubt(&seen.machines);
+    seen.unread.extend(doubt.iter().map(|(k, m)| match k {
+        Kind::Floor => format!("{m}: its free disk"),
+        _ => format!("{m}: {}", k.word()),
+    }));
+    let change = record.pass(&mut found, &read, &doubt, sctx.now);
     let mut untold = Vec::new();
     if keep {
         if config.tell {
@@ -341,6 +346,15 @@ fn kept(p: &Pass, now: i64) -> Vec<String> {
     out
 }
 
+/// What a machine that was read does not say: its free disk.
+fn doubt(machines: &[MachineFile]) -> Doubt {
+    machines
+        .iter()
+        .filter(|f| f.capacity.as_ref().is_none_or(|c| c.disk_unread))
+        .map(|f| (Kind::Floor, f.machine.clone()))
+        .collect()
+}
+
 /// The waits' inputs, from heartbeats, leases and the programs' last passes.
 fn states(
     machines: &[MachineFile],
@@ -360,7 +374,7 @@ fn states(
                 s.lanes.push(lane(r, leases));
             }
         }
-        if let Some(c) = &f.capacity {
+        if let Some(c) = f.capacity.as_ref().filter(|c| !c.disk_unread) {
             s.disks.push(Disk {
                 machine: f.machine.clone(),
                 free: c.free_disk_gib,

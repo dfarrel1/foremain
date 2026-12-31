@@ -11,7 +11,14 @@ fn fm(home: &Path, args: &[&str]) -> (i32, String, String) {
         .args(args)
         .env_clear()
         .env("HOME", home)
-        .env("PATH", std::env::var("PATH").unwrap_or_default())
+        .env(
+            "PATH",
+            format!(
+                "{}:{}",
+                home.join("bin").display(),
+                std::env::var("PATH").unwrap_or_default()
+            ),
+        )
         .env("TMUX_TMPDIR", home)
         .env("XDG_STATE_HOME", home.join("state"))
         .env("XDG_CONFIG_HOME", home.join("config"))
@@ -155,4 +162,46 @@ fn a_wait_is_told_once_on_the_bus_and_only_when_configured() {
     assert_eq!(said.len(), 1, "{said:?}");
     assert_eq!(said[0]["to"], serde_json::json!(["track:lead"]));
     assert!(said[0].to_string().contains("past its limit: floor disk"));
+}
+
+/// A `df` that says nothing leaves free disk unknown, and a wait for it is
+/// neither begun nor ended by that (design 54.2).
+#[test]
+fn free_disk_that_cannot_be_read_begins_and_ends_no_wait() {
+    use std::os::unix::fs::PermissionsExt;
+    let t = tempfile::tempdir().unwrap();
+    let home = t.path();
+    let df = home.join("bin/df");
+    let answer = |text: &str| {
+        fs::create_dir_all(home.join("bin")).unwrap();
+        fs::write(&df, format!("#!/bin/sh\n{text}\n")).unwrap();
+        fs::set_permissions(&df, fs::Permissions::from_mode(0o755)).unwrap();
+    };
+    let pass = || {
+        let (code, out, err) = fm(home, &["waits", "--json", "--keep"]);
+        assert_eq!(code, 0, "{err}");
+        serde_json::from_str::<serde_json::Value>(&out).unwrap()
+    };
+    let open = || {
+        let r: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(record(home)).unwrap()).unwrap();
+        r["open"].as_object().unwrap().len()
+    };
+    floor(home, 20);
+    answer("exit 1");
+    let v = pass();
+    assert_eq!(v["waits"], serde_json::json!([]), "{v}");
+    assert!(
+        v["not_read"][0].as_str().unwrap().contains("free disk"),
+        "{v}"
+    );
+
+    answer(
+        "echo Filesystem 1024-blocks Used Available Capacity Mounted on; echo /dev/x 1000000000 999000000 1000000 99% /",
+    );
+    assert_eq!(pass()["waits"][0]["kind"], "floor");
+    assert_eq!(open(), 1);
+    answer("exit 1");
+    assert_eq!(pass()["waits"], serde_json::json!([]));
+    assert_eq!(open(), 1, "a wait ended unread");
 }

@@ -1004,6 +1004,7 @@ pub fn capacity_of(
         slots: slots.unwrap_or_else(|| fleet::default_slots(res.cores)),
         lanes: u32::try_from(lanes).unwrap_or(u32::MAX),
         free_disk_gib: disk.map_or(0, |d| d.available >> 30),
+        disk_unread: disk.is_none(),
         critical: res.headroom().iter().any(|i| i.level == Level::Critical),
         load_per_core: if res.cores > 0 {
             res.load5 / f64::from(res.cores)
@@ -1127,5 +1128,14 @@ mod tests {
         assert!((c.load_per_core - 0.25).abs() < 1e-9);
         let c = capacity_of(&res, Path::new("/srv"), Some(2), 0, Vec::new());
         assert_eq!((c.slots, c.free_disk_gib), (2, 50));
+        assert!(!c.disk_unread);
+        let c = capacity_of(
+            &Resources::default(),
+            Path::new("/srv"),
+            None,
+            0,
+            Vec::new(),
+        );
+        assert!(c.disk_unread);
     }
 }

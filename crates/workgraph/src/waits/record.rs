@@ -76,6 +76,9 @@ pub struct Moved {
     pub to: i64,
 }
 
+/// Kinds of wait with the source where a pass could not judge them.
+pub type Doubt = BTreeSet<(Kind, String)>;
+
 /// What a pass changed.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Change {
@@ -145,11 +148,19 @@ impl Default for Record {
 }
 
 impl Record {
-    /// Take in what one pass has `seen`, with the sources it could read.
+    /// Take in what one pass has `seen`, with the sources it could read and
+    /// the kinds it could not judge at a source it did read.
     /// The waits get their starts and first deadlines from the record. A
-    /// wait of a source that was not read stays open; after
-    /// [`RECENT_SECS`] unseen it ends when it was last seen.
-    pub fn pass(&mut self, seen: &mut [Wait], read: &BTreeSet<String>, now: i64) -> Change {
+    /// wait of a source that was not read, or of a kind in `doubt` there,
+    /// stays open; after [`RECENT_SECS`] unseen it ends when it was last
+    /// seen.
+    pub fn pass(
+        &mut self,
+        seen: &mut [Wait],
+        read: &BTreeSet<String>,
+        doubt: &Doubt,
+        now: i64,
+    ) -> Change {
         // A disk under its floor again so soon was never out of the wait.
         for w in seen.iter().filter(|w| w.kind == Kind::Floor) {
             let back = |s: &Span| s.key == w.key && s.to.is_some_and(|t| now - t < STEP_SECS);
@@ -161,8 +172,9 @@ impl Record {
         let unread = self
             .open
             .values()
-            .filter(|s| !read.contains(&s.source) && now - s.seen <= RECENT_SECS)
-            .map(|s| s.source.clone())
+            .filter(|s| now - s.seen <= RECENT_SECS)
+            .map(|s| (s.kind, s.source.clone()))
+            .filter(|k| !read.contains(&k.1) || doubt.contains(k))
             .collect();
         let change = keep(&mut self.open, seen, &unread, now);
         super::sort(seen);
@@ -201,12 +213,12 @@ impl Record {
 
 /// Compare what is seen now with the waits that were `open`. A wait without
 /// a start gets the time it was first seen, and a planned one the deadline
-/// it was first given. A wait whose source is in `unread` stays open: not
-/// seen is not ended.
+/// it was first given. A wait whose kind and source are in `unread` stays
+/// open: not seen is not ended.
 pub fn keep(
     open: &mut BTreeMap<String, Span>,
     seen: &mut [Wait],
-    unread: &BTreeSet<String>,
+    unread: &Doubt,
     now: i64,
 ) -> Change {
     let mut out = Change::default();
@@ -276,7 +288,7 @@ pub fn keep(
         next.insert(w.key.clone(), span);
     }
     for (k, mut b) in std::mem::take(open) {
-        if unread.contains(&b.source) {
+        if unread.contains(&(b.kind, b.source.clone())) {
             next.insert(k, b);
         } else {
             // Unseen for long: it ended at the latest reading there is.
