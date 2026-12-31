@@ -222,7 +222,15 @@ impl Look<'_> {
         match search(&real) {
             Ok(s) => {
                 f.links_out = s.links_out;
-                f.trees = Ok(s.repos.iter().map(|r| self.tree(&real, r)).collect());
+                let mut trees: Vec<Tree> = s.repos.iter().map(|r| self.tree(&real, r)).collect();
+                match enclosing(&real) {
+                    Ok(top) => trees.extend(top.map(|top| around(&top, &real, &s.repos))),
+                    Err(e) => {
+                        f.trees = Err(e);
+                        return;
+                    }
+                }
+                f.trees = Ok(trees);
             }
             Err(e) => f.trees = Err(e),
         }
@@ -245,7 +253,7 @@ impl Look<'_> {
         Tree {
             path: r.path.to_string_lossy().into_owned(),
             files_only_here: if r.worktree {
-                files_only_here(&r.path)
+                files_only_here(&r.path, Path::new("")).map(named)
             } else {
                 Ok(Vec::new())
             },
@@ -401,11 +409,56 @@ fn local_path(repo: &Path, url: &str) -> Option<PathBuf> {
     (!host).then(|| repo.join(url))
 }
 
-/// Files of a worktree that git does not have.
-fn files_only_here(top: &Path) -> Result<Vec<String>, String> {
+/// The nearest folder above `folder` that is a git worktree; none when
+/// `folder` is the top of one itself.
+fn enclosing(folder: &Path) -> Result<Option<PathBuf>, String> {
+    for d in folder.ancestors() {
+        let p = d.join(".git");
+        match fs::symlink_metadata(&p) {
+            Ok(_) => return Ok(Some(d.to_path_buf()).filter(|d| d != folder)),
+            Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {}
+            Err(e) => return Err(format!("{}: {e}", p.display())),
+        }
+    }
+    Ok(None)
+}
+
+/// The worktree at `top` that `folder` lies in, by the folder's files alone:
+/// its repository stays. Trees found inside the folder answer for themselves.
+fn around(top: &Path, folder: &Path, inside: &[Found]) -> Tree {
+    let files = folder
+        .strip_prefix(top)
+        .map_err(|e| e.to_string())
+        .and_then(|rel| files_only_here(top, rel))
+        .map(|mut v| {
+            v.retain(|(p, _)| {
+                let p = top.join(p);
+                !inside.iter().any(|r| r.worktree && p.starts_with(&r.path))
+            });
+            named(v)
+        });
+    Tree {
+        path: top.to_string_lossy().into_owned(),
+        files_only_here: files,
+        commits_only_here: Ok(0),
+        used_from_outside: Ok(Vec::new()),
+    }
+}
+
+/// The files with what is said of each.
+fn named(files: Vec<(String, &str)>) -> Vec<String> {
+    files.into_iter().map(|(p, say)| p + say).collect()
+}
+
+/// Files under `part` of a worktree that git does not have, each with what
+/// is to be said of it. An empty `part` is the whole worktree.
+fn files_only_here(top: &Path, part: &Path) -> Result<Vec<(String, &'static str)>, String> {
+    let part = part.to_str().ok_or("the path is not UTF-8")?;
+    let part = if part.is_empty() { "." } else { part };
     let status = git(
         top,
         &[
+            "--literal-pathspecs",
             "--no-optional-locks",
             "-c",
             "core.fsmonitor=false",
@@ -415,21 +468,28 @@ fn files_only_here(top: &Path) -> Result<Vec<String>, String> {
             "--untracked-files=all",
             "--ignore-submodules=none",
             "-z",
+            "--",
+            part,
         ],
     )?;
     let s = git_text::parse_status_z(&status);
     let ignored = s.ignored.into_iter().filter(|p| !in_cache(top, p));
-    let mut v: Vec<String> = s.changed.into_iter().chain(s.untracked).collect();
-    v.extend(ignored.map(|p| format!("{p} (ignored)")));
+    let changed = s.changed.into_iter().chain(s.untracked);
+    let mut v: Vec<(String, &str)> = changed.map(|p| (p, "")).collect();
+    v.extend(ignored.map(|p| (p, " (ignored)")));
     // `git status` is silent about files marked assume-unchanged or
     // skip-worktree, whatever they hold.
-    for e in git(top, &["ls-files", "-v", "-z"])?.split('\0') {
+    for e in git(
+        top,
+        &["--literal-pathspecs", "ls-files", "-v", "-z", "--", part],
+    )?
+    .split('\0') {
         let Some((mark, p)) = e.split_once(' ') else {
             continue;
         };
         let hidden = mark == "S" || mark.starts_with(|c: char| c.is_ascii_lowercase());
         if hidden && fs::symlink_metadata(top.join(p)).is_ok() {
-            v.push(format!("{p} (hidden from git status)"));
+            v.push((p.to_owned(), " (hidden from git status)"));
         }
     }
     Ok(v)

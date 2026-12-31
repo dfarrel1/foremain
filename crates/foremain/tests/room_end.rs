@@ -375,3 +375,51 @@ fn a_lease_that_cannot_be_read_stays_and_days_need_the_clock() {
     assert_eq!(word, "stays");
     assert!(why.contains("not synchronised"), "{why}");
 }
+
+#[test]
+fn a_folder_inside_a_checkout_stays_while_git_lacks_a_file_of_it() {
+    let w = world();
+    let top = w.fx.p("top");
+    w.git(&w.fx.root, &["clone", "-q", "origin.git", "top"]);
+    let origin = w.fx.p("origin.git");
+    let origin = origin.to_str().unwrap();
+    for id in ["clean", "changed", "untracked", "nested"] {
+        let d = top.join(id);
+        fs::create_dir(&d).unwrap();
+        fs::write(d.join("in"), "x").unwrap();
+    }
+    w.git(&top, &["add", "."]);
+    w.git(&top, &["commit", "-qm", "folders"]);
+    fs::write(top.join("changed/in"), "y").unwrap();
+    fs::write(top.join("untracked/new"), "y").unwrap();
+    // A clone inside answers for itself, below an ignored folder too.
+    w.git(&top, &["clone", "-q", origin, "nested/repo"]);
+    fs::create_dir_all(top.join("out/ignored")).unwrap();
+    fs::write(top.join("out/ignored/o"), "y").unwrap();
+    fs::create_dir_all(top.join("out/cache")).unwrap();
+    fs::write(top.join("out/cache/CACHEDIR.TAG"), TAG).unwrap();
+    fs::write(top.join("out/cache/o"), "y").unwrap();
+    fs::create_dir_all(top.join("out/clone")).unwrap();
+    w.git(&top, &["clone", "-q", origin, "out/clone/repo"]);
+    // What stands beside a leased folder is not its concern.
+    fs::write(top.join("beside"), "y").unwrap();
+    for id in ["clean", "changed", "untracked", "nested"] {
+        w.lease(id, &top.join(id), &ended());
+    }
+    for id in ["ignored", "cache", "clone"] {
+        w.lease(id, &top.join("out").join(id), &ended());
+    }
+    let out = w.end();
+    for (id, reason) in [
+        ("changed", "1 file(s) the repository lacks: changed/in"),
+        ("untracked", "1 file(s) the repository lacks: untracked/new"),
+        ("ignored", "out/ignored/o (ignored)"),
+    ] {
+        let (word, why) = World::answer(&out, id);
+        assert_eq!(word, "stays", "{id}: {}", out.all());
+        assert!(why.contains(reason), "{id}: {why}");
+    }
+    for id in ["clean", "nested", "cache", "clone"] {
+        assert_eq!(World::answer(&out, id).0, "end", "{id}: {}", out.all());
+    }
+}
