@@ -552,7 +552,7 @@ struct Search {
 fn search(folder: &Path) -> Result<Search, String> {
     let at = |p: &Path, e: std::io::Error| format!("{}: {e}", p.display());
     let m = fs::symlink_metadata(folder).map_err(|e| at(folder, e))?;
-    search_on(folder, m.dev())
+    search_on(folder, MetadataExt::dev(&m))
 }
 
 fn search_on(folder: &Path, device: u64) -> Result<Search, String> {
@@ -795,7 +795,7 @@ fn same_files_here(dir: &Path) -> bool {
         }
         match (fs::metadata(l), fs::metadata(&path)) {
             (Ok(m), _) if !m.is_file() && !m.is_dir() => true,
-            (Ok(m), Ok(h)) => (m.dev(), m.ino()) == (h.dev(), h.ino()),
+            (Ok(m), Ok(h)) => (MetadataExt::dev(&m), m.ino()) == (MetadataExt::dev(&h), h.ino()),
             _ => false,
         }
     });
