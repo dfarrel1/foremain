@@ -58,7 +58,7 @@ fn a_take_makes_the_folder_and_its_lease() {
     let (l, m) = (lease(&fx, "tests-7"), fs::metadata(&folder).unwrap());
     assert_eq!(l["schema"], "room-lease.v1");
     assert_eq!(l["path"], folder.to_str().unwrap());
-    assert_eq!(l["device"], m.dev());
+    assert_eq!(l["device"], MetadataExt::dev(&m));
     assert_eq!(l["inode"], m.ino());
     assert_eq!(l["gib"], 3);
     assert_eq!(l["until"]["days"], 2);
