@@ -74,10 +74,13 @@ pub enum Until {
     },
     /// The branch is merged.
     BranchMerged {
-        /// The repository.
+        /// A folder of the repository on this machine.
         repo: String,
         /// The branch.
         branch: String,
+        /// The commit it pointed to when the lease was taken. A new branch
+        /// has no commit the trunk lacks, so it looks merged until it moves.
+        tip: String,
     },
     /// This many days have passed since the lease was taken.
     Days {
@@ -214,6 +217,8 @@ pub struct Facts {
     pub job: Result<JobSeen, String>,
     /// The branch, for a `branch-merged` lease.
     pub merge: MergeState,
+    /// The commit that branch points to now, or why it could not be read.
+    pub tip: Result<String, String>,
     /// The folder's identity, or why it could not be read.
     pub identity: Result<Identity, String>,
     /// The path with every link resolved.
@@ -295,8 +300,14 @@ fn end_of(l: &Lease, f: &Facts) -> End {
                 Ok(_) => End::Come(format!("job {pid} has exited")),
             }
         }
-        Until::BranchMerged { branch, .. } => match &f.merge {
-            MergeState::Merged { how, .. } => End::Come(format!("{branch} is merged: {how}")),
+        Until::BranchMerged { branch, tip, .. } => match &f.merge {
+            MergeState::Merged { how, .. } => match &f.tip {
+                Ok(now) if now == tip => End::NotYet(format!(
+                    "{branch} has not moved since the lease was taken, so nothing of it was merged"
+                )),
+                Ok(_) => End::Come(format!("{branch} is merged: {how}")),
+                Err(e) => End::Unknown(format!("could not see where {branch} points ({e})")),
+            },
             MergeState::Unmerged { commits, against } => {
                 End::NotYet(format!("{branch} has {commits} commit(s) not in {against}"))
             }
@@ -563,6 +574,7 @@ mod tests {
         Until::BranchMerged {
             repo: "example/repo".into(),
             branch: "feat/x".into(),
+            tip: "a1".into(),
         }
     }
 
@@ -595,6 +607,7 @@ mod tests {
                 how: "every patch is in origin/main".into(),
                 pr: None,
             },
+            tip: Ok("b2".into()),
             identity: Ok(Identity {
                 device: 1,
                 inode: 42,
@@ -792,6 +805,37 @@ mod tests {
                 ]
             }
         );
+    }
+
+    #[test]
+    fn a_branch_ends_its_lease_only_after_it_moved() {
+        let merge = |commits| match commits {
+            0 => free().merge,
+            n => MergeState::Unmerged {
+                commits: n,
+                against: "origin/main".into(),
+            },
+        };
+        // Commits the trunk lacks, where the branch points now, the answer.
+        let table = [
+            (0, Ok("a1"), "keep"),
+            (0, Ok("b2"), "end"),
+            (0, Err("no such branch"), "stays"),
+            (2, Ok("a1"), "keep"),
+            (2, Ok("b2"), "keep"),
+        ];
+        for (commits, tip, want) in table {
+            let f = with(|f| {
+                f.merge = merge(commits);
+                f.tip = tip.map(str::to_owned).map_err(str::to_owned);
+            });
+            let got = match decide(Some(&Ok(lease(merged()))), &f) {
+                Decision::Keep { .. } => "keep",
+                Decision::End { .. } => "end",
+                Decision::Stays { .. } => "stays",
+            };
+            assert_eq!(got, want, "{commits} commit(s), tip {tip:?}");
+        }
     }
 
     #[test]

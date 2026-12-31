@@ -5082,7 +5082,7 @@ A lease is one JSON file (`room-lease.v1`), `${XDG_STATE_HOME}/foremain/room/lea
 | `id`, `owner` | the lease's name; the lane, session, job or person that took it |
 | `path`, `device`, `inode`, `uid` | the folder, its identity on disk and its user |
 | `gib`, `taken_at`, `why` | the room asked for, when, and the reason |
-| `until` | `job` with its pid, start time and boot id; `branch-merged` with the repository and branch; `days` with the number; `keep` |
+| `until` | `job` with its pid, start time and boot id; `branch-merged` with the repository, the branch and the commit it pointed to; `days` with the number; `keep` |
 | `phase` | `held`, or `ending` once a removal has begun |
 
 ### 52.2 The decision
@@ -5094,6 +5094,8 @@ A lease is one JSON file (`room-lease.v1`), `${XDG_STATE_HOME}/foremain/room/lea
 | keep | the job runs, the branch is not merged, the days are not up, or the lease says `keep` |
 | end | the lease's end has come and every proof of 52.3 holds; the answer lists the proofs |
 | stays | the end has come, or cannot be judged, and a proof is missing; the answer lists every reason |
+
+A new branch has no commit the trunk lacks, so git calls it merged. While it still points to the commit in its lease, the answer is keep.
 
 A folder without a lease always stays. It is listed and never removed, whatever its age.
 
