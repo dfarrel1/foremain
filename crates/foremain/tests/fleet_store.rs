@@ -10,6 +10,22 @@ struct Machine {
     root: PathBuf,
 }
 
+/// A folder with a `df` that reports a half empty disk, first on the PATH,
+/// so the disk of the machine running the test decides nothing.
+fn with_own_df(root: &Path) -> String {
+    use std::os::unix::fs::PermissionsExt;
+    let bin = root.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let df = bin.join("df");
+    if !df.exists() {
+        let text = "#!/bin/sh\necho Filesystem 1024-blocks Used Available Capacity Mounted on\necho /dev/x 1000000000 500000000 500000000 50% /\n";
+        std::fs::write(&df, text).unwrap();
+        std::fs::set_permissions(&df, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let path = std::env::var("PATH").unwrap_or_default();
+    format!("{}:{path}", bin.display())
+}
+
 impl Machine {
     fn new(base: &Path, name: &'static str, remote: &Path) -> Self {
         let root = base.join(name);
@@ -34,7 +50,7 @@ impl Machine {
         let mut c = Command::new(env!("CARGO_BIN_EXE_foremain"));
         c.args(args)
             .env_clear()
-            .env("PATH", std::env::var("PATH").unwrap_or_default())
+            .env("PATH", with_own_df(&self.root))
             .env("HOME", self.root.join("home"))
             .env("XDG_CONFIG_HOME", self.root.join("config"))
             .env("XDG_STATE_HOME", self.root.join("state"))
@@ -236,7 +252,7 @@ impl Machine {
             .args(args)
             .current_dir(dir)
             .env_clear()
-            .env("PATH", std::env::var("PATH").unwrap_or_default())
+            .env("PATH", with_own_df(&self.root))
             .env("HOME", self.root.join("home"))
             .env("XDG_CONFIG_HOME", self.root.join("config"))
             .env("XDG_STATE_HOME", self.root.join("state"))
