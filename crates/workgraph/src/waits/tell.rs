@@ -184,7 +184,9 @@ pub fn tell(
         return Vec::new();
     }
     let untold = record.clone();
-    due.values().for_each(|news| mark(record, news));
+    for news in due.values() {
+        mark(record, news);
+    }
     if let Err(e) = by.save(record) {
         *record = untold;
         return vec![format!("the record cannot be saved: {e}")];
@@ -198,7 +200,9 @@ pub fn tell(
     }
     if !failed.is_empty() {
         *record = untold;
-        sent.into_iter().for_each(|news| mark(record, news));
+        for news in sent {
+            mark(record, news);
+        }
     }
     failed
 }
