@@ -1,6 +1,6 @@
-//! `foremain room list`: the largest folders below a root and who holds them
-//! (design 52.7). It reads folder entries and lease files and changes
-//! nothing.
+//! `foremain room`: leases for disk (design 52). `list` shows the largest
+//! folders below a root and who holds them (52.7); it reads folder entries
+//! and lease files and changes nothing. `take` is in [`take`].
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs;
@@ -16,6 +16,8 @@ use serde_json::json;
 
 use super::common::{free_bytes, refuse_to};
 
+mod take;
+
 /// The most threads that read folders; never more than half the cores.
 const WALKERS: usize = 8;
 /// Folders one thread takes at a time, all of one row.
@@ -24,7 +26,14 @@ const BATCH: usize = 32;
 const GRACE: Duration = Duration::from_secs(2);
 
 /// The verbs.
-pub fn command(_verb: &str) -> Command {
+pub fn command(verb: &str) -> Command {
+    match verb {
+        "take" => take::command(),
+        _ => list_command(),
+    }
+}
+
+fn list_command() -> Command {
     Command::new("list")
         .about("The largest folders below a root, with who holds each by its lease, or `no lease`; reads only")
         .arg(
@@ -399,8 +408,21 @@ fn owner(r: &Row, leases: &[Lease], me: u32) -> String {
     }
 }
 
-/// Run the verb.
-pub fn run(m: &ArgMatches, ctx: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>) -> u8 {
+/// Where the lease files are.
+fn leases_dir(ctx: &crate::repo::Ctx) -> Result<PathBuf, String> {
+    let state = ctx.vars.paths().state().map_err(|e| e.to_string())?;
+    Ok(state.join("room").join("leases"))
+}
+
+/// Run a verb.
+pub fn run(verb: &str, m: &ArgMatches, ctx: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>) -> u8 {
+    match verb {
+        "take" => take::run(m, ctx, io),
+        _ => list(m, ctx, io),
+    }
+}
+
+fn list(m: &ArgMatches, ctx: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>) -> u8 {
     let asked = m.get_one::<String>("root").map_or_else(
         || ctx.vars.paths().home().map(Path::to_path_buf),
         |r| Some(ctx.cwd.join(r)),
@@ -428,9 +450,9 @@ pub fn run(m: &ArgMatches, ctx: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>)
             );
         }
     };
-    let (held, bad_leases) = match ctx.vars.paths().state() {
-        Ok(s) => leases(&s.join("room").join("leases")),
-        Err(e) => (Vec::new(), vec![e.to_string()]),
+    let (held, bad_leases) = match leases_dir(ctx) {
+        Ok(d) => leases(&d),
+        Err(e) => (Vec::new(), vec![e]),
     };
     let depth = m.get_one::<u32>("depth").copied().unwrap_or(1);
     let top = m.get_one::<u32>("top").copied().unwrap_or(20) as usize;

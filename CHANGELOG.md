@@ -4,7 +4,10 @@
 
 `foremain room list` shows the largest folders below a root with size, last change and who holds each by its lease, or
 `no lease`. It reads only, stops after `--seconds` (45 by default) and says what it did not count. `--json` prints the
-`room-list` output (v1). No command takes a lease yet (design 52).
+`room-list` output (v1).
+
+`foremain room take <name> --gib <n> --until job|branch-merged|days:<n>|keep --why <text>` makes a folder and writes its
+lease: who holds it, how much it will take and what ends it (design 52.1).
 
 `foremain status efforts` shows a program's efforts from its efforts file (`status.efforts` in the user config),
 grouped focus, open, parked and complete, by priority. Each row's status is derived from its owner lane's session, the

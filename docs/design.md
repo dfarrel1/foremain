@@ -5067,13 +5067,13 @@ Each step is one pull request with its tests.
 
 ## 52. Room: leases for disk
 
-**Status:** written: the lease, the decision and the promised room in `crates/foremain-core/src/room.rs`, with table tests, and `foremain room list` (`crates/foremain/src/tools/room.rs`), which only reads. Designed, not built: everything that writes a lease, gathers the proofs, removes a folder, changes placement or adds to the heartbeat (52.8).
+**Status:** written: the lease, the decision and the promised room in `crates/foremain-core/src/room.rs`, with table tests; `foremain room list` (`crates/foremain/src/tools/room.rs`), which only reads; and `foremain room take` (`room/take.rs`). Designed, not built: everything that gathers the proofs, removes a folder, changes placement or adds to the heartbeat (52.8).
 
 A machine fills up because nobody knows who made a folder and when it may go. Placement (48) reads free disk and refuses a full machine, but refusing makes no room. So room on disk is leased as a lane is: whoever takes a folder says who they are, how much they will write and what ends it. When that end comes the keeper removes the folder, after proving that nothing is lost.
 
 ### 52.1 The lease
 
-`foremain room take <name> --gib <n> --until job|branch-merged|days:<n>|keep --why <text>` makes the folder and writes its lease. A job or lane that foremAIn starts takes one for its own folder.
+`foremain room take <name> --gib <n> --until job|branch-merged|days:<n>|keep --why <text>` makes the folder in the current directory and writes its lease; the name is plain, and a folder or lease that has it already is refused. `job` means the process that ran the command, so a job script calls it itself. `branch-merged` means the branch checked out in the current directory, and the trunk is refused. A job or lane that foremAIn starts takes one for its own folder.
 
 A lease is one JSON file (`room-lease.v1`), `${XDG_STATE_HOME}/foremain/room/leases/<id>.json`. It lies outside the folder, so a job that clears its folder keeps its lease, and one listing gives every promise on the machine. It is not in the fleet store (45.2): a folder belongs to one machine, and its lease must be readable when the network is down. A lane's lease (45.4) says who runs the lane; this one says who holds the folder.
 
