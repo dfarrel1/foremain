@@ -13,7 +13,7 @@ use foremain_workgraph::waits::{Finished, Node, States};
 
 /// Add what the configured folders and lists hold to `s`. Returns the names
 /// of the sources that were read, and what could not be read.
-pub fn read(home: &Path, c: &Config, s: &mut States) -> (BTreeSet<String>, Vec<String>) {
+pub fn read(home: &Path, c: &Config, now: i64, s: &mut States) -> (BTreeSet<String>, Vec<String>) {
     let mut done = BTreeSet::new();
     let mut unread = Vec::new();
     let mut note = |name: &str, r: Result<(), String>| match r {
@@ -23,7 +23,7 @@ pub fn read(home: &Path, c: &Config, s: &mut States) -> (BTreeSet<String>, Vec<S
         Err(e) => unread.push(format!("{name}: {e}")),
     };
     for l in &c.looks {
-        note(&l.name, looks(home, l).map(|f| s.finished.extend(f)));
+        note(&l.name, looks(home, l, now).map(|f| s.finished.extend(f)));
     }
     for q in &c.queues {
         note(&q.name, queue(home, q).map(|n| s.nodes.extend(n)));
@@ -32,18 +32,28 @@ pub fn read(home: &Path, c: &Config, s: &mut States) -> (BTreeSet<String>, Vec<S
 }
 
 /// Each file of the folder as a result; one named in the list of those
-/// looked at has its look.
-fn looks(home: &Path, l: &Looks) -> Result<Vec<Finished>, String> {
+/// looked at has its look. One dated ahead of `now` and a link that leads
+/// nowhere have no time.
+fn looks(home: &Path, l: &Looks, now: i64) -> Result<Vec<Finished>, String> {
     let list = path(home, &l.looked);
-    let names = seen(&text(&list)?, changed(&list)?);
+    let (text, at) = (text(&list)?, changed(&list)?);
+    let mut files = entries(&path(home, &l.folder))?;
+    files.retain(|(_, p)| !p.is_dir());
+    let names = seen(&text, at, &files.iter().map(|(n, _)| n.as_str()).collect());
     let mut out = Vec::new();
-    for (name, p) in entries(&path(home, &l.folder))? {
-        if p.is_dir() {
-            continue;
-        }
+    for (name, p) in files {
+        let at = match changed(&p) {
+            Ok(at) => Some(at).filter(|at| *at <= now),
+            Err(e) => match std::fs::symlink_metadata(&p) {
+                Ok(m) if m.is_symlink() => None,
+                // It went while the folder was read.
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                _ => return Err(e),
+            },
+        };
         out.push(Finished {
             looked: names.get(&name).copied(),
-            at: changed(&p)?,
+            at,
             name,
             source: l.name.clone(),
             by: l.by.clone(),
@@ -53,13 +63,25 @@ fn looks(home: &Path, l: &Looks) -> Result<Vec<Finished>, String> {
 }
 
 /// The names looked at, each with the time of the look: a UTC time after a
-/// tab, else the time the list itself was last changed.
-fn seen(text: &str, changed: i64) -> BTreeMap<String, i64> {
+/// tab, else the time the list itself was last changed. A line that is one
+/// of `files` as it stands, whole or before its last tab, is that name;
+/// only another is trimmed, or left out as a comment.
+fn seen(text: &str, changed: i64, files: &BTreeSet<&str>) -> BTreeMap<String, i64> {
+    let time = |t: &str| parse_utc_seconds(t.trim()).unwrap_or(changed);
     let mut out = BTreeMap::new();
-    for l in lines(text) {
-        let (name, at) = match l.split_once('\t') {
-            Some((n, t)) => (n.trim(), parse_utc_seconds(t.trim()).unwrap_or(changed)),
-            None => (l, changed),
+    for raw in text.lines() {
+        let before_tab = raw.rsplit_once('\t').filter(|(n, _)| files.contains(n));
+        let (name, at) = if files.contains(raw) {
+            (raw, changed)
+        } else if let Some((n, t)) = before_tab {
+            (n, time(t))
+        } else if let Some(l) = lines(raw).next() {
+            match l.split_once('\t') {
+                Some((n, t)) => (n.trim(), time(t)),
+                None => (l, changed),
+            }
+        } else {
+            continue;
         };
         let latest = out.entry(name.to_owned()).or_insert(at);
         *latest = at.max(*latest);
@@ -179,7 +201,7 @@ mod tests {
         let look = "# seen\nb.png\nc.png\t1999-01-01T00:00:00Z\n";
         put(&home.join("looked.txt"), look, NOW - 500);
         let mut s = States::default();
-        let (done, unread) = read(home, &config(), &mut s);
+        let (done, unread) = read(home, &config(), NOW, &mut s);
         assert!(done.contains("drawings"));
         assert_eq!(unread.len(), 1, "{unread:?}");
         let w = waits(&s, NOW);
@@ -192,7 +214,7 @@ mod tests {
 
         put(&home.join("out/b.png"), "", NOW - 60);
         let mut s = States::default();
-        read(home, &config(), &mut s);
+        read(home, &config(), NOW, &mut s);
         assert_eq!(waits(&s, NOW).len(), 3);
     }
 
@@ -206,7 +228,7 @@ mod tests {
         put(&home.join("done/twofold"), "", NOW);
         fs::create_dir_all(home.join("done/three")).unwrap();
         let mut s = States::default();
-        let (done, _) = read(home, &config(), &mut s);
+        let (done, _) = read(home, &config(), NOW, &mut s);
         assert!(done.contains("orders"));
         let w = waits(&s, NOW);
         assert_eq!(w.len(), 1, "{w:?}");
@@ -220,9 +242,44 @@ mod tests {
     fn a_missing_file_is_named_and_not_taken_for_an_empty_one() {
         let t = tempfile::tempdir().unwrap();
         let mut s = States::default();
-        let (done, unread) = read(t.path(), &config(), &mut s);
+        let (done, unread) = read(t.path(), &config(), NOW, &mut s);
         assert!(done.is_empty());
         assert!(unread[0].starts_with("drawings: "), "{unread:?}");
         assert!(unread[1].starts_with("orders: "), "{unread:?}");
+    }
+
+    /// The files of `drawings` that wait at `NOW`.
+    fn waiting(home: &Path) -> Vec<(String, Option<i64>)> {
+        let mut s = States::default();
+        let (done, unread) = read(home, &config(), NOW, &mut s);
+        assert!(done.contains("drawings"), "{unread:?}");
+        let w = waits(&s, NOW).into_iter();
+        w.map(|w| (w.who, w.since)).collect()
+    }
+
+    #[test]
+    fn a_name_is_matched_as_it_stands_before_it_is_taken_for_a_comment() {
+        let t = tempfile::tempdir().unwrap();
+        let home = t.path();
+        let names = ["#1.png", " b.png ", "c\td.png", "#2.png", "e.png"];
+        for name in names {
+            put(&home.join("out").join(name), "", NOW - 900);
+        }
+        let look = "#1.png\n b.png \nc\td.png\n#2.png\t2027-01-15T08:00:00Z\n  e.png  \n# end\n";
+        put(&home.join("looked.txt"), look, NOW - 500);
+        assert_eq!(waiting(home), []);
+    }
+
+    #[test]
+    fn a_file_without_a_usable_time_waits_from_now_until_any_look() {
+        let t = tempfile::tempdir().unwrap();
+        let home = t.path();
+        put(&home.join("out/ahead.png"), "", NOW + 9000);
+        std::os::unix::fs::symlink("nowhere", home.join("out/link.png")).unwrap();
+        put(&home.join("looked.txt"), "", NOW - 500);
+        let both = ["ahead.png", "link.png"].map(|n| (n.to_owned(), None));
+        assert_eq!(waiting(home), both);
+        put(&home.join("looked.txt"), "ahead.png\nlink.png\n", NOW - 500);
+        assert_eq!(waiting(home), []);
     }
 }

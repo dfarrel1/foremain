@@ -33,7 +33,7 @@ fn film(ago: i64, looked: Option<i64>) -> Finished {
     Finished {
         name: "render-1".into(),
         source: "host-a".into(),
-        at: NOW - ago,
+        at: Some(NOW - ago),
         looked,
         by: None,
     }

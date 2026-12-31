@@ -169,8 +169,9 @@ pub struct Finished {
     pub name: String,
     /// The machine or program it was read from.
     pub source: String,
-    /// When it was finished.
-    pub at: i64,
+    /// When it was finished; `None` when that is not known, and then any
+    /// look ends its wait.
+    pub at: Option<i64>,
     /// When somebody last looked at it.
     pub looked: Option<i64>,
     /// Who is to look, when that is known.
@@ -337,14 +338,16 @@ pub fn waits(s: &States, now: i64) -> Vec<Wait> {
         }
     }
     for f in &s.finished {
-        if f.looked.is_some_and(|l| l >= f.at) {
+        if f.looked.is_some_and(|l| f.at.is_none_or(|at| l >= at)) {
             continue;
         }
         let (on, r) = match &f.by {
             Some(b) => (format!("a look by {b}"), Resolver::Named(b.clone())),
             None => ("a look".into(), Resolver::Lead),
         };
-        out.push(Wait::new(Kind::Look, &f.source, &f.name, on, r).since(f.at));
+        let mut w = Wait::new(Kind::Look, &f.source, &f.name, on, r);
+        w.since = f.at;
+        out.push(w);
     }
     for d in s.disks.iter().filter(|d| d.free < d.floor) {
         let on = format!("room: {} GiB free, its floor is {}", d.free, d.floor);

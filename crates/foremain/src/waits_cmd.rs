@@ -227,7 +227,7 @@ fn pass(sctx: &SCtx, keep: bool) -> Result<Pass, String> {
         seen.min_disk_gib,
     );
     states.waiting = record.waiting();
-    let (files, unread) = crate::waits_files::read(&sctx.home, &config, &mut states);
+    let (files, unread) = crate::waits_files::read(&sctx.home, &config, sctx.now, &mut states);
     seen.unread.extend(unread);
     let mut found = waits::waits(&states, sctx.now);
     let read: BTreeSet<String> = seen
@@ -494,7 +494,7 @@ fn program(g: &WorkGraph, p: &Status, taken: Option<&BTreeSet<&str>>, s: &mut St
             s.finished.push(Finished {
                 name: format!("{id} ({})", pr.pr),
                 source: p.program.clone(),
-                at: since,
+                at: Some(since),
                 looked: None,
                 by: None,
             });
