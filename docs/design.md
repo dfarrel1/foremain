@@ -414,6 +414,7 @@ Every subcommand prints `--json` where its output is data. Every refusal prints 
 | `foremain adopt [--ci] [--local] [--dry-run]` | Write `.foremain.yaml` and ignore lines; copy chosen templates | `claude-adopt` |
 | `foremain instructions render <harness>` | Write or refresh the managed block in that harness's instruction file | New |
 | `foremain memory seed` / `budget` | Copy missing memory seeds (harnesses with a memory directory); report the memory index size against its cap | `aw-seed-memories`; generic part of a personal `audit.sh` |
+| `foremain room list` | The largest folders with who holds each (section 52) | new |
 | `foremain scratch sweep\|watch\|report` | Report and clean session temp space under section 13's rules | `scratch-sweep` |
 | `foremain pr overlap` | Predict which open PRs conflict with trunk and each other | `pr-overlap` |
 | `foremain issue take\|release\|list\|check` | One holder per issue, for teammates and their agents (21.5) | New |
@@ -5063,3 +5064,91 @@ Each step is one pull request with its tests.
 | CP2, written | The readers of 51.4, `events.jsonl`, the update on each pass, the intervals, surprise and coverage; the test day's observed rows |
 | CP3, written | The moves and the no-harm rule, with the forecast run with and without each move; the test day's recommendations |
 | CP4, written | Hunger's hold and offer, in shadow mode, and the `coupling` block in `status.json` for the status surface; the test day's holds |
+
+## 52. Room: leases for disk
+
+**Status:** written: the lease, the decision and the promised room in `crates/foremain-core/src/room.rs`, with table tests, and `foremain room list` (`crates/foremain/src/tools/room.rs`), which only reads. Designed, not built: everything that writes a lease, gathers the proofs, removes a folder, changes placement or adds to the heartbeat (52.8).
+
+A machine fills up because nobody knows who made a folder and when it may go. Placement (48) reads free disk and refuses a full machine, but refusing makes no room. So room on disk is leased as a lane is: whoever takes a folder says who they are, how much they will write and what ends it. When that end comes the keeper removes the folder, after proving that nothing is lost.
+
+### 52.1 The lease
+
+`foremain room take <name> --gib <n> --until job|branch-merged|days:<n>|keep --why <text>` makes the folder and writes its lease. A job or lane that foremAIn starts takes one for its own folder.
+
+A lease is one JSON file (`room-lease.v1`), `${XDG_STATE_HOME}/foremain/room/leases/<id>.json`. It lies outside the folder, so a job that clears its folder keeps its lease, and one listing gives every promise on the machine. It is not in the fleet store (45.2): a folder belongs to one machine, and its lease must be readable when the network is down. A lane's lease (45.4) says who runs the lane; this one says who holds the folder.
+
+| Field | Holds |
+|---|---|
+| `id`, `owner` | the lease's name; the lane, session, job or person that took it |
+| `path`, `device`, `inode`, `uid` | the folder, its identity on disk and its user |
+| `gib`, `taken_at`, `why` | the room asked for, when, and the reason |
+| `until` | `job` with its pid, start time and boot id; `branch-merged` with the repository and branch; `days` with the number; `keep` |
+| `phase` | `held`, or `ending` once a removal has begun |
+
+### 52.2 The decision
+
+`room::decide` takes the lease and the facts and gives one of three answers. It reads nothing itself.
+
+| Answer | When |
+|---|---|
+| keep | the job runs, the branch is not merged, the days are not up, or the lease says `keep` |
+| end | the lease's end has come and every proof of 52.3 holds; the answer lists the proofs |
+| stays | the end has come, or cannot be judged, and a proof is missing; the answer lists every reason |
+
+A folder without a lease always stays. It is listed and never removed, whatever its age.
+
+### 52.3 The proofs a removal needs
+
+Each proof is a fact somebody read. A fact that could not be read counts against the removal.
+
+| Proof | Stays when |
+|---|---|
+| The end has come | the process table or the merge state cannot be read, or, for `days`, the clock is in doubt (52.4) |
+| It is the leased folder | the device, inode or user differs from the lease, or the user is not the keeper's own |
+| It is where the lease says | the path runs through a link, or another file system is mounted inside |
+| Nobody holds it | a process holds the lease's lock file (`flock`, which the kernel releases when the holder dies) |
+| Nobody uses it | a process of any user has an open file, a mapped file or its current directory inside |
+| No container has it | a running or stopped container mounts the folder, a part of it or a folder above it |
+| Git has every file | a tree in it has a changed, untracked or ignored file. Ignored files in a folder with a `CACHEDIR.TAG` are build output and do not count |
+| Git has every commit | a commit of any branch, stash or detached head is on no remote |
+| Nothing leans on it | a worktree outside the folder uses a repository inside it |
+
+Files outside every git tree go with the folder: taking the lease said so. A link inside the folder is removed as a link; what it points to is never opened. The answer counts the links that lead out.
+
+### 52.4 The clock
+
+Only `days` reads the clock. It is in doubt when the system does not report it as synchronised, when it stands before the lease's start or the keeper's last look, or when, within one boot, it moved more than five minutes further or less than the time since boot did. A lease in doubt stays until a later look agrees.
+
+### 52.5 Ending a lease, and a crash in the middle
+
+1. Take the lease's lock without waiting, gather the facts, decide.
+2. Write the planned removal to `${XDG_STATE_HOME}/foremain/room/log.jsonl`: path, size, lease, proofs. A dry run stops here, and dry run is the default.
+3. Rename the folder to `.foremain-ending-<id>` beside itself, and write the new path and the phase `ending` to the lease in one step. Gather and decide again. A process that got in between gets the folder back under its old name.
+4. Remove the contents by open directory handles, never through a link and never onto another file system. Then remove the lease and log the result.
+
+A keeper killed before the lease was written finds the folder under its new name with the leased inode, and starts step 3 again. In phase `ending` the proofs on git and on the lease's end are not asked again, since a half-removed tree cannot give them. All others are.
+
+A lease is written to a temporary file, synced and renamed. One that still cannot be read, or has an unknown version, is reported and ends nothing: its folder counts as one without a lease.
+
+### 52.6 Counting a reservation
+
+A lease promises `gib`. What it may still take is `gib` less what its folder uses now, never under zero; when the use is unknown, all of `gib`. Room left is free disk less what every lease on that file system may still take. A lease whose end has come, with nobody holding or using its folder, takes nothing more, also when the folder has to stay. Placement compares room left with `fleet.min_disk_gib`, so two jobs are not promised the same room. A lease over its promise is listed as such and not stopped.
+
+A start refused for disk first has the target end what can end, then asks again. If it is still refused, it names the three largest folders that could go and their owners. The heartbeat carries free disk, room left and the change over one hour and one day. At one and a half times `fleet.min_disk_gib` the keeper starts an ending round; a person hears of it only when that did not help.
+
+### 52.7 `foremain room list`
+
+`foremain room list [--root <dir>] [--depth <n>] [--top <n>] [--seconds <n>] [--json]` shows the largest folders below a root with size, last change and owner: the lease's, or `no lease`. A leased folder has its own row at any depth, and its size is not counted again in the folder above. Sizes are blocks on disk, and a file with several names counts once.
+
+The walk stops after `--seconds` (default 45). A row it did not finish reads `at least`, and the last lines say what was not counted: unfinished folders, folders it could not read, other file systems. The use of the whole file system stands beside the sum, so a gap shows. It follows no link. Designed: `--machine`, and docker images and volumes, counted and never touched.
+
+### 52.8 Build order
+
+Each step is one pull request with its tests.
+
+| Step | Builds |
+|---|---|
+| RM1, written | The lease, the decision, the promised room, `room list` |
+| RM2 | `room take`; the folders of jobs and lanes take a lease |
+| RM3 | The proofs gathered, and the keeper's ending round as a dry run; then removal, with fault tests that kill the keeper at each step of 52.5 |
+| RM4 | Room left and the change of free disk in the heartbeat, placement and `fleet status`; the simulated fleet of ten jobs and three machines |
