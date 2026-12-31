@@ -1,6 +1,6 @@
 //! `foremain room`: leases for disk (design 52). `list` shows the largest
 //! folders below a root and who holds them (52.7); it reads folder entries
-//! and lease files and changes nothing. `take` is in [`take`].
+//! and lease files and changes nothing.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs;
@@ -16,6 +16,7 @@ use serde_json::json;
 
 use super::common::{free_bytes, refuse_to};
 
+mod end;
 mod take;
 pub use take::for_lane;
 
@@ -29,6 +30,7 @@ const GRACE: Duration = Duration::from_secs(2);
 /// The verbs.
 pub fn command(verb: &str) -> Command {
     match verb {
+        "end" => end::command(),
         "take" => take::command(),
         _ => list_command(),
     }
@@ -423,6 +425,7 @@ fn leases_in(state: &Path) -> PathBuf {
 /// Run a verb.
 pub fn run(verb: &str, m: &ArgMatches, ctx: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>) -> u8 {
     match verb {
+        "end" => end::run(m, ctx, io),
         "take" => take::run(m, ctx, io),
         _ => list(m, ctx, io),
     }

@@ -1,0 +1,377 @@
+//! `foremain room end --dry-run` (design 52.3) against the binary: what each
+//! proof reads on a real folder, and that nothing is written or removed.
+
+#![cfg(target_os = "linux")]
+
+mod common;
+
+use std::fs;
+use std::os::unix::fs::{MetadataExt, PermissionsExt as _};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+use common::{Fx, Ran};
+use serde_json::{Value, json};
+
+const TAG: &str = "Signature: 8a477f597d28d172789f06886806bc55\n";
+
+struct World {
+    fx: Fx,
+    jobs: PathBuf,
+    leases: PathBuf,
+}
+
+fn tool(fx: &Fx, name: &str, script: &str) {
+    let p = fx.bin.join(name);
+    fs::write(&p, format!("#!/bin/sh\n{script}\n")).unwrap();
+    fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+/// A remote with one commit on main, no containers and a synchronised clock.
+fn world() -> World {
+    let fx = Fx::new();
+    let jobs = fx.p("jobs");
+    let leases = fx.state.join("foremain/room/leases");
+    for d in [&jobs, &leases, &fx.p("seed")] {
+        fs::create_dir_all(d).unwrap();
+    }
+    tool(&fx, "docker", "exit 0");
+    tool(&fx, "timedatectl", "echo yes");
+    let seed = fx.p("seed");
+    fx.git(&seed, &["init", "-q", "-b", "main"]);
+    fs::write(seed.join("a"), "a\n").unwrap();
+    fs::write(seed.join(".gitignore"), "out/\n").unwrap();
+    fx.git(&seed, &["add", "."]);
+    fx.git(&seed, &["commit", "-qm", "one"]);
+    fx.git(&fx.p(""), &["clone", "-q", "--bare", "seed", "origin.git"]);
+    World { fx, jobs, leases }
+}
+
+/// A job that ran in this boot and has exited.
+fn ended() -> Value {
+    let boot = fs::read_to_string("/proc/sys/kernel/random/boot_id").unwrap();
+    json!({ "kind": "job", "pid": 999_999_999, "start": 1, "boot": boot.trim() })
+}
+
+impl World {
+    fn git(&self, dir: &Path, args: &[&str]) -> String {
+        self.fx.git(dir, args).trim().to_owned()
+    }
+
+    fn commit(&self, dir: &Path, name: &str) {
+        fs::write(dir.join(name), name).unwrap();
+        self.git(dir, &["add", name]);
+        self.git(dir, &["commit", "-qm", name]);
+    }
+
+    fn lease(&self, id: &str, folder: &Path, until: &Value) {
+        let m = fs::metadata(folder).unwrap();
+        let l = json!({
+            "schema": "room-lease.v1", "id": id,
+            "owner": { "kind": "job", "name": id },
+            "path": folder, "device": m.dev(), "inode": m.ino(), "uid": m.uid(),
+            "gib": 1, "taken_at": 1_000_000_000, "until": until, "why": "a test",
+        });
+        fs::write(self.leases.join(format!("{id}.json")), l.to_string()).unwrap();
+    }
+
+    /// A leased folder of an ended job with a clone of the remote in `repo`.
+    fn job(&self, id: &str) -> PathBuf {
+        let repo = self.jobs.join(id).join("repo");
+        fs::create_dir_all(repo.parent().unwrap()).unwrap();
+        let origin = self.fx.p("origin.git");
+        self.git(
+            &self.jobs,
+            &[
+                "clone",
+                "-q",
+                origin.to_str().unwrap(),
+                repo.to_str().unwrap(),
+            ],
+        );
+        self.lease(id, &self.jobs.join(id), &ended());
+        repo
+    }
+
+    fn end(&self) -> Ran {
+        let out = self
+            .fx
+            .run_env(&self.fx.root, &["room", "end", "--dry-run"], &[]);
+        assert_eq!(out.code, Some(0), "{}", out.all());
+        out
+    }
+
+    /// The answer for one lease and its reasons. Which processes of this
+    /// user can be read depends on the machine the test runs on, so that
+    /// reason is left out, and a lease with no other counts as `end`.
+    fn answer(out: &Ran, id: &str) -> (String, String) {
+        let head = |l: &str| l.split_whitespace().nth(1) == Some(id) && !l.starts_with(' ');
+        let mut rest = out.out.lines().skip_while(|l| !head(l));
+        let word = rest.next().unwrap_or_else(|| panic!("{id}: {}", out.all()));
+        let word = word.split_whitespace().next().unwrap().to_owned();
+        let why: Vec<&str> = rest
+            .take_while(|l| l.starts_with(' '))
+            .filter(|l| !l.contains("processes of this user that cannot be read"))
+            .collect();
+        if word == "stays" && why.is_empty() {
+            return ("end".into(), String::new());
+        }
+        (word, why.join("\n"))
+    }
+}
+
+#[test]
+fn without_dry_run_it_is_refused_and_the_help_names_the_fetch() {
+    let w = world();
+    let repo = w.job("one");
+    let out = w.fx.run_env(&w.fx.root, &["room", "end"], &[]);
+    assert_ne!(out.code, Some(0));
+    assert!(
+        out.err.contains("does not remove leased folders yet"),
+        "{}",
+        out.all()
+    );
+    assert!(repo.exists());
+    let help = w.fx.run_env(&w.fx.root, &["room", "end", "--help"], &[]);
+    assert!(help.out.contains("git fetch"), "{}", help.all());
+}
+
+#[test]
+fn an_ended_job_with_everything_pushed_ends_and_nothing_changes() {
+    let w = world();
+    let repo = w.job("one");
+    let before = fs::read(w.leases.join("one.json")).unwrap();
+    let out = w.end();
+    assert_eq!(World::answer(&out, "one").0, "end", "{}", out.all());
+    assert!(out.out.contains("nothing was removed"));
+    assert!(repo.join("a").exists());
+    assert_eq!(fs::read(w.leases.join("one.json")).unwrap(), before);
+    assert_eq!(fs::read_dir(&w.leases).unwrap().count(), 1);
+}
+
+#[test]
+fn whatever_git_lacks_holds_the_folder() {
+    let w = world();
+    let mut want: Vec<(&str, &str)> = Vec::new();
+    let mut job = |id: &'static str, reason: &'static str| {
+        want.push((id, reason));
+        w.job(id)
+    };
+
+    fs::write(job("untracked", "repo: 1 file(s)").join("new"), "").unwrap();
+    fs::write(job("changed", "lacks: a").join("a"), "b").unwrap();
+    let r = job("ignored", "out/key (ignored)");
+    fs::create_dir(r.join("out")).unwrap();
+    fs::write(r.join("out/key"), "x").unwrap();
+    let r = job("cache", "");
+    fs::create_dir(r.join("out")).unwrap();
+    fs::write(r.join("out/CACHEDIR.TAG"), TAG).unwrap();
+    let r = job("fake-cache", "out/CACHEDIR.TAG (ignored)");
+    fs::create_dir(r.join("out")).unwrap();
+    fs::write(r.join("out/CACHEDIR.TAG"), "").unwrap();
+    let r = job("hidden", "a (hidden from git status)");
+    w.git(&r, &["update-index", "--assume-unchanged", "a"]);
+    fs::write(r.join("a"), "b").unwrap();
+
+    let r = job("branch", "1 unpushed commit(s)");
+    w.git(&r, &["checkout", "-qb", "side"]);
+    w.commit(&r, "s");
+    w.git(&r, &["checkout", "-q", "main"]);
+    let r = job("stashes", "unpushed commit(s)");
+    for text in ["b", "c"] {
+        fs::write(r.join("a"), text).unwrap();
+        w.git(&r, &["stash", "-q"]);
+    }
+    w.git(&r, &["stash", "drop", "-q"]);
+    let r = job("detached", "1 unpushed commit(s)");
+    w.git(&r, &["checkout", "-q", "--detach"]);
+    w.commit(&r, "d");
+    let r = job("deleted-there", "1 unpushed commit(s)");
+    w.git(&r, &["checkout", "-qb", "gone"]);
+    w.commit(&r, "g");
+    w.git(&r, &["push", "-q", "origin", "gone"]);
+    w.git(&w.fx.p("origin.git"), &["branch", "-qD", "gone"]);
+    let r = job("remote-inside", "1 unpushed commit(s)");
+    w.commit(&r, "i");
+    let inside = w.jobs.join("remote-inside/copy.git");
+    let inside = inside.to_str().unwrap();
+    w.git(&r, &["clone", "-q", "--bare", ".", inside]);
+    w.git(&r, &["remote", "add", "copy", inside]);
+    let r = job("no-answer", "could not compare its commits");
+    w.commit(&r, "n");
+    w.git(&r, &["remote", "set-url", "origin", "/no/such/repo"]);
+    let r = job("used", "worktrees elsewhere use it");
+    let elsewhere = w.fx.p("elsewhere");
+    w.git(
+        &r,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "--detach",
+            elsewhere.to_str().unwrap(),
+        ],
+    );
+
+    let out = w.end();
+    for (id, reason) in want {
+        let (word, why) = World::answer(&out, id);
+        let expected = if reason.is_empty() { "end" } else { "stays" };
+        assert_eq!(word, expected, "{id}: {}", out.all());
+        assert!(why.contains(reason), "{id}: {why}");
+    }
+}
+
+#[test]
+fn a_linked_worktree_can_lose_only_a_detached_head() {
+    let w = world();
+    let main = w.fx.p("main");
+    w.git(&w.fx.root, &["clone", "-q", "origin.git", "main"]);
+    for (id, how) in [("on-branch", "-b"), ("on-none", "--detach")] {
+        let dir = w.jobs.join(id);
+        let mut args = vec!["worktree", "add", "-q", how];
+        if how == "-b" {
+            args.push("side");
+        }
+        args.push(dir.to_str().unwrap());
+        w.git(&main, &args);
+        w.commit(&dir, id);
+        w.lease(id, &dir, &ended());
+    }
+    let out = w.end();
+    assert_eq!(World::answer(&out, "on-branch").0, "end", "{}", out.all());
+    let (word, why) = World::answer(&out, "on-none");
+    assert_eq!(word, "stays");
+    assert!(why.contains("1 unpushed commit(s)"), "{why}");
+}
+
+#[test]
+fn whoever_uses_the_folder_holds_it() {
+    let w = world();
+    for id in ["process", "locked", "mounted", "outer"] {
+        w.job(id);
+    }
+    let inner = w.jobs.join("outer/inner");
+    fs::create_dir(&inner).unwrap();
+    w.lease("inner", &inner, &ended());
+    let mut child = Command::new("sleep")
+        .arg("60")
+        .current_dir(w.jobs.join("process/repo"))
+        .stdin(Stdio::null())
+        .spawn()
+        .unwrap();
+    let lock = fs::File::create(w.leases.join("locked.lock")).unwrap();
+    lock.lock().unwrap();
+    let mount = w.jobs.join("mounted/repo");
+    tool(
+        &w.fx,
+        "docker",
+        &format!(
+            "case $1 in ps) echo c1 ;; *) printf '/box\\t%s\\n' '{}' ;; esac",
+            mount.display()
+        ),
+    );
+    let out = w.end();
+    child.kill().unwrap();
+    child.wait().unwrap();
+    for (id, reason) in [
+        ("process", "sleep ("),
+        ("locked", "holds its lock"),
+        ("mounted", "containers that mount it: box"),
+        ("outer", "other leased folders lie inside"),
+    ] {
+        let (word, why) = World::answer(&out, id);
+        assert_eq!(word, "stays", "{id}: {}", out.all());
+        assert!(why.contains(reason), "{id}: {why}");
+    }
+    assert_eq!(World::answer(&out, "inner").0, "end", "{}", out.all());
+
+    tool(&w.fx, "docker", "echo no daemon >&2; exit 1");
+    let out = w.end();
+    let (word, why) = World::answer(&out, "inner");
+    assert_eq!(word, "stays");
+    assert!(why.contains("no daemon"), "{why}");
+}
+
+#[test]
+fn a_branch_ends_its_lease_only_with_a_merged_commit_of_its_own() {
+    let w = world();
+    let work = w.fx.p("work");
+    w.git(&w.fx.root, &["clone", "-q", "origin.git", "work"]);
+    let take = |branch: &str, id: &str| {
+        w.git(&work, &["checkout", "-q", branch]);
+        let args = [
+            "room",
+            "take",
+            id,
+            "--gib",
+            "1",
+            "--until",
+            "branch-merged",
+            "--why",
+            "x",
+        ];
+        let out = w.fx.run_env(&work, &args, &[]);
+        assert_eq!(out.code, Some(0), "{}", out.all());
+        // Out of the way of the branches checked out here.
+        let to = w.jobs.join(id);
+        fs::rename(work.join(id), &to).unwrap();
+        let file = w.leases.join(format!("{id}.json"));
+        let mut l: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+        l["path"] = json!(to);
+        fs::write(&file, l.to_string()).unwrap();
+    };
+    for b in ["new", "followed", "worked", "ready", "open"] {
+        w.git(&work, &["branch", "-q", b, "main"]);
+    }
+    w.git(&work, &["checkout", "-q", "ready"]);
+    w.commit(&work, "ready-1");
+    for b in ["new", "followed", "worked", "ready", "open"] {
+        take(b, b);
+    }
+    w.git(&work, &["checkout", "-q", "open"]);
+    w.commit(&work, "open-1");
+    // `ready` merges with a merge commit, `worked` by fast-forward.
+    w.git(&work, &["checkout", "-q", "main"]);
+    w.git(&work, &["merge", "-q", "--no-ff", "-m", "merge", "ready"]);
+    w.git(&work, &["checkout", "-q", "worked"]);
+    w.git(&work, &["merge", "-q", "--ff-only", "main"]);
+    w.commit(&work, "worked-1");
+    w.git(&work, &["push", "-q", "origin", "worked:main"]);
+    w.git(&work, &["checkout", "-q", "followed"]);
+    w.git(&work, &["merge", "-q", "--ff-only", "main"]);
+
+    let out = w.end();
+    for (id, word, reason) in [
+        ("new", "keep", "has not moved"),
+        ("followed", "keep", "only followed the trunk"),
+        ("worked", "end", ""),
+        ("ready", "end", ""),
+        ("open", "keep", "1 commit(s) not in origin/main"),
+    ] {
+        let got = World::answer(&out, id);
+        assert_eq!(got.0, word, "{id}: {}", out.all());
+        assert!(got.1.contains(reason), "{id}: {}", got.1);
+    }
+}
+
+#[test]
+fn a_lease_that_cannot_be_read_stays_and_days_need_the_clock() {
+    let w = world();
+    let plain = w.jobs.join("plain");
+    fs::create_dir(&plain).unwrap();
+    w.lease("plain", &plain, &json!({ "kind": "days", "days": 1 }));
+    fs::write(w.leases.join("half.json"), "{").unwrap();
+    let out = w.end();
+    assert_eq!(World::answer(&out, "plain").0, "end", "{}", out.all());
+    assert!(
+        out.out.contains("its lease cannot be read"),
+        "{}",
+        out.all()
+    );
+    tool(&w.fx, "timedatectl", "echo no");
+    let out = w.end();
+    let (word, why) = World::answer(&out, "plain");
+    assert_eq!(word, "stays");
+    assert!(why.contains("not synchronised"), "{why}");
+}
