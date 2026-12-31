@@ -1978,7 +1978,7 @@ A session should never spend a model turn to look at something a program can com
 
 **Status on change.** `foremain status` prints one line each for every job runner's relay (slots in use, queued, from its `STATUS`), the jobs the inchworm check holds (`held/`, 38), the sessions `top` shows as stalled, and each open pull request of the repositories that sessions which are not done work in, with its checks (`pass`, `fail`, `pending`, from the required checks when the base has any); a repository whose forge cannot be asked gives one line saying why. `--json` gives the same as data. The lines carry no clocks, so an unchanged state compares equal: the keeper (13.1) computes them every 3 minutes and posts to `sessions.bus` (topic `status`) only when a line differs from the last post, marking the new lines (`foremain_core::status_board`, last post in `${XDG_STATE_HOME}/foremain/sessions/keeper/status.last`). A coordinator reads the post, or runs `foremain status` once; it does not run periodic status turns. `crates/foremain/tests/status_e2e.rs` runs both with the built binary on this computer and on a job runner reached through `sessions.remote_cmd` over a stand-in `ssh`: the runner and held-job lines, a post on the keeper's first pass, none while nothing changes, and one naming the line that went. Written; review state and auto-merge per PR are designed.
 
-**Stalled waits.** When a wait is told, to whom and how often is the rule of 54.4, for every wait. The keeper's 3-minute pass finds the stalled ones below and gives each resolver a notice on the bus (topic `stalled`) saying what clears it: one at its bound and one more 30 minutes later (`foremain_core::stalled`, counted in `${XDG_STATE_HOME}/foremain/sessions/keeper/stalled-notified.json`; a wait that clears and stalls again is told again). With `waits.tell` (54.6), held jobs and sessions are told as waits of kind `room`, `dead` and `turn` instead, and only the requests on the bus, which 54.2 does not read, are left to this notice. Nothing is refused and nothing is done for anyone.
+**Stalled waits.** When a wait is told, to whom and how often is the rule of 54.4, for every wait. The keeper's 3-minute pass finds the stalled ones below and gives each resolver a notice on the bus (topic `stalled`) saying what clears it: one at its bound and one more 30 minutes later (`foremain_core::stalled`, counted in `${XDG_STATE_HOME}/foremain/sessions/keeper/stalled-notified.json`; a wait that clears and stalls again is told again). With `waits.tell` (54.6), and while its passes do tell (54.4), held jobs and sessions are told as waits of kind `room`, `dead` and `turn` instead, and only the requests on the bus, which 54.2 does not read, are left to this notice. Nothing is refused and nothing is done for anyone.
 
 | Wait | Stalled when | Notice goes to | Clears it | Status |
 |---|---|---|---|---|
@@ -5185,7 +5185,7 @@ A wait past its deadline is **overdue**. A wait that nothing bounds has no deadl
 | `floor` | a machine, for free disk | the heartbeat's capacity (45) against `fleet.min_disk_gib` | the machine's keeper | 0 |
 | `dead` | a session, for something that is gone | the session's waits (27.4) | the session | 0 |
 | `turn` | a lane whose turn ended, for its next piece; it holds a branch, a worktree, a lane's lease or an open node | the session's row (27.4), the leases (45.4) | the lead | 3 min |
-| `room` | a job that is queued or held | the job queue's rows | the machine's keeper | 4 min |
+| `room` | a job that is queued or held | the job queue's rows; a queued job waits since its folder was created, or since the oldest file in it where the file system keeps no creation time | the machine's keeper | 4 min |
 | `look` | a finished result, for a look: an open pull request whose checks passed, with no verdict at its head | the program's last pass (43) | the reviewer, else the lead | 10 min |
 | `start` | a ready node that no lane has | the program's last pass, less the lanes with a lease | the lead | 10 min |
 | `account` | a session stopped at a usage limit | the session's row | the lead | 10 min |
@@ -5193,9 +5193,9 @@ A wait past its deadline is **overdue**. A wait that nothing bounds has no deadl
 | `run` | a session, for a job or task that is alive | the session's waits | what it follows | planned |
 | `step` | a node, for the nodes it depends on | the graph and its forecast | the nodes' owners | planned |
 
-Two more sources come from the configuration (54.6), by files alone. Each file in a folder of `waits.looks` is a result that waits for a `look` until its name stands in the list of those looked at; a file changed after its look waits again. Each entry of a list in `waits.queues` waits for its `start` until the folder of results holds something of its name.
+Two more sources come from the configuration (54.6), by files alone. Each file in a folder of `waits.looks` is a result that waits for a `look` until its name stands in the list of those looked at; a file changed after its look waits again. A line of that list is compared with the real names as it stands, whole or before its last tab, and only then trimmed or taken for a comment. A file dated ahead of the clock and a link that leads nowhere have no time of their own: their wait begins when first seen, and any look ends it. Each entry of a list in `waits.queues` waits for its `start` until the folder of results holds something of its name.
 
-An idle session that holds nothing waits for nothing, and one idle for over 24 hours is left to close-out (25.5). A source that could not be read is named, and its waits are neither shown as ended nor counted as none.
+An idle session that holds nothing waits for nothing, and one idle for over 24 hours is left to close-out (25.5), unless its wait was open before: age alone ends none. A source that could not be read is named, and its waits are neither shown as ended nor counted as none. The same holds for one kind at a source that was read. A machine that could not read its free disk says so in its heartbeat (`disk_unread`), and neither begins nor ends a `floor`. While a lease cannot be read, open `turn` and `start` waits stay open and its lane counts as taken; when no lease can be read, no node counts as free.
 
 ### 54.3 A wait is an edge with a clock
 
@@ -5218,7 +5218,7 @@ A wait is told three times at most: once when it passes its limit, once when it 
 | the one it was laid out for | `look` with a name | look |
 | the lead | all others | look, then order |
 
-The lead stands in for a keeper or a reader without an address, and hears the end of an `account` whose session is gone. A pass sends each addressee one message with all its news. A message that could not be delivered counts as not told and is tried again on the next pass. A disk that is under its floor again within 10 minutes is still in the same wait, and its end is told after 10 minutes above the floor. Telling starts nothing, ends nothing and deletes nothing. Whoever is told looks first: what was waited for may be done and its signal lost.
+The lead stands in for a keeper or a reader without an address, and hears the end of an `account` whose session is gone. A pass sends each addressee one message with all its news. The record is saved before anything is sent, and when it cannot be saved nothing is sent, so a pass cut short repeats nothing. A message that could not be delivered counts as not told and is tried again on the next pass. A `dead` wait belongs to what was waited for: it keeps its start when the session stirs, and one cause makes three messages at most. A disk that is under its floor again within 10 minutes is still in the same wait, and its end is told after 10 minutes above the floor. The record also says when a pass last told everything that was due. The older notices of 25.5 stop only while that is under 10 minutes ago, so a fault in the section or a bus that takes nothing silences nobody; a held job's stops only when the record holds its wait. Telling starts nothing, ends nothing and deletes nothing. Whoever is told looks first: what was waited for may be done and its signal lost.
 
 ### 54.5 The end of a wait, and what is measured
 
@@ -5244,7 +5244,7 @@ Section `waits` of the user config (12):
 | Key | Default | Meaning |
 |---|---|---|
 | `keeper` | `false` | the keeper keeps the record, every 3 minutes |
-| `tell` | `false` | whoever keeps the record also tells, on `sessions.bus`, topic `waits`; on one machine of a fleet only, since every machine sees the same waits |
+| `tell` | `false` | whoever keeps the record also tells, on `sessions.bus`, topic `waits`; needs `keeper`; on one machine of a fleet only, since every machine sees the same waits |
 | `lead` | none; needed by `tell` | the lead's address: `session:<id>`, `track:<name>` or `agent:<name>` |
 | `keepers` | none | the address of each machine's keeper, by machine |
 | `looks` | none | `name`, `folder`, `looked` (the list of names looked at, one on a line, each with the UTC time of the look after a tab when it is known, else the list's own time counts) and `by`, the reader's address |
