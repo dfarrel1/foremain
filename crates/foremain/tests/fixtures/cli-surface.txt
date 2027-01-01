@@ -101,7 +101,7 @@ foremain memory budget  json:json  --dir= --project= --harness= --cap-lines= --c
 foremain room  json:-
 foremain room list  json:json  --root= --depth= --top= --seconds= --json
 foremain room take  json:-  <NAME> --gib= --until= --why=
-foremain room end  json:-  <LEASE> --dry-run
+foremain room end  json:-  <LEASE>... --dry-run
 foremain room back  json:-  <LEASE>
 foremain scratch  json:-
 foremain scratch sweep  json:json  --harness= --root= --hours= --except= --apply --json

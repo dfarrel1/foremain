@@ -137,7 +137,7 @@ fn removing_is_off_until_the_config_says_so_and_the_help_names_the_fetch() {
     ] {
         w.config(text);
         let out = w.fx.run_env(&w.fx.root, &["room", "end"], &[]);
-        assert_eq!(out.code, Some(2), "{text}: {}", out.all());
+        assert_eq!(out.code, Some(1), "{text}: {}", out.all());
         assert!(repo.exists());
     }
     let out =
