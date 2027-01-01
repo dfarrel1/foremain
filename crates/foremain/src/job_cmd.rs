@@ -35,6 +35,9 @@ use crate::sessions::ctx::Ctx as SCtx;
 /// answer, before the job is left to run by itself.
 const RECONNECT_FOR: Duration = Duration::from_secs(600);
 
+/// The disk a job is promised on its machine without `--disk`, GiB.
+const JOB_GIB: u64 = 10;
+
 /// The command tree.
 pub fn command() -> Cli {
     Cli::new("job")
@@ -461,10 +464,10 @@ impl Files {
 
 /// Send `files` and unpack them in the job's folder. After an error
 /// nothing has run.
-fn send(link: &Link, id: &str, files: &Files, vars: &Vars) -> Result<(), String> {
+fn send(link: &Link, id: &str, files: &Files, gib: u64, vars: &Vars) -> Result<(), String> {
     let Some((mut pack, list)) = files.packer() else {
         return link
-            .ask(&remote::receive_script(id, false), vars)
+            .ask(&remote::receive_script(id, false, gib), vars)
             .map(drop)
             .map_err(|e| e.to_string());
     };
@@ -480,7 +483,7 @@ fn send(link: &Link, id: &str, files: &Files, vars: &Vars) -> Result<(), String>
         .map_err(|e| format!("{}: {e}", pack.get_program().to_string_lossy()))?;
     let stream = packer.stdout.take().ok_or("no stream from the packer")?;
     let ssh = link
-        .command(&remote::receive_script(id, true), vars)
+        .command(&remote::receive_script(id, true, gib), vars)
         .stdin(Stdio::from(stream))
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
@@ -528,6 +531,33 @@ fn send(link: &Link, id: &str, files: &Files, vars: &Vars) -> Result<(), String>
         return Err(format!("packing failed: {}", here.status));
     }
     Ok(())
+}
+
+/// Send the files; on a machine whose foremAIn leases room the job's
+/// promise of `gib` is taken there first, under that machine's own lock.
+fn leased_send(
+    at: &At<'_>,
+    leases: bool,
+    gib: u64,
+    files: &Files,
+    vars: &Vars,
+    io: &mut Io<'_>,
+) -> Result<(), String> {
+    if leases {
+        say!(
+            io.err,
+            "{} leases {gib} GiB of disk for the job",
+            at.machine
+        );
+    } else {
+        say!(
+            io.err,
+            "{} has no foremAIn that leases room: its free disk was checked as before, and the job takes no lease",
+            at.machine
+        );
+    }
+    send(at.link, at.id, files, gib, vars)
+        .map_err(|e| format!("sending to {} failed, and nothing ran: {e}", at.machine))
 }
 
 /// Try `f` until it does not fail on the connection, for at most
@@ -762,20 +792,26 @@ fn fetch(at: &At<'_>, dir: &Path, vars: &Vars, io: &mut Io<'_>) -> Result<(), St
     }
 }
 
+/// How a machine that answered is reached, and whether it leases room.
+type Route = Option<(Link, bool)>;
+
 /// Ask `names` and order them, the best first.
 fn seats(
     ms: &Machines,
     names: &[String],
     needs: JobNeeds,
     vars: &Vars,
-) -> (Vec<Seat>, Vec<JobReading>, Vec<Option<Link>>) {
+) -> (Vec<Seat>, Vec<JobReading>, Vec<Route>) {
     let mut links = Vec::new();
     let readings: Vec<JobReading> = names
         .iter()
         .zip(ms.ask_all(names, &remote::probe_script(), vars))
         .map(|(name, answer)| {
             let (link, room) = match answer {
-                Ok((link, text)) => (Some(link), remote::parse_room(&text)),
+                Ok((link, text)) => (
+                    Some((link, remote::leases_room(&text))),
+                    remote::parse_room(&text),
+                ),
                 Err(e) => (None, Err(format!("no answer: {e}"))),
             };
             links.push(link);
@@ -848,10 +884,11 @@ fn run_verb(m: &ArgMatches, ctx: &Ctx, io: &mut Io<'_>) -> Result<u8, String> {
             refusals.join("\n  ")
         ));
     };
-    let link = candidates
+    let (link, leases) = candidates
         .iter()
         .position(|n| *n == best.machine)
         .and_then(|i| links[i].as_ref())
+        .map(|(l, leases)| (l, *leases))
         .ok_or("the machine chosen has no route")?;
     say!(io.err, "on {}", seat_line(best, &readings));
     for s in &order[1..] {
@@ -880,8 +917,8 @@ fn run_verb(m: &ArgMatches, ctx: &Ctx, io: &mut Io<'_>) -> Result<u8, String> {
         link,
         id: &id,
     };
-    send(link, &id, &files, vars)
-        .map_err(|e| format!("sending to {} failed, and nothing ran: {e}", at.machine))?;
+    let gib = m.get_one::<u64>("disk").copied().unwrap_or(JOB_GIB);
+    leased_send(&at, leases, gib, &files, vars, io)?;
     let start = remote::start_script(Job {
         id: &id,
         command: &command,

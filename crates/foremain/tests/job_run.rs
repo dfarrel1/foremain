@@ -305,3 +305,87 @@ fn a_machine_without_the_role_takes_no_job() {
     let r = w.job(&["run", "--any", "--", "ls"]);
     assert!(r.err.contains("no machine takes jobs"), "{}", r.err);
 }
+
+/// Put this foremAIn on a host, where a job's receive step finds it, with
+/// `floor` as the host's `fleet.min_disk_gib`.
+fn install(w: &W, host: &str, floor: u64) {
+    let bin = w.host(host).join(".local/bin");
+    fs::create_dir_all(&bin).unwrap();
+    symlink(env!("CARGO_BIN_EXE_foremain"), bin.join("foremain")).unwrap();
+    let config = w.host(host).join(".config/foremain");
+    fs::create_dir_all(&config).unwrap();
+    fs::write(
+        config.join("config.yaml"),
+        format!("fleet: {{min_disk_gib: {floor}}}\n"),
+    )
+    .unwrap();
+}
+
+/// The room leases written by the foremAIn on a host, in its own state.
+fn room_leases(w: &W, host: &str) -> Vec<serde_json::Value> {
+    let Ok(d) = fs::read_dir(w.host(host).join(".local/state/foremain/room/leases")) else {
+        return Vec::new();
+    };
+    d.map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|x| x == "json"))
+        .map(|p| serde_json::from_str(&fs::read_to_string(p).unwrap()).unwrap())
+        .collect()
+}
+
+#[test]
+fn a_job_takes_its_lease_on_a_machine_with_foremain_before_it_starts() {
+    let w = world(&["host-a"]);
+    install(&w, "host-a", 0);
+    let r = w.on_a(&["--disk", "2", "--", "sh", "-c", "pwd"]);
+    assert_eq!(r.code, Some(0), "{}", r.err);
+    assert!(
+        r.err.contains("host-a leases 2 GiB of disk for the job"),
+        "{}",
+        r.err
+    );
+    let leases = room_leases(&w, "host-a");
+    assert_eq!(leases.len(), 1, "{leases:?}");
+    let l = &leases[0];
+    let jobs = w.host("host-a").join(".local/state/foremain/placed-jobs");
+    let folder = fs::canonicalize(jobs.join(l["id"].as_str().unwrap())).unwrap();
+    assert_eq!(l["path"], folder.to_str().unwrap());
+    assert_eq!(l["gib"], 2);
+    assert_eq!(l["content"], "remake");
+    assert_eq!(l["until"]["days"], 1, "an older version keeps it for a day");
+    assert!(l["starting"]["by_uptime"].as_i64().unwrap() > 0, "{l}");
+    assert!(
+        r.out.starts_with(folder.join("tree").to_str().unwrap()),
+        "{}",
+        r.out
+    );
+}
+
+#[test]
+fn a_machine_without_foremain_is_checked_as_before_and_said_to_be() {
+    let w = world(&["host-a"]);
+    let r = w.on_a(&["--", "ls"]);
+    assert_eq!(r.code, Some(0), "{}", r.err);
+    assert!(
+        r.err.contains("host-a has no foremAIn that leases room"),
+        "{}",
+        r.err
+    );
+    assert_eq!(room_leases(&w, "host-a").len(), 0);
+}
+
+#[test]
+fn a_full_line_on_the_machine_refuses_the_job_before_anything_runs() {
+    let w = world(&["host-a"]);
+    install(&w, "host-a", 100_000_000);
+    let r = w.on_a(&["--disk", "1", "--", "sh", "-c", "echo ran"]);
+    assert_eq!((r.code, r.out.as_str()), (Some(1), ""), "{}", r.err);
+    assert!(r.err.contains("nothing ran"), "{}", r.err);
+    assert!(r.err.contains("no room for"), "{}", r.err);
+    assert_eq!(room_leases(&w, "host-a").len(), 0);
+    let jobs = w.host("host-a").join(".local/state/foremain/placed-jobs");
+    assert_eq!(
+        fs::read_dir(jobs).unwrap().count(),
+        0,
+        "no job folder is left"
+    );
+}

@@ -156,6 +156,8 @@ pub fn valid_id(id: &str) -> bool {
 /// process with the same number.
 const HEAD: &str = r#"r="$HOME/.local/state/foremain/placed-jobs"
 alive() { p=$(cat "$1/pid" 2>/dev/null) && ps -o args= -p "$p" 2>/dev/null | grep -qF -- "${1##*/}/sup.sh"; }
+f=$(command -v foremain 2>/dev/null || echo "$HOME/.local/bin/foremain")
+leases() { [ -x "$f" ] && "$f" room take --help 2>/dev/null | grep -qF -- --starting; }
 "#;
 
 fn on_job(id: &str, body: &str) -> String {
@@ -171,6 +173,7 @@ echo "cores $(getconf _NPROCESSORS_ONLN)"
 echo "load $(cat /proc/loadavg)"
 echo "memory $(grep '^MemAvailable:' /proc/meminfo)"
 echo "disk $(df -kP "$HOME" | tail -n 1)"
+if leases; then echo "room leases"; else echo "room none"; fi
 for d in "$r"/*/; do
   d=${d%/}
   [ -d "$d/go" ] && [ ! -e "$d/end" ] && [ -n "$(find "$d/go" -prune -mmin -5)" ] && alive "$d" && echo new
@@ -213,10 +216,24 @@ pub fn parse_room(text: &str) -> Result<JobRoom, String> {
     })
 }
 
+/// Whether a machine's answer to [`probe_script`] says it has a foremAIn
+/// that leases room, so that a job takes its lease there (design 52.10).
+pub fn leases_room(text: &str) -> bool {
+    text.lines().any(|l| l == "room leases")
+}
+
+/// The exit of [`receive_script`] when the machine's line for room refuses
+/// the job's lease.
+pub const NO_ROOM: i32 = 95;
+
 /// Makes the job's folder and unpacks standard input (a gzipped tar) into
 /// it. A stream cut short fails gzip's check, and the folder is removed.
-/// Folders of jobs that ended over 7 days ago are removed first.
-pub fn receive_script(id: &str, files: bool) -> String {
+/// Folders of jobs that ended over 7 days ago are removed first. On a
+/// machine with a foremAIn that leases room, the folder is made by
+/// `room take --starting` under that machine's own lock, promising `gib`;
+/// when its line refuses, the script ends with [`NO_ROOM`] and nothing is
+/// unpacked. Elsewhere the folder is made as before, without a lease.
+pub fn receive_script(id: &str, files: bool, gib: u64) -> String {
     let unpack = if files {
         "umask 022\ntar -xzf - -C \"$d/tree\" || { rm -rf \"$d\"; exit 91; }\n"
     } else {
@@ -228,7 +245,12 @@ pub fn receive_script(id: &str, files: bool) -> String {
             r#"umask 077
 mkdir -p "$r" || exit 90
 find "$r" -mindepth 1 -maxdepth 1 -type d -mtime +7 | while read -r old; do alive "$old" || rm -rf "$old"; done
-mkdir "$d" "$d/tree" "$d/tmp" || exit 90
+if leases; then
+  ( cd "$r" && "$f" room take {id} --gib {gib} --starting --content remake --why "job {id}" >/dev/null ) || exit {NO_ROOM}
+else
+  mkdir "$d" || exit 90
+fi
+mkdir "$d/tree" "$d/tmp" || exit 90
 {unpack}"#
         ),
     )
