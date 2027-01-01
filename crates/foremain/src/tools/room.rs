@@ -31,6 +31,7 @@ const GRACE: Duration = Duration::from_secs(2);
 pub fn command(verb: &str) -> Command {
     match verb {
         "end" => end::command(),
+        "back" => end::remove::back_command(),
         "take" => take::command(),
         _ => list_command(),
     }
@@ -446,10 +447,18 @@ fn leases_in(state: &Path) -> PathBuf {
     state.join("room").join("leases")
 }
 
+/// Section `room` of the user config.
+fn config(u: &crate::user_config::Loaded) -> Result<core::Config, String> {
+    let c: core::Config = u.required()?.parse_section("room")?.unwrap_or_default();
+    c.check()?;
+    Ok(c)
+}
+
 /// Run a verb.
 pub fn run(verb: &str, m: &ArgMatches, ctx: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>) -> u8 {
     match verb {
         "end" => end::run(m, ctx, io),
+        "back" => end::remove::back(m, ctx, io),
         "take" => take::run(m, ctx, io),
         _ => list(m, ctx, io),
     }

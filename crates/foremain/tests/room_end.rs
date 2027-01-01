@@ -64,6 +64,12 @@ impl World {
         self.git(dir, &["commit", "-qm", name]);
     }
 
+    fn config(&self, text: &str) {
+        let p = self.fx.config.join("foremain/config.yaml");
+        fs::create_dir_all(p.parent().unwrap()).unwrap();
+        fs::write(p, text).unwrap();
+    }
+
     fn lease(&self, id: &str, folder: &Path, until: &Value) {
         let m = fs::metadata(folder).unwrap();
         let l = json!({
@@ -121,19 +127,40 @@ impl World {
 }
 
 #[test]
-fn without_dry_run_it_is_refused_and_the_help_names_the_fetch() {
+fn removing_is_off_until_the_config_says_so_and_the_help_names_the_fetch() {
     let w = world();
     let repo = w.job("one");
-    let out = w.fx.run_env(&w.fx.root, &["room", "end"], &[]);
-    assert_ne!(out.code, Some(0));
-    assert!(
-        out.err.contains("does not remove leased folders yet"),
-        "{}",
-        out.all()
-    );
-    assert!(repo.exists());
+    for text in ["", "room: {end: false}\n", "room: {end: true, grace_hours: 0}\n"] {
+        w.config(text);
+        let out = w.fx.run_env(&w.fx.root, &["room", "end"], &[]);
+        assert_eq!(out.code, Some(2), "{text}: {}", out.all());
+        assert!(repo.exists());
+    }
+    let out = w.fx.run_env(&w.fx.root, &["room", "end", "two", "--dry-run"], &[]);
+    assert!(out.err.contains("no lease is named"), "{}", out.all());
     let help = w.fx.run_env(&w.fx.root, &["room", "end", "--help"], &[]);
     assert!(help.out.contains("git fetch"), "{}", help.all());
+}
+
+/// Whether this machine lets the folder go depends on whose processes it can
+/// read, so either answer is right; that nothing is lost is not.
+#[test]
+fn switched_on_a_folder_is_put_aside_or_stays_with_its_reason() {
+    let w = world();
+    let repo = w.job("one");
+    let busy = w.job("two");
+    fs::write(busy.join("only-here"), "x").unwrap();
+    w.config("room: {end: true}\n");
+    let out = w.fx.run_env(&w.fx.root, &["room", "end"], &[]);
+    assert_eq!(out.code, Some(0), "{}", out.all());
+    let aside = w.jobs.join(".foremain-ending-one/repo/a");
+    assert_ne!(repo.join("a").exists(), aside.exists(), "{}", out.all());
+    assert!(busy.join("only-here").exists(), "{}", out.all());
+    if aside.exists() {
+        let out = w.fx.run_env(&w.fx.root, &["room", "back", "one"], &[]);
+        assert_eq!(out.code, Some(0), "{}", out.all());
+    }
+    assert!(repo.join("a").exists());
 }
 
 #[test]

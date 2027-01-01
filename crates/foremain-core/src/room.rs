@@ -132,6 +132,52 @@ pub struct Lease {
     /// How far its removal has come.
     #[serde(default)]
     pub phase: Phase,
+    /// Where the folder came from and when it goes, in phase `ending`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ending: Option<Ending>,
+}
+
+/// A folder put aside under another name, to be removed later.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Ending {
+    /// The path it had.
+    pub from: String,
+    /// When it may be removed, seconds since the epoch.
+    pub goes_at: i64,
+    /// Its removal has begun, so there is no way back.
+    #[serde(default)]
+    pub removing: bool,
+}
+
+/// Section `room` of the user config.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Config {
+    /// The keeper ends leases on this machine: puts the folders aside and
+    /// removes them after the grace time.
+    pub end: bool,
+    /// Hours between putting a folder aside and removing it.
+    pub grace_hours: u32,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            end: false,
+            grace_hours: 24,
+        }
+    }
+}
+
+impl Config {
+    /// What is wrong with it.
+    pub fn check(&self) -> Result<(), String> {
+        if (1..=720).contains(&self.grace_hours) {
+            Ok(())
+        } else {
+            Err("room.grace_hours must be from 1 to 720".to_owned())
+        }
+    }
 }
 
 /// Read a lease file. A half-written one, an unknown version, and one whose
@@ -386,6 +432,29 @@ fn end_of(l: &Lease, f: &Facts) -> End {
     }
 }
 
+/// Whether the time a folder is put aside for is over.
+fn grace(l: &Lease, f: &Facts) -> End {
+    let Some(e) = &l.ending else {
+        return End::Unknown("its lease does not say where the folder came from".to_owned());
+    };
+    if e.removing {
+        return End::Come("its removal was cut short and goes on".to_owned());
+    }
+    if let Some(d) = clock_doubt(f, l.taken_at) {
+        return End::Unknown(d);
+    }
+    let left = e.goes_at.saturating_sub(f.now.wall);
+    if left > 0 {
+        End::NotYet(format!(
+            "put aside from {}; it goes in {} h",
+            e.from,
+            (left + 3599) / 3600
+        ))
+    } else {
+        End::Come("the time it was put aside for is over".to_owned())
+    }
+}
+
 /// What the proofs found: reasons to stay, and what was proven.
 #[derive(Default)]
 struct Findings {
@@ -567,6 +636,11 @@ pub fn decide(lease: Option<&Result<Lease, String>>, f: &Facts) -> Decision {
         // file a change; these proofs held before the removal began.
         x.proofs
             .push("its removal had begun with every proof".to_owned());
+        match grace(l, f) {
+            End::NotYet(why) => return Decision::Keep { why },
+            End::Come(p) => x.proofs.push(p),
+            End::Unknown(why) => x.stays.push(why),
+        }
         unused(l, f, &mut x);
     } else {
         match end_of(l, f) {
@@ -656,6 +730,7 @@ mod tests {
             until,
             why: "a test checkout".into(),
             phase: Phase::Held,
+            ending: None,
         }
     }
 
@@ -1090,12 +1165,48 @@ mod tests {
     fn a_removal_cut_short_goes_on_unless_somebody_uses_the_folder() {
         let mut l = lease(job());
         l.phase = Phase::Ending;
+        l.ending = Some(Ending {
+            from: "/was".into(),
+            goes_at: i64::MAX,
+            removing: true,
+        });
         let half = with_tree(|t| t.files_only_here = Ok(vec!["gone.rs".into()]));
         let d = decide(Some(&Ok(l.clone())), &half);
         assert!(matches!(d, Decision::End { .. }), "{d:?}");
         let used = with(|f| f.open = Ok(used_by(&["9 sh"])));
         let d = decide(Some(&Ok(l)), &used);
         assert!(matches!(d, Decision::Stays { .. }), "{d:?}");
+    }
+
+    #[test]
+    fn a_folder_put_aside_goes_when_its_time_is_over_and_the_clock_is_sure() {
+        let mut l = lease(job());
+        l.phase = Phase::Ending;
+        let d = decide(Some(&Ok(l.clone())), &free());
+        assert!(matches!(d, Decision::Stays { .. }), "{d:?}");
+        let now = free().now.wall;
+        let mut at = |goes_at, f: &Facts| {
+            l.ending = Some(Ending {
+                from: "/was".into(),
+                goes_at,
+                removing: false,
+            });
+            decide(Some(&Ok(l.clone())), f)
+        };
+        let d = at(now + 7200, &free());
+        assert!(matches!(&d, Decision::Keep { why } if why.contains("2 h")), "{d:?}");
+        let d = at(now, &free());
+        assert!(matches!(d, Decision::End { .. }), "{d:?}");
+        let d = at(now, &with(|f| f.clock_synced = false));
+        assert!(matches!(d, Decision::Stays { .. }), "{d:?}");
+    }
+
+    #[test]
+    fn a_lease_written_before_folders_were_put_aside_still_reads() {
+        let mut v = serde_json::to_value(lease(job())).unwrap();
+        assert!(v.get("ending").is_none(), "{v}");
+        v["phase"] = "held".into();
+        assert_eq!(parse(&v.to_string()).unwrap().ending, None);
     }
 
     #[test]
