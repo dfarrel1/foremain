@@ -98,6 +98,9 @@ fn lease(w: Want<'_>) -> Result<Lease, String> {
         why: w.why.to_owned(),
         phase: Phase::Held,
         ending: None,
+        content: None,
+        node: None,
+        starting: None,
     })
 }
 

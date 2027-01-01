@@ -62,6 +62,7 @@ pub mod refusal;
 pub mod removed;
 pub mod resubmit;
 pub mod retention;
+pub mod resource;
 pub mod room;
 pub mod room_warning;
 pub mod runtime_priors;

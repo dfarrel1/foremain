@@ -135,6 +135,86 @@ pub struct Lease {
     /// Where the folder came from and when it goes, in phase `ending`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ending: Option<Ending>,
+    /// What the folder holds; absent for a lease written before there was
+    /// this field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content: Option<Content>,
+    /// The node of a work graph it serves, `<graph>/<node id>`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub node: Option<String>,
+    /// The work it is for has not started yet. Its `until` is then what an
+    /// older version keeps the folder by.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub starting: Option<Starting>,
+}
+
+/// What a leased folder holds, which says what its removal would lose.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Content {
+    /// Work that exists nowhere else.
+    Work,
+    /// What can be made again from what exists elsewhere.
+    Remake,
+    /// A cache.
+    Cache,
+    /// Kept whatever happens.
+    Keep,
+    /// A word this version does not know; it protects the folder.
+    Other(String),
+}
+
+impl Content {
+    /// The word written.
+    pub fn word(&self) -> &str {
+        match self {
+            Content::Work => "work",
+            Content::Remake => "remake",
+            Content::Cache => "cache",
+            Content::Keep => "keep",
+            Content::Other(w) => w,
+        }
+    }
+
+    /// The content a word names; an unknown word is kept as it is.
+    pub fn from_word(w: &str) -> Self {
+        match w {
+            "work" => Content::Work,
+            "remake" => Content::Remake,
+            "cache" => Content::Cache,
+            "keep" => Content::Keep,
+            other => Content::Other(other.to_owned()),
+        }
+    }
+}
+
+impl Serialize for Content {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(self.word())
+    }
+}
+
+impl<'de> Deserialize<'de> for Content {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let w = String::deserialize(d)?;
+        Ok(Self::from_word(&w))
+    }
+}
+
+/// How long the work of a lease in [`Starting`] has to start, seconds.
+pub const STARTING_SECS: i64 = 600;
+
+/// A lease taken before its work starts: the process that starts it, and
+/// the time since boot by which it has started.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Starting {
+    /// Process id of the starter.
+    pub pid: i64,
+    /// Its start, in clock ticks since boot.
+    pub start: u64,
+    /// The boot it runs in.
+    pub boot: String,
+    /// Seconds since boot by which the work has started.
+    pub by_uptime: i64,
 }
 
 /// A folder put aside under another name, to be removed later.
@@ -630,6 +710,14 @@ pub fn decide(lease: Option<&Result<Lease, String>>, f: &Facts) -> Decision {
         }
         Some(Ok(l)) => l,
     };
+    if let Some(Content::Other(w)) = &l.content {
+        return Decision::Stays {
+            because: vec![format!("it holds {w:?}, which this version does not know")],
+        };
+    }
+    if let Some(s) = starting(l, f) {
+        return Decision::Keep { why: s };
+    }
     let mut x = Findings::default();
     if l.phase == Phase::Ending {
         // Half of the folder may be gone, so git would call every removed
@@ -661,6 +749,19 @@ pub fn decide(lease: Option<&Result<Lease, String>>, f: &Facts) -> Decision {
         ));
     }
     Decision::End { proofs: x.proofs }
+}
+
+/// What a lease in [`Starting`] still waits for, while its work has time to
+/// start in the same boot.
+fn starting(l: &Lease, f: &Facts) -> Option<String> {
+    let s = l.starting.as_ref()?;
+    (s.boot == f.now.boot && f.now.uptime < s.by_uptime).then(|| {
+        format!(
+            "its work is starting: process {} has {}s left to start it",
+            s.pid,
+            s.by_uptime - f.now.uptime
+        )
+    })
 }
 
 /// Whether the holder of a lease may still write to its folder. Once the end
@@ -731,6 +832,9 @@ mod tests {
             why: "a test checkout".into(),
             phase: Phase::Held,
             ending: None,
+            content: None,
+            node: None,
+            starting: None,
         }
     }
 
@@ -1258,4 +1362,109 @@ mod tests {
             assert_eq!(room_left(20 * GIB, 1, &claims), left * GIB, "{name}");
         }
     }
+
+    /// A lease as the version before `content`, `node` and `starting` wrote it.
+    const OLD_LEASE: &str = r#"{
+  "schema": "room-lease.v1",
+  "id": "tests-7",
+  "owner": {"kind": "job", "name": "tests-7"},
+  "path": "/work/tests-7",
+  "device": 1,
+  "inode": 42,
+  "uid": 1000,
+  "gib": 4,
+  "taken_at": 1000000000,
+  "until": {"kind": "job", "pid": 77, "start": 500, "boot": "b1"},
+  "why": "a test checkout",
+  "phase": "held"
+}"#;
+
+    #[test]
+    fn an_old_lease_still_reads_and_decides_as_before() {
+        let old = parse(OLD_LEASE).unwrap();
+        assert_eq!(old, lease(job()));
+        assert_eq!((old.content.as_ref(), old.node.as_ref()), (None, None));
+        assert!(old.starting.is_none());
+        let d = decide(Some(&Ok(old)), &free());
+        assert!(matches!(d, Decision::End { .. }), "{d:?}");
+        // A lease without the new fields is written without them too.
+        let text = serde_json::to_string(&lease(job())).unwrap();
+        for f in ["content", "node", "starting"] {
+            assert!(!text.contains(&format!("\"{f}\"")), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_new_lease_reads_in_a_version_that_knows_none_of_its_fields() {
+        // What this version writes; an older reader ignores fields it does
+        // not know, and the lease's own `until` still keeps the folder.
+        let mut l = lease(Until::Days { days: 1 });
+        l.content = Some(Content::Remake);
+        l.node = Some("book/build-3".into());
+        l.starting = Some(Starting {
+            pid: 9,
+            start: 10,
+            boot: "b1".into(),
+            by_uptime: 700,
+        });
+        let text = serde_json::to_string(&l).unwrap();
+        assert!(text.contains(r#""content":"remake""#), "{text}");
+        assert_eq!(parse(&text).unwrap(), l);
+        #[derive(serde::Deserialize)]
+        struct Older {
+            until: Until,
+            gib: u64,
+        }
+        let older: Older = serde_json::from_str(&text).unwrap();
+        assert_eq!((older.until, older.gib), (Until::Days { days: 1 }, 4));
+    }
+
+    #[test]
+    fn an_unknown_content_protects_the_folder() {
+        for (word, content) in [
+            ("work", Content::Work),
+            ("remake", Content::Remake),
+            ("cache", Content::Cache),
+            ("keep", Content::Keep),
+        ] {
+            assert_eq!(Content::from_word(word), content);
+        }
+        let text = OLD_LEASE.replace(r#""phase": "held""#, r#""phase": "held", "content": "scratch-2""#);
+        let l = parse(&text).unwrap();
+        assert_eq!(l.content, Some(Content::Other("scratch-2".into())));
+        match decide(Some(&Ok(l.clone())), &free()) {
+            Decision::Stays { because } => assert!(because[0].contains("scratch-2"), "{because:?}"),
+            d => panic!("{d:?}"),
+        }
+        assert!(serde_json::to_string(&l).unwrap().contains(r#""content":"scratch-2""#));
+        // A known content keeps today's decision.
+        let mut known = lease(job());
+        known.content = Some(Content::Remake);
+        assert!(matches!(decide(Some(&Ok(known)), &free()), Decision::End { .. }));
+    }
+
+    #[test]
+    fn a_starting_lease_is_kept_until_its_time_to_start_is_up() {
+        let mut l = lease(Until::Days { days: 1 });
+        l.taken_at = T0 + 3 * DAY - 100;
+        let up = 3 * DAY;
+        l.starting = Some(Starting {
+            pid: 9,
+            start: 10,
+            boot: "b1".into(),
+            by_uptime: up + 1,
+        });
+        match decide(Some(&Ok(l.clone())), &free()) {
+            Decision::Keep { why } => assert!(why.contains("starting"), "{why}"),
+            d => panic!("{d:?}"),
+        }
+        // Past its time, or after a restart, its `until` decides.
+        for f in [with(|f| f.now.uptime = up + 1), with(|f| f.now.boot = "b2".into())] {
+            match decide(Some(&Ok(l.clone())), &f) {
+                Decision::Keep { why } => assert!(why.contains("day"), "{why}"),
+                d => panic!("{d:?}"),
+            }
+        }
+    }
+
 }

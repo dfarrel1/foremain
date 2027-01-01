@@ -559,6 +559,9 @@ mod tests {
                 why: "a test".into(),
                 phase: Phase::Held,
                 ending: None,
+                content: None,
+                node: None,
+                starting: None,
             };
             self.round(1).write(&l).unwrap();
             l
