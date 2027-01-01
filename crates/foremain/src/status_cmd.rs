@@ -137,20 +137,33 @@ fn prs(rows: &[Row], vars: &foremain_sys::ctx::Vars) -> Vec<PrLine> {
         let protected = d.forge.support(Op::ProtectionGet) == Support::Full;
         match d.forge.pr_list(&PrQuery::new(StateFilter::Open).limit(50)) {
             Ok(list) => {
-                for p in list {
-                    let checks = match p.head_sha.as_deref() {
-                        None => "no head commit".to_owned(),
-                        Some(sha) => match d
-                            .forge
-                            .checks_list(sha, protected.then_some(p.base.as_str()))
-                        {
-                            Ok(c) => checks_word(&c).to_owned(),
-                            Err(e) => format!(
-                                "checks unread ({})",
-                                format!("{:?}", e.kind).to_lowercase()
-                            ),
-                        },
-                    };
+                // One question per pull request, asked side by side: each
+                // worker opens its own client, as a client is not shared
+                // between threads.
+                let words = side_by_side(
+                    &list,
+                    CHECKS_AT_ONCE,
+                    || crate::forge_cmd::detect_for(&repo.main, &remote, &repo.config, vars).ok(),
+                    |forge, p| {
+                        let Some(f) = forge else {
+                            return "checks unread (forge not detected)".to_owned();
+                        };
+                        match p.head_sha.as_deref() {
+                            None => "no head commit".to_owned(),
+                            Some(sha) => match f
+                                .forge
+                                .checks_list(sha, protected.then_some(p.base.as_str()))
+                            {
+                                Ok(c) => checks_word(&c).to_owned(),
+                                Err(e) => format!(
+                                    "checks unread ({})",
+                                    format!("{:?}", e.kind).to_lowercase()
+                                ),
+                            },
+                        }
+                    },
+                );
+                for (p, checks) in list.into_iter().zip(words) {
                     out.push(PrLine {
                         repo: name.clone(),
                         number: p.number,
@@ -171,6 +184,51 @@ fn prs(rows: &[Row], vars: &foremain_sys::ctx::Vars) -> Vec<PrLine> {
         }
     }
     out
+}
+
+/// How many pull requests' checks are asked for at once. Asked one after
+/// another, 23 pull requests took 40 seconds on a real repository.
+const CHECKS_AT_ONCE: usize = 8;
+
+/// `f` over `items` on up to `width` threads, the answers in the items'
+/// order. Each thread calls `make` once for its own state (a forge client)
+/// and hands it to `f` for every item it takes.
+fn side_by_side<T, W, R>(
+    items: &[T],
+    width: usize,
+    make: impl Fn() -> W + Sync,
+    f: impl Fn(&W, &T) -> R + Sync,
+) -> Vec<R>
+where
+    T: Sync,
+    R: Send,
+{
+    if items.is_empty() {
+        return Vec::new();
+    }
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let mut done: Vec<(usize, R)> = std::thread::scope(|sc| {
+        let workers: Vec<_> = (0..width.clamp(1, items.len()))
+            .map(|_| {
+                sc.spawn(|| {
+                    let w = make();
+                    let mut mine = Vec::new();
+                    loop {
+                        let i = next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                        let Some(item) = items.get(i) else { break };
+                        mine.push((i, f(&w, item)));
+                    }
+                    mine
+                })
+            })
+            .collect();
+        workers
+            .into_iter()
+            .flat_map(|h| h.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
+            .collect()
+    });
+    done.sort_by_key(|(i, _)| *i);
+    done.into_iter().map(|(_, r)| r).collect()
 }
 
 /// Run `foremain status`.
@@ -372,6 +430,42 @@ mod tests {
             required,
             source: Source::Forge,
         }
+    }
+
+    #[test]
+    fn checks_are_asked_side_by_side_and_keep_their_order() {
+        let items: Vec<u64> = (0..8).collect();
+        let started = Instant::now();
+        let made = std::sync::atomic::AtomicUsize::new(0);
+        let out = side_by_side(
+            &items,
+            4,
+            || made.fetch_add(1, std::sync::atomic::Ordering::SeqCst),
+            |_, n| {
+                std::thread::sleep(Duration::from_millis(200));
+                n * 10
+            },
+        );
+        assert_eq!(out, (0..8).map(|n| n * 10).collect::<Vec<_>>());
+        // Eight answers of 200 ms each, four at a time: about 400 ms, not 1600.
+        assert!(
+            started.elapsed() < Duration::from_millis(1000),
+            "{:?}",
+            started.elapsed()
+        );
+        // Each worker makes its own client once, never one per item.
+        assert!(made.load(std::sync::atomic::Ordering::SeqCst) <= 4);
+    }
+
+    #[test]
+    fn side_by_side_of_nothing_makes_no_worker() {
+        let out: Vec<u8> = side_by_side(
+            &[] as &[u8],
+            8,
+            || panic!("no worker needed"),
+            |(): &(), n| *n,
+        );
+        assert_eq!(out, Vec::<u8>::new());
     }
 
     #[test]
