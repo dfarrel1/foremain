@@ -233,7 +233,9 @@ mod tests {
 
     #[test]
     fn a_disk_with_room_or_without_loss_says_nothing() {
-        assert!(said(&night(), 5).is_empty());
+        // The same night on a disk with 40 GiB more.
+        let roomy: Vec<_> = night().iter().map(|(t, f)| (*t, f + 40 * GIB)).collect();
+        assert!(said(&roomy, 12).is_empty());
         let still: Vec<_> = (0..300).map(|m| (m * 60, 13 * GIB)).collect();
         assert!(said(&still, 12).is_empty());
         assert_eq!(stage(&[], 12, 0), (Stage::Enough, None));
