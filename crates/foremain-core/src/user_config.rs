@@ -45,6 +45,10 @@ pub const SECTIONS: &[(&str, &str)] = &[
     ("placement", "hook: which work runs on which computer"),
     ("retention", "retention: how many days of state are kept"),
     ("review", "review: the scheduled inchworm review"),
+    (
+        "room",
+        "room: whether the keeper removes folders whose lease has ended",
+    ),
     ("security", "doctor: whether home isolation is required"),
     (
         "serve",
@@ -118,6 +122,9 @@ pub struct UserConfigFile {
     /// Review: the scheduled inchworm review.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub review: Option<serde_json::Value>,
+    /// Room: whether the keeper removes folders whose lease has ended.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub room: Option<serde_json::Value>,
     /// Doctor: whether home isolation is required.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub security: Option<serde_json::Value>,

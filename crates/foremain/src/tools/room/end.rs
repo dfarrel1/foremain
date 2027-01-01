@@ -1,6 +1,9 @@
-//! `foremain room end --dry-run`: read the proofs of design 52.3 for every
-//! lease and print the decision with every reason. The lease's repository is
-//! fetched; no lease is written and nothing is removed.
+//! `foremain room end`: read the proofs of design 52.3 for every lease and
+//! print the decision with every reason. The lease's repository is fetched.
+//! With `--dry-run` no lease is written and nothing is removed; without it,
+//! [`remove`] acts on the decision.
+
+pub(super) mod remove;
 
 use std::cell::OnceCell;
 use std::collections::BTreeSet;
@@ -29,24 +32,44 @@ const CACHE_TAG: &[u8] = b"Signature: 8a477f597d28d172789f06886806bc55";
 /// The `end` verb.
 pub fn command() -> Command {
     Command::new("end")
-        .about("Say for each lease whether its folder could go: keep, end or stays, with every reason. It runs git fetch in the lease's repository; it writes no lease and removes nothing")
+        .about("End the leases whose end has come: put each folder aside and remove it after room.grace_hours, when every proof holds that nothing is lost. Off unless room.end is true. It runs git fetch in the lease's repository. `foremain room back <lease>` gives a folder back before it is removed")
+        .arg(
+            Arg::new("lease")
+                .value_name("LEASE")
+                .num_args(0..)
+                .help("Only these leases; all of them when none is named"),
+        )
         .arg(
             Arg::new("dry-run")
                 .long("dry-run")
                 .action(ArgAction::SetTrue)
-                .help("Required: the command reports and removes nothing"),
+                .help("Only say for each lease keep, end or stays, with every reason; write no lease and remove nothing"),
         )
 }
 
 /// Run the verb.
 pub fn run(m: &ArgMatches, ctx: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>) -> u8 {
-    if !m.get_flag("dry-run") {
+    let dry = m.get_flag("dry-run");
+    let config = match super::config(ctx.user_config()) {
+        Ok(c) => c,
+        Err(e) if !dry => {
+            return refuse_to(
+                io.err,
+                "room end",
+                "the settings cannot be used",
+                &e,
+                "correct section room of the user config",
+            );
+        }
+        Err(_) => core::Config::default(),
+    };
+    if !dry && !config.end {
         return refuse_to(
             io.err,
             "room end",
-            "foremain does not remove leased folders yet",
-            "only the dry run is built (design 52.8)",
-            "foremain room end --dry-run",
+            "removing leased folders is off on this machine",
+            "room.end is not true in the user config",
+            "foremain room end --dry-run shows what would go; set room.end: true to let it go",
         );
     }
     let dir = match super::leases_dir(ctx) {
@@ -61,18 +84,32 @@ pub fn run(m: &ArgMatches, ctx: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>)
             );
         }
     };
+    let only: Vec<&str> = m
+        .get_many::<String>("lease")
+        .into_iter()
+        .flatten()
+        .map(String::as_str)
+        .collect();
+    let (leases, _) = super::leases(&dir);
+    if let Some(n) = only.iter().find(|n| !leases.iter().any(|l| l.id == **n)) {
+        return refuse_to(
+            io.err,
+            "room end",
+            &format!("no lease is named {n:?}"),
+            &format!("{} has none", dir.display()),
+            "foremain room list names the leases",
+        );
+    }
+    if !dry {
+        return remove::run(&remove::Round::new(&dir, ctx, &config), &only, io);
+    }
     let (leases, bad) = super::leases(&dir);
-    let look = Look {
-        leases: &leases,
-        bad: &bad,
-        dir: &dir,
-        ctx,
-        proc: Path::new("/proc"),
-        running: OnceCell::new(),
-        containers: OnceCell::new(),
-    };
+    let look = Look::new(&leases, &bad, &dir, ctx);
     let (mut keep, mut end, mut stays) = (0, 0, bad.len());
-    for l in &leases {
+    for l in leases
+        .iter()
+        .filter(|l| only.is_empty() || only.contains(&&*l.id))
+    {
         let (word, why) = match look.decide(l) {
             Decision::Keep { why } => {
                 keep += 1;
@@ -87,23 +124,31 @@ pub fn run(m: &ArgMatches, ctx: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>)
                 ("stays", because)
             }
         };
-        crate::say!(io.out, "{word:<5}  {}  {}", l.id, super::plain(&l.path));
-        for w in why {
-            crate::say!(io.out, "         {}", super::plain(&w));
-        }
+        say(io, word, l, &why);
     }
-    for b in &bad {
+    say_bad(io, &bad);
+    crate::say!(
+        io.out,
+        "{keep} keep, {end} end, {stays} stay; dry run: nothing was removed"
+    );
+    0
+}
+
+fn say(io: &mut crate::repo::Io<'_>, word: &str, l: &Lease, why: &[String]) {
+    crate::say!(io.out, "{word:<5}  {}  {}", l.id, super::plain(&l.path));
+    for w in why {
+        crate::say!(io.out, "         {}", super::plain(w));
+    }
+}
+
+fn say_bad(io: &mut crate::repo::Io<'_>, bad: &[super::BadLease]) {
+    for b in bad {
         crate::say!(
             io.out,
             "stays  its lease cannot be read: {}",
             super::plain(&b.why)
         );
     }
-    crate::say!(
-        io.out,
-        "{keep} keep, {end} end, {stays} stay; dry run: nothing was removed"
-    );
-    0
 }
 
 /// One look at every lease; what is the same for all is read once.
@@ -115,9 +160,41 @@ struct Look<'a> {
     proc: &'a Path,
     running: OnceCell<Result<Running, String>>,
     containers: OnceCell<Result<Vec<Container>, String>>,
+    synced: OnceCell<bool>,
 }
 
-impl Look<'_> {
+impl<'a> Look<'a> {
+    fn new(
+        leases: &'a [Lease],
+        bad: &'a [super::BadLease],
+        dir: &'a Path,
+        ctx: &'a crate::repo::Ctx,
+    ) -> Self {
+        Self {
+            leases,
+            bad,
+            dir,
+            ctx,
+            proc: Path::new("/proc"),
+            running: OnceCell::new(),
+            containers: OnceCell::new(),
+            synced: OnceCell::new(),
+        }
+    }
+
+    /// No process, no container and a clock in step, for a test.
+    #[cfg(test)]
+    fn be_quiet(&self) {
+        let _ = self.running.set(Ok(Running {
+            procs: Vec::new(),
+            unread: Vec::new(),
+            passed_over: Vec::new(),
+            others: 0,
+        }));
+        let _ = self.containers.set(Ok(Vec::new()));
+        let _ = self.synced.set(true);
+    }
+
     fn decide(&self, l: &Lease) -> Decision {
         // Whether the end has come is cheap to read, and most leases run.
         let mut f = self.end_facts(l);
@@ -126,12 +203,15 @@ impl Look<'_> {
         if matches!(first, Decision::Keep { .. }) {
             return first;
         }
-        self.folder_facts(l, &mut f);
+        self.use_facts(l, &mut f);
+        self.tree_facts(l, &mut f);
         core::decide(held.as_ref(), &f)
     }
 
     fn end_facts(&self, l: &Lease) -> Facts {
         let (merge, tip, own_commit) = match &l.until {
+            // Nothing asks for the branch of a folder that was put aside.
+            _ if l.phase == core::Phase::Ending => (unknown("not asked"), unread(), unread()),
             Until::BranchMerged {
                 repo, branch, tip, ..
             } => self.branch(Path::new(repo), branch, tip),
@@ -140,7 +220,8 @@ impl Look<'_> {
         Facts {
             me: rustix::process::getuid().as_raw(),
             now: clock(self.proc),
-            clock_synced: matches!(l.until, Until::Days { .. }) && clock_synced(),
+            clock_synced: (matches!(l.until, Until::Days { .. }) || l.phase == core::Phase::Ending)
+                && *self.synced.get_or_init(clock_synced),
             last_look: None,
             job: match l.until {
                 Until::Job { pid, .. } => job(self.proc, pid),
@@ -187,7 +268,8 @@ impl Look<'_> {
         (merge, tip, own)
     }
 
-    fn folder_facts(&self, l: &Lease, f: &mut Facts) {
+    /// Whether it is the leased folder and who uses it.
+    fn use_facts(&self, l: &Lease, f: &mut Facts) {
         let path = Path::new(&l.path);
         f.identity = fs::symlink_metadata(path)
             .map_err(|e| e.to_string())
@@ -216,7 +298,14 @@ impl Look<'_> {
             .containers
             .get_or_init(containers)
             .as_ref()
-            .map(|c| mounting(c, &real))
+            .map(|c| {
+                // A container names a folder by the path it had.
+                let was = l.ending.as_ref().map(|e| mounting(c, Path::new(&e.from)));
+                let mut by = mounting(c, &real);
+                by.extend(was.into_iter().flatten());
+                by.dedup();
+                by
+            })
             .map_err(Clone::clone);
         f.leased_inside = self
             .leases
@@ -234,6 +323,15 @@ impl Look<'_> {
             let at = inside.unwrap_or_else(|| Some("perhaps one".to_owned()))?;
             Some(format!("{at} (its lease cannot be read: {})", b.why))
         }));
+    }
+
+    /// What git lacks of the folder. Half a removed tree cannot say, so a
+    /// folder put aside is not asked.
+    fn tree_facts(&self, l: &Lease, f: &mut Facts) {
+        if l.phase == core::Phase::Ending {
+            return;
+        }
+        let real = PathBuf::from(&f.real_path);
         match search(&real) {
             Ok(s) => {
                 f.links_out = s.links_out;

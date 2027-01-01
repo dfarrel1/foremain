@@ -97,10 +97,11 @@ fn lease(w: Want<'_>) -> Result<Lease, String> {
         until: w.until,
         why: w.why.to_owned(),
         phase: Phase::Held,
+        ending: None,
     })
 }
 
-fn text_of(l: &Lease) -> Result<Vec<u8>, String> {
+pub(super) fn text_of(l: &Lease) -> Result<Vec<u8>, String> {
     let mut text = serde_json::to_vec_pretty(l).map_err(|e| e.to_string())?;
     text.push(b'\n');
     Ok(text)

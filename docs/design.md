@@ -5067,7 +5067,7 @@ Each step is one pull request with its tests.
 
 ## 52. Room: leases for disk
 
-**Status:** written: the lease, the decision and the promised room in `crates/foremain-core/src/room.rs`, with table tests; `foremain room list` (`crates/foremain/src/tools/room.rs`), which only reads; and `foremain room take` and the lease of a lane's checkout (`room/take.rs`); and `foremain room end --dry-run` (`room/end.rs`). Designed, not built: everything that removes a folder, changes placement or adds to the heartbeat (52.8).
+**Status:** written: the lease, the decision and the promised room in `crates/foremain-core/src/room.rs`, with table tests; `foremain room list` (`crates/foremain/src/tools/room.rs`), which only reads; and `foremain room take` and the lease of a lane's checkout (`room/take.rs`); and `foremain room end` with its dry run, `foremain room back` and the keeper's hourly round (`room/end.rs`, `room/end/remove.rs`), off until `room.end` is true. Designed, not built: everything that changes placement or adds to the heartbeat (52.8).
 
 A machine fills up because nobody knows who made a folder and when it may go. Placement (48) reads free disk and refuses a full machine, but refusing makes no room. So room on disk is leased as a lane is: whoever takes a folder says who they are, how much they will write and what ends it. When that end comes the keeper removes the folder, after proving that nothing is lost.
 
@@ -5115,7 +5115,7 @@ Each proof is a fact somebody read. A fact that could not be read counts against
 | Git has every commit | a commit of any branch, stash or detached head is on no remote, compared with the tips `git ls-remote` reports at that moment. A remote that lies inside this or another leased folder does not count. A worktree whose repository is outside the folder can lose only a detached head |
 | Nothing leans on it | a worktree outside the folder uses a repository inside it, or another leased folder lies inside. A lease that cannot be read still holds the folder it names; one that names none holds every other folder |
 
-**Status:** written: `foremain room end --dry-run` (`room/end.rs`) reads these facts and prints keep, end or stays with every reason for each lease. It runs `git fetch` in the lease's repository, writes no lease and removes nothing, and without `--dry-run` it is refused. Until the keeper records its last look, `days` has only the system's word and the lease's start to check the clock with (52.4). Designed, not built: removing a folder.
+**Status:** written: `foremain room end --dry-run` (`room/end.rs`) reads these facts and prints keep, end or stays with every reason for each lease. It runs `git fetch` in the lease's repository, writes no lease and removes nothing. `room end` without `--dry-run` acts on the same decision (52.5). Until the keeper records its last look, `days` has only the system's word and the lease's start to check the clock with (52.4).
 
 Without `/proc`, whether a job runs and who has a file open read as unknown, never as gone, so the folder stays. A clone made with `git clone --shared` from a leased folder borrows its objects and leaves no mark there, so it cannot be detected: nobody makes one from a leased folder.
 
@@ -5127,12 +5127,31 @@ Only `days` reads the clock. It is in doubt when the system does not report it a
 
 ### 52.5 Ending a lease, and a crash in the middle
 
-1. Take the lease's lock without waiting, gather the facts, decide.
-2. Write the planned removal to `${XDG_STATE_HOME}/foremain/room/log.jsonl`: path, size, lease, proofs. A dry run stops here, and dry run is the default.
-3. Rename the folder to `.foremain-ending-<id>` beside itself, and write the new path and the phase `ending` to the lease in one step. Gather and decide again. A process that got in between gets the folder back under its old name.
-4. Remove the contents by open directory handles, never through a link and never onto another file system. Then remove the lease and log the result.
+A folder is put aside first and removed after a grace time, so a person has a way back. Both are off until the user config of the machine says so:
 
-A keeper killed before the lease was written finds the folder under its new name with the leased inode, and starts step 3 again. In phase `ending` the proofs on git and on the lease's end are not asked again, since a half-removed tree cannot give them. All others are.
+```yaml
+room:
+  end: true        # default false
+  grace_hours: 24  # 1 to 720
+```
+
+With `room.end` true the keeper runs `foremain room end` once an hour as its own process, with its output in `${XDG_STATE_HOME}/foremain/room/round.log`; one round runs at a time on a machine. `foremain room end <lease>...` ends only the leases it names.
+
+1. Take the lease's lock without waiting, gather the facts, note how many entries the folder has, their size and the newest change, and decide.
+2. Write the step to `${XDG_STATE_HOME}/foremain/room/log.jsonl`: time, folder, owner, size, every proof, and when it goes. A step that cannot be written down is not taken.
+3. Rename the folder to `.foremain-ending-<id>` beside itself; nothing that stands there is replaced. Ask again who uses it, and compare the folder with what was noted in step 1, which shows a file written while git was asked. When either has changed the folder gets its old name back. Otherwise the lease gets the new path, the old one, the time it goes and the phase `ending`.
+4. In a later round, when that time has come and the clock is not in doubt (52.4), ask once more who uses it, mark the lease as being removed, and remove the folder by open directory handles, never through a link. Then remove the lease.
+
+Until the last step `foremain room back <lease>` renames the folder back, and its lease then says `keep`. A folder put aside still takes its disk.
+
+| Killed | The next round |
+|---|---|
+| after the move, before the lease | finds the folder under its new name with the leased inode, gives it back and starts again |
+| while the folder was given back | finds it at its old path and writes `keep` |
+| during the removal | goes on with it; `room back` is refused |
+| after the removal, before the lease went | removes the lease |
+
+In phase `ending` the proofs on git and on the lease's end are not asked again, since a half-removed tree cannot give them. All others are, for the old path as well as the new one.
 
 A lease is written to a temporary file, synced and renamed. One that still cannot be read, or has an unknown version, is reported and ends nothing: its folder counts as one without a lease.
 
@@ -5156,7 +5175,7 @@ Each step is one pull request with its tests.
 |---|---|
 | RM1, written | The lease, the decision, the promised room, `room list` |
 | RM2, written but for jobs | `room take`; the folders of jobs and lanes take a lease |
-| RM3 | The proofs gathered, and the keeper's ending round as a dry run; then removal, with fault tests that kill the keeper at each step of 52.5 |
+| RM3, written | The proofs gathered, the dry run, the removal and the keeper's round, with fault tests for a round killed at each step of 52.5 |
 | RM4 | Room left and the change of free disk in the heartbeat, placement and `fleet status`; the simulated fleet of ten jobs and three machines |
 
 ## 53. Resources in the plan
