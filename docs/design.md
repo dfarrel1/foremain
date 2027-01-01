@@ -5075,13 +5075,13 @@ Each step is one pull request with its tests.
 
 ## 52. Room: leases for disk
 
-**Status:** written: the lease, the decision and the promised room in `crates/foremain-core/src/room.rs`, with table tests; `foremain room list` (`crates/foremain/src/tools/room.rs`), which only reads; and `foremain room take` and the lease of a lane's checkout (`room/take.rs`); and `foremain room end` with its dry run, `foremain room back` and the keeper's hourly round (`room/end.rs`, `room/end/remove.rs`), off until `room.end` is true; and the early warning (`room/warn.rs`, 52.9). Designed, not built: everything that changes placement or adds to the heartbeat (52.8).
+**Status:** written: the lease, the decision and the promised room in `crates/foremain-core/src/room.rs`, with table tests; `foremain room list` (`crates/foremain/src/tools/room.rs`), which only reads; and `foremain room take` and the lease of a lane's checkout (`room/take.rs`); and `foremain room end` with its dry run, `foremain room back` and the keeper's hourly round (`room/end.rs`, `room/end/remove.rs`), off until `room.end` is true; and the early warning (`room/warn.rs`, 52.9); the line for room and its grant (`crates/foremain-core/src/resource.rs`, `room/line.rs`, `room/disk.rs`, 52.10). Designed, not built: everything that changes placement or adds to the heartbeat (52.8), a job's own lease, and removal by what a folder holds.
 
 A machine fills up because nobody knows who made a folder and when it may go. Placement (48) reads free disk and refuses a full machine, but refusing makes no room. So room on disk is leased as a lane is: whoever takes a folder says who they are, how much they will write and what ends it. When that end comes the keeper removes the folder, after proving that nothing is lost.
 
 ### 52.1 The lease
 
-`foremain room take <name> --gib <n> --until job|branch-merged|days:<n>|keep --why <text>` makes the folder in the current directory and writes its lease; the name is plain, and a folder or lease that has it already is refused. `job` means the process that ran the command, so a job script calls it itself. `branch-merged` means the branch checked out in the current directory, and the trunk is refused. A lane's checkout takes one named `lane-<lane>` each time the lane is started: 5 GiB until the lane's branch is merged, or `keep` with the reason for a lane without a branch or on the trunk. Started again in the same folder on the same branch, it keeps the lease it has. A lease that cannot be written is a warning and the lane starts. A job's own lease is designed, not built.
+`foremain room take <name> [--gib <n>] --until job|branch-merged|days:<n>|keep --why <text> [--content work|remake|cache|keep] [--node <graph>/<node>] [--wait [LIMIT]]` stands in the line for room (52.10), and once granted makes the folder in the current directory and writes its lease; the name is plain, and a folder or lease that has it already is refused. Without `--gib` it promises 10 GiB. `job` means the process that ran the command, so a job script calls it itself. `branch-merged` means the branch checked out in the current directory, and the trunk is refused. A lane's checkout takes one named `lane-<lane>` each time the lane is started: 5 GiB until the lane's branch is merged, or `keep` with the reason for a lane without a branch or on the trunk. Started again in the same folder on the same branch, it keeps the lease it has. A lease that cannot be written is a warning and the lane starts. A job's own lease is designed, not built.
 
 A lease is one JSON file (`room-lease.v1`), `${XDG_STATE_HOME}/foremain/room/leases/<id>.json`. It lies outside the folder, so a job that clears its folder keeps its lease, and one listing gives every promise on the machine. It is not in the fleet store (45.2): a folder belongs to one machine, and its lease must be readable when the network is down. A lane's lease (45.4) says who runs the lane; this one says who holds the folder.
 
@@ -5092,6 +5092,11 @@ A lease is one JSON file (`room-lease.v1`), `${XDG_STATE_HOME}/foremain/room/lea
 | `gib`, `taken_at`, `why` | the room asked for, when, and the reason |
 | `until` | `job` with its pid, start time and boot id; `branch-merged` with the repository, the branch, the commit it pointed to and whether it had a commit of its own; `days` with the number; `keep` |
 | `phase` | `held`, or `ending` once a removal has begun |
+| `content` | optional: `work` (found nowhere else), `remake` (can be made again), `cache`, `keep`. Absent, the lease is decided as before this field; a word this version does not know keeps the folder |
+| `node` | optional: the node of a work graph it serves, `<graph>/<node id>`; a lease and its node are one claim (53.2) |
+| `starting` | optional: the process that starts its work, with its start and boot, and the time since boot, 10 minutes after the take, by which the work has started. Until then the folder is kept; the lease's `until` is `days: 1`, so a version that does not know this field keeps the folder too |
+
+A version that does not know a field reads the lease as it did before; the fields are only ever added.
 
 ### 52.2 The decision
 
@@ -5165,7 +5170,7 @@ A lease is written to a temporary file, synced and renamed. One that still canno
 
 ### 52.6 Counting a reservation
 
-A lease promises `gib`. What it may still take is `gib` less what its folder uses now, never under zero; when the use is unknown, all of `gib`. Room left is free disk less what every lease on that file system may still take. A lease whose end has come, with nobody holding or using its folder, takes nothing more, also when the folder has to stay. Placement compares room left with `fleet.min_disk_gib`, so two jobs are not promised the same room. A lease over its promise is listed as such and not stopped.
+A lease promises `gib`. What it may still take is `gib` less what its folder uses now, never under zero. A size read in part counts as the least the folder uses; a folder whose size cannot be read at all stops every grant on its file system until it can. Room left is free disk less what every lease on that file system may still take. A lease whose end has come, with nobody holding or using its folder, takes nothing more, also when the folder has to stay. Placement compares room left with `fleet.min_disk_gib`, so two jobs are not promised the same room. A lease over its promise is listed as such and not stopped.
 
 A start refused for disk first has the target end what can end, then asks again. If it is still refused, it names the three largest folders that could go and their owners. The heartbeat carries free disk, room left and the change over one hour and one day. At one and a half times `fleet.min_disk_gib` the keeper starts an ending round; a person hears of it only when that did not help.
 
@@ -5198,6 +5203,29 @@ A full disk is told before it refuses anybody. Each ask for disk on a machine, t
 The steepest loss is measured from every reading that is at least 30 minutes old to now, and a reading is the middle one of up to five in 20 minutes, so that a build that takes and gives back room is no loss. A stage is said once; the next word comes when it is worse, or after the room was enough for an hour. A machine nobody asked for room, or whose last reading is over 15 minutes old, says nothing.
 
 The warning is one line: the free disk, the ask, the time left, and the three largest folders of the user without a lease, looked for during 20 seconds at most. It goes to the keeper's log and, with a bus, to the sessions on the machine; `room/warning.json` holds it until it is over. Nothing is removed.
+
+### 52.10 The line for room
+
+Room is promised before it is used. Whoever asks stands in one line per machine, and the line decides who is granted. The decision is pure (`foremain-core::resource`): it knows kinds of resource (disk, memory, processor, account), a need as an amount of each, a reading of a kind with its promises, and the order of the line, and it names no kind in its rules. The I/O side has one trait, `Resource { measure, promise, limit, take_back }`; disk (`room/disk.rs`) is its only implementation, and a second kind is a second implementation, not a change to the line.
+
+**Grant.** What can be promised of a kind is free now, less what every standing promise may still take (52.6), less the part that is never promised: for disk `fleet.min_disk_gib`. The line is walked oldest first. One that fits has its room set aside, so a later one cannot take it. One that does not fit lets smaller ones pass for 15 minutes from its start; after that it holds everything that comes free of the kinds it needs until it fits.
+
+**Lock.** `room/line.lock` in foremAIn's state folder, an `flock`, is held by every write of a lease: a take, a lane's checkout, and each step of an ending (52.5). One attempt first measures what is slow, the sizes of the leased folders, within 10 seconds, without the lock; then takes the lock, reads the leases again, counts a lease written in between as using nothing yet, reads free disk again and uses the lower of the two readings, decides, and when granted makes the folder and writes its lease before the lock is let go.
+
+**The line.** `room/line.json` (`room-line.v1`) is its only record. Each entry names the promise it waits for, who asks, the need, since when, the process that waits (pid, start and boot id), the reason of the last decision and, when anything tells, the time room is expected. An entry whose process has ended is dropped by the next attempt; a file that cannot be read is written anew, since each waiter puts itself back with its own start.
+
+| `room take` | Exit |
+|---|---|
+| granted | 0; the folder is printed |
+| without `--wait`, no room now | 1, with the reason; it leaves the line |
+| `--wait LIMIT`, the limit came first | 3, with the reason; it leaves the line |
+| `--wait`, nobody reads its output any more | 1; it leaves the line |
+
+A waiter asks every 2 seconds and says on its error output when its reason changes. It reads `fleet.min_disk_gib` again each time, so a changed config reaches those already waiting.
+
+**Waits.** `foremain waits` reads the line of its machine and shows each live entry as a wait of kind `room` (54), with who asks, how much and the last reason. Until a wait has a field for the time room is expected, that time stands in the reason: `expected: not known` when nothing tells it yet.
+
+A killed job's promise ends with it: a lease `until: job` whose process has ended may take nothing more, so its room counts as free for the next grant, while its folder stays until `room end` decides.
 
 ## 53. Resources in the plan
 
