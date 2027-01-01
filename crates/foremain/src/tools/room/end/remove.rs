@@ -106,9 +106,8 @@ impl<'a> Round<'a> {
     }
 
     fn one(&self, l: &Lease) -> Result<Did, String> {
-        let _lock = match lock(&self.dir.join(format!("{}.lock", l.id)))? {
-            Some(f) => f,
-            None => return Ok(Did::Stays(vec!["a process holds its lock".to_owned()])),
+        let Some(_lock) = lock(&self.dir.join(format!("{}.lock", l.id)))? else {
+            return Ok(Did::Stays(vec!["a process holds its lock".to_owned()]));
         };
         // Read again under the lock: another round may have ended it.
         let file = self.dir.join(format!("{}.json", l.id));
