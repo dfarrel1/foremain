@@ -45,7 +45,7 @@ regex = { version = "1", default-features = false, features = ["std", "perf", "u
 ureq = { version = "3.5.2", default-features = false, features = ["rustls", "platform-verifier"] }
 
 [target.'cfg(unix)'.dependencies]
-rustix = { version = "1", default-features = false, features = ["std", "fs", "process"] }
+rustix = { version = "1", default-features = false, features = ["std", "fs", "process", "event"] }
 signal-hook = { version = "0.3", default-features = false }
 
 [dev-dependencies]

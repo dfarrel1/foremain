@@ -21,7 +21,8 @@ pub const LEASE_SCHEMA: &str = "room-lease.v1";
 /// How far the clock may drift from the time since boot between two looks.
 pub const CLOCK_SLACK_SECS: i64 = 300;
 
-const GIB: u64 = 1 << 30;
+/// Bytes in a GiB.
+pub const GIB: u64 = 1 << 30;
 const DAY: i64 = 86_400;
 
 /// What kind of holder took a lease.
@@ -1396,6 +1397,11 @@ mod tests {
 
     #[test]
     fn a_new_lease_reads_in_a_version_that_knows_none_of_its_fields() {
+        #[derive(serde::Deserialize)]
+        struct Older {
+            until: Until,
+            gib: u64,
+        }
         // What this version writes; an older reader ignores fields it does
         // not know, and the lease's own `until` still keeps the folder.
         let mut l = lease(Until::Days { days: 1 });
@@ -1410,11 +1416,6 @@ mod tests {
         let text = serde_json::to_string(&l).unwrap();
         assert!(text.contains(r#""content":"remake""#), "{text}");
         assert_eq!(parse(&text).unwrap(), l);
-        #[derive(serde::Deserialize)]
-        struct Older {
-            until: Until,
-            gib: u64,
-        }
         let older: Older = serde_json::from_str(&text).unwrap();
         assert_eq!((older.until, older.gib), (Until::Days { days: 1 }, 4));
     }
@@ -1429,18 +1430,28 @@ mod tests {
         ] {
             assert_eq!(Content::from_word(word), content);
         }
-        let text = OLD_LEASE.replace(r#""phase": "held""#, r#""phase": "held", "content": "scratch-2""#);
+        let text = OLD_LEASE.replace(
+            r#""phase": "held""#,
+            r#""phase": "held", "content": "scratch-2""#,
+        );
         let l = parse(&text).unwrap();
         assert_eq!(l.content, Some(Content::Other("scratch-2".into())));
         match decide(Some(&Ok(l.clone())), &free()) {
             Decision::Stays { because } => assert!(because[0].contains("scratch-2"), "{because:?}"),
             d => panic!("{d:?}"),
         }
-        assert!(serde_json::to_string(&l).unwrap().contains(r#""content":"scratch-2""#));
+        assert!(
+            serde_json::to_string(&l)
+                .unwrap()
+                .contains(r#""content":"scratch-2""#)
+        );
         // A known content keeps today's decision.
         let mut known = lease(job());
         known.content = Some(Content::Remake);
-        assert!(matches!(decide(Some(&Ok(known)), &free()), Decision::End { .. }));
+        assert!(matches!(
+            decide(Some(&Ok(known)), &free()),
+            Decision::End { .. }
+        ));
     }
 
     #[test]
@@ -1459,12 +1470,14 @@ mod tests {
             d => panic!("{d:?}"),
         }
         // Past its time, or after a restart, its `until` decides.
-        for f in [with(|f| f.now.uptime = up + 1), with(|f| f.now.boot = "b2".into())] {
+        for f in [
+            with(|f| f.now.uptime = up + 1),
+            with(|f| f.now.boot = "b2".into()),
+        ] {
             match decide(Some(&Ok(l.clone())), &f) {
                 Decision::Keep { why } => assert!(why.contains("day"), "{why}"),
                 d => panic!("{d:?}"),
             }
         }
     }
-
 }

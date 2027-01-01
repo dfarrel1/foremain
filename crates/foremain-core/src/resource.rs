@@ -136,6 +136,7 @@ impl Reading {
 
     /// The same reading with the lower of its free amount and `other`'s, so
     /// that room given back between two readings is not promised twice.
+    #[must_use]
     pub fn lower(mut self, other: &Result<u64, String>) -> Self {
         self.free = match (&self.free, other) {
             (Ok(a), Ok(b)) => Ok((*a).min(*b)),
@@ -229,7 +230,11 @@ impl std::fmt::Display for Reason {
                 write!(f, "needs {need} of {}, {left} is left", kind.word())
             }
             Reason::Behind { id, kind } => {
-                write!(f, "waits behind {id}, which holds the {} that comes free", kind.word())
+                write!(
+                    f,
+                    "waits behind {id}, which holds the {} that comes free",
+                    kind.word()
+                )
             }
             Reason::Stopped { kind, why } => write!(f, "no {} is promised: {why}", kind.word()),
             Reason::NoSuchKind(kind) => write!(f, "no {} is handed out here", kind.word()),
@@ -372,34 +377,49 @@ mod tests {
 
     #[test]
     fn the_decision_for_each_line() {
+        // What, the line, the room, the time, and who is granted.
+        type Case = (&'static str, Vec<Entry>, u64, i64, Vec<&'static str>);
         let d = Kind::Disk;
-        // (line, room, now, granted)
-        let cases: Vec<(&str, Vec<Entry>, u64, i64, Vec<&str>)> = vec![
+        let cases: Vec<Case> = vec![
             ("nobody waits", vec![], 10, T0, vec![]),
             (
                 "each that fits reserves its room",
-                vec![entry("a", T0, &[(d, 4)]), entry("b", T0 + 1, &[(d, 4)]), entry("c", T0 + 2, &[(d, 4)])],
+                vec![
+                    entry("a", T0, &[(d, 4)]),
+                    entry("b", T0 + 1, &[(d, 4)]),
+                    entry("c", T0 + 2, &[(d, 4)]),
+                ],
                 10,
                 T0 + 5,
                 vec!["a", "b"],
             ),
             (
                 "a smaller one passes a large one that has waited less than the pass time",
-                vec![entry("big", T0, &[(d, 50)]), entry("small", T0 + 1, &[(d, 3)])],
+                vec![
+                    entry("big", T0, &[(d, 50)]),
+                    entry("small", T0 + 1, &[(d, 3)]),
+                ],
                 10,
                 T0 + PASS_SECS - 1,
                 vec!["small"],
             ),
             (
                 "after the pass time the large one holds what comes free",
-                vec![entry("big", T0, &[(d, 50)]), entry("small", T0 + 1, &[(d, 3)])],
+                vec![
+                    entry("big", T0, &[(d, 50)]),
+                    entry("small", T0 + 1, &[(d, 3)]),
+                ],
                 10,
                 T0 + PASS_SECS,
                 vec![],
             ),
             (
                 "an older one that fits still goes before the one that holds",
-                vec![entry("old", T0 - 1, &[(d, 3)]), entry("big", T0, &[(d, 50)]), entry("small", T0 + 1, &[(d, 3)])],
+                vec![
+                    entry("old", T0 - 1, &[(d, 3)]),
+                    entry("big", T0, &[(d, 50)]),
+                    entry("small", T0 + 1, &[(d, 3)]),
+                ],
                 10,
                 T0 + PASS_SECS,
                 vec!["old"],
@@ -420,7 +440,10 @@ mod tests {
             ),
             (
                 "a kind nothing hands out never fits and holds nothing",
-                vec![entry("m", T0, &[(Kind::Memory, 1)]), entry("a", T0 + 1, &[(d, 1)])],
+                vec![
+                    entry("m", T0, &[(Kind::Memory, 1)]),
+                    entry("a", T0 + 1, &[(d, 1)]),
+                ],
                 10,
                 T0 + PASS_SECS,
                 vec!["a"],
@@ -443,7 +466,10 @@ mod tests {
     #[test]
     fn the_reasons_say_what_is_missing() {
         let d = Kind::Disk;
-        let line = vec![entry("big", T0, &[(d, 50)]), entry("small", T0 + 1, &[(d, 30)])];
+        let line = vec![
+            entry("big", T0, &[(d, 50)]),
+            entry("small", T0 + 1, &[(d, 30)]),
+        ];
         let v = decide(&line, &disk(10), T0 + PASS_SECS);
         assert_eq!(
             v[0].1,
@@ -462,9 +488,16 @@ mod tests {
         );
         let stopped = BTreeMap::from([(d, Err("x cannot be read".to_owned()))]);
         let v = decide(&line[1..], &stopped, T0);
-        assert!(matches!(&v[0].1, Verdict::Wait(Reason::Stopped { why, .. }) if why == "x cannot be read"));
+        assert!(
+            matches!(&v[0].1, Verdict::Wait(Reason::Stopped { why, .. }) if why == "x cannot be read")
+        );
         assert_eq!(
-            Reason::Short { kind: d, need: 5, left: 2 }.to_string(),
+            Reason::Short {
+                kind: d,
+                need: 5,
+                left: 2
+            }
+            .to_string(),
             "needs 5 of disk, 2 is left"
         );
     }
@@ -473,10 +506,16 @@ mod tests {
     fn a_need_of_two_kinds_fits_only_when_both_do() {
         let (d, m) = (Kind::Disk, Kind::Memory);
         let room = BTreeMap::from([(d, Ok(10)), (m, Ok(2))]);
-        let line = vec![entry("a", T0, &[(d, 5), (m, 3)]), entry("b", T0 + 1, &[(d, 8), (m, 1)])];
+        let line = vec![
+            entry("a", T0, &[(d, 5), (m, 3)]),
+            entry("b", T0 + 1, &[(d, 8), (m, 1)]),
+        ];
         assert_eq!(granted(&decide(&line, &room, T0)), vec!["b"]);
         // Past its pass time `a` holds both kinds, not only the short one.
-        assert_eq!(granted(&decide(&line, &room, T0 + PASS_SECS)), Vec::<&str>::new());
+        assert_eq!(
+            granted(&decide(&line, &room, T0 + PASS_SECS)),
+            Vec::<&str>::new()
+        );
     }
 
     #[test]
@@ -518,7 +557,11 @@ mod tests {
         // 100 waiters of 1 to 7 units on 200 units, each deciding in turn
         // under one lock, as if at once: the promises never pass the room.
         let free = 200u64;
-        let promised = Arc::new(Mutex::new((Vec::<Entry>::new(), 0u64, Vec::<String>::new())));
+        let promised = Arc::new(Mutex::new((
+            Vec::<Entry>::new(),
+            0u64,
+            Vec::<String>::new(),
+        )));
         let threads: Vec<_> = (0..100)
             .map(|i| {
                 let p = Arc::clone(&promised);
@@ -541,6 +584,6 @@ mod tests {
         }
         let s = promised.lock().unwrap();
         assert!(s.1 <= free, "promised {} of {free}", s.1);
-        assert!(!s.2.is_empty());
+        assert_ne!(s.2, Vec::<String>::new());
     }
 }
