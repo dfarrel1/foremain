@@ -627,7 +627,7 @@ pub const COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         name: "leaf",
         area: Area::Phone,
-        about: "Pages an agent makes and a person answers on any device; the answer returns as a typed event (docs/foreleaf.md)",
+        about: "Pages an agent makes and a person answers on any device; the answer returns as a typed event (docs/leaf-errors.md)",
         verbs: leaf_cmd::BUILT,
         command: |_| leaf_cmd::command(),
         run: |m, _, _| Code::Process(leaf_cmd::run(m)),
@@ -977,8 +977,31 @@ pub fn run_with(args: Vec<OsString>, ctx: &repo::Ctx, io: &mut repo::Io<'_>) -> 
     }
 }
 
+/// The verb a group runs when it is named alone: the one that lists or
+/// reports, never one that writes. A group not named here still asks for
+/// its verb.
+pub const LISTING_VERBS: &[(&str, &str)] = &[
+    ("asks", "list"),
+    ("closeout", "check"),
+    ("config", "show"),
+    ("fleet", "status"),
+    ("lane", "list"),
+    ("scratch", "report"),
+];
+
+/// `args` with the listing verb added when they are a group alone.
+fn with_listing_verb(mut args: Vec<OsString>) -> Vec<OsString> {
+    if args.len() == 2
+        && let Some(group) = args[1].to_str()
+        && let Some((_, verb)) = LISTING_VERBS.iter().find(|(g, _)| *g == group)
+    {
+        args.push(OsString::from(*verb));
+    }
+    args
+}
+
 fn run_inner(args: Vec<OsString>, ctx: &repo::Ctx, io: &mut repo::Io<'_>) -> Code {
-    let matches = match command().try_get_matches_from(args) {
+    let matches = match command().try_get_matches_from(with_listing_verb(args)) {
         Ok(m) => m,
         Err(e) => {
             // Help and version go to standard output; usage errors to standard error.

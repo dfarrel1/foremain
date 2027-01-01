@@ -190,13 +190,17 @@ pub fn gather_at_hand(ctx: &Ctx, cfg: &Config) -> Result<Gathered, String> {
     Ok(g)
 }
 
+/// What `status efforts` and `ask` say when no efforts file is named.
+const EFFORTS_UNSET: &str = "status.efforts is not set in the user config
+  why: the board is read from the efforts file that setting names
+  fix: add these two lines to the user config (`foremain doctor` prints its path):
+    status:
+      efforts: <path of the efforts file>";
+
 /// The efforts file's rows, and the repositories whose pull requests count.
 fn gather_rows(cfg: &Config, ctx: &Ctx) -> Result<Gathered, String> {
     let Some(path) = cfg.efforts.as_deref() else {
-        return Err(
-            "status.efforts is not set in the user config: name the efforts file (design 50)"
-                .into(),
-        );
+        return Err(EFFORTS_UNSET.into());
     };
     let path = std::path::PathBuf::from(
         foremain_core::path::expand_tilde(path, ctx.home.to_str())

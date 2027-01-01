@@ -68,7 +68,7 @@ fn arg(p: &foremain_leaf::verbs::Param) -> Arg {
 /// The `leaf` command, built from the verb list (`foremain_leaf::verbs`).
 pub fn command() -> Command {
     let mut c = Command::new("leaf")
-        .about("Pages an agent makes and a person answers on any device; the answer returns as a typed event (docs/foreleaf.md)")
+        .about("Pages an agent makes and a person answers on any device; the answer returns as a typed event (docs/leaf-errors.md)")
         .subcommand_required(true);
     for v in foremain_leaf::verbs::VERBS {
         let mut sub = Command::new(v.name).about(v.about);
