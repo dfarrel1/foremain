@@ -151,8 +151,11 @@ pub struct Capacity {
     pub slots: u32,
     /// Lanes it holds now: its unexpired leases.
     pub lanes: u32,
-    /// Free disk under its home directory, GiB.
+    /// Free disk under its home directory, GiB; 0 when it was not read.
     pub free_disk_gib: u64,
+    /// Its free disk could not be read.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub disk_unread: bool,
     /// Its headroom is critical: load, memory or disk (30.8).
     pub critical: bool,
     /// Load over 5 minutes per core.
@@ -957,6 +960,7 @@ mod tests {
             slots,
             lanes,
             free_disk_gib: 100,
+            disk_unread: false,
             critical: false,
             load_per_core: load,
             accounts: vec![AccountRoom {

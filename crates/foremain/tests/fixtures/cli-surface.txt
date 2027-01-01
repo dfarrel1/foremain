@@ -204,6 +204,7 @@ foremain wait pr  json:-  <NUMBER|BRANCH> <until> --remote= --repo= --timeout=
 foremain wait job  json:-  <NAME> --dir= --timeout=
 foremain wait bus  json:-  --from= --topic= --since= --bus= --timeout=
 foremain wait file  json:-  <PATH> --match= --timeout=
+foremain waits  json:json  --format= --keep --json
 foremain usage  json:json  --by= --json
 foremain usage scan  json:json  --json
 foremain retention  json:json  --days= --apply --json

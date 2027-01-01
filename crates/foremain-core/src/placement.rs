@@ -685,6 +685,7 @@ mod tests {
                 slots: cores / 4,
                 lanes: 0,
                 free_disk_gib: 500,
+                disk_unread: false,
                 critical: false,
                 load_per_core: load / f64::from(cores),
                 accounts: accounts

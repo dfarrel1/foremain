@@ -13,9 +13,11 @@ use serde::{Deserialize, Serialize};
 use crate::sessions::ctx::Ctx;
 use crate::sessions::limits::{self, Panes};
 
-/// How long a focus lane sits idle, or the same typed text stays unsent,
-/// before the keeper steps in.
-pub const IDLE_SECS: i64 = 600;
+/// How long a focus lane sits idle before the keeper steps in: the limit of
+/// a lane whose turn ended (design 54.2).
+pub const IDLE_SECS: i64 = 180;
+/// How long the same typed text stays unsent before the keeper asks.
+pub const TYPED_SECS: i64 = 600;
 /// Seconds before the same lane is prompted again.
 pub const AGAIN_SECS: i64 = 1080;
 
@@ -74,7 +76,7 @@ pub fn step(m: &mut Memo, typed: &str, now: i64, mark: &dyn Fn() -> String) -> S
         m.since = now;
     }
     if !typed.is_empty() {
-        if m.asked == typed || now - m.since < IDLE_SECS {
+        if m.asked == typed || now - m.since < TYPED_SECS {
             return Step::Wait;
         }
         typed.clone_into(&mut m.asked);
@@ -315,6 +317,12 @@ mod tests {
     }
 
     #[test]
+    fn an_idle_focus_lane_has_the_limit_of_every_lane_whose_turn_ended() {
+        let turn = foremain_workgraph::waits::Kind::Turn;
+        assert_eq!(turn.limit(), Some(IDLE_SECS));
+    }
+
+    #[test]
     fn an_empty_prompt_is_prompted_once_each_spacing() {
         let mut m = Memo::default();
         assert_eq!(step(&mut m, "", NOW, &same), Step::Prompt);
@@ -330,7 +338,7 @@ mod tests {
         assert_eq!(step(&mut m, "fix the test", NOW + 500, &same), Step::Wait);
         assert_eq!(step(&mut m, "fix the test", NOW + 1000, &same), Step::Wait);
         // Left for 10 minutes: one ask, never Enter, never the prompt on top.
-        let later = NOW + 500 + IDLE_SECS;
+        let later = NOW + 500 + TYPED_SECS;
         assert_eq!(step(&mut m, "fix the test", later, &same), Step::AskTyped);
         for t in [later + 1, later + 5 * AGAIN_SECS] {
             assert_eq!(step(&mut m, "fix the test", t, &same), Step::Wait);
@@ -373,7 +381,7 @@ mod tests {
     fn a_lane_counts_as_idle_only_when_every_session_of_it_is() {
         let rows = [
             row("idle", View::Idle, 700, 1),
-            row("young", View::Idle, 500, 2),
+            row("young", View::Idle, IDLE_SECS - 1, 2),
             row("two", View::Idle, 700, 3),
             row("two", View::Busy, 0, 4),
             row("asks", View::Ask, 700, 5),

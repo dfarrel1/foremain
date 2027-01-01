@@ -55,6 +55,7 @@ foremain forge pr checks  needs <pr>
 foremain forge pr reviews  needs <pr>
 foremain serve status  exit:0  json  schema_version:yes
 foremain audit  exit:0  json  schema_version:no
+foremain waits  exit:0  json  schema_version:yes
 foremain usage  exit:0  json  schema_version:yes
 foremain usage scan  exit:0  json  schema_version:yes
 foremain retention  exit:0  not-json  schema_version:no

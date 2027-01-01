@@ -33,6 +33,7 @@ pub mod reconcile;
 pub mod signals;
 pub mod surprise;
 pub mod validate;
+pub mod waits;
 
 use std::collections::BTreeMap;
 

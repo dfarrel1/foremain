@@ -70,6 +70,9 @@
     },
     "wait_in_turn": {
       "description": "Hook: the wait-in-turn guard."
+    },
+    "waits": {
+      "description": "Waits: whether the record is kept and who is told of a wait."
     }
   }
 }

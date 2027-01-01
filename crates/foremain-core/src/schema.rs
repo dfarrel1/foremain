@@ -120,11 +120,13 @@ pub enum Output {
     Usage,
     /// `foremain usage scan --json`.
     UsageScan,
+    /// `foremain waits --json`.
+    Waits,
 }
 
 impl Output {
     /// Every listed output.
-    pub const ALL: [Self; 21] = [
+    pub const ALL: [Self; 22] = [
         Self::BusStatus,
         Self::CodeClaims,
         Self::EffortAsk,
@@ -146,6 +148,7 @@ impl Output {
         Self::TrackStatus,
         Self::Usage,
         Self::UsageScan,
+        Self::Waits,
     ];
 
     /// The format's name, unique among outputs and [`Versioned`] schemas.
@@ -171,6 +174,7 @@ impl Output {
             Self::StatusEfforts => "status-efforts",
             Self::TrackStatus => "track-status",
             Self::Usage => "usage",
+            Self::Waits => "waits",
             Self::UsageScan => "usage-scan",
         }
     }
@@ -198,6 +202,7 @@ impl Output {
             | Self::StatusEfforts
             | Self::TrackStatus
             | Self::Usage
+            | Self::Waits
             | Self::UsageScan => 1,
         }
     }
