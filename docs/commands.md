@@ -8,7 +8,7 @@ Every command `foremain` 0.1.0 answers, grouped by area. `foremain <command> --h
 | Tracks | `foremain track start\|status\|stop\|pickup\|update\|release\|list\|commit\|lint\|whoami\|check-stale` |
 | Bus | `foremain bus post\|read\|tail\|ack\|cursor\|mcp\|...`, the `abusd` daemon |
 | Sessions | `foremain top`, `lens`, `map`, `asks raise\|list\|answer\|dismiss`, `sessions scan\|open\|name\|publish\|keeper\|overwatch\|handoff` |
-| Tools | `foremain worktree reap`, `closeout check`, `next-id`, `coldstart leave\|check\|show\|clear`, `room list\|take`, `scratch sweep\|watch\|report`, `pr overlap`, `memory seed\|budget` |
+| Tools | `foremain worktree reap`, `closeout check`, `next-id`, `coldstart leave\|check\|show\|clear`, `room list\|take\|end`, `scratch sweep\|watch\|report`, `pr overlap`, `memory seed\|budget` |
 | Audit | `foremain audit [--since 7d] [--json] [--explain]`: a receipt of the time and money agents spent on waste foremAIn removes, read from Claude Code, Codex and pi logs on this computer; read-only, no network ([design 35](design.md)) |
 | Repo and CI | `foremain doctor`, `adopt`, `config get\|show\|migrate`, `ci no-personal\|track-lint\|instructions-size\|agent-refs` |
 | Peripheral awareness (written) | `foremain peripheral fingerprint` (alias `foremain context`): what sessions on this machine start with (instructions, memory, skills, plugins, hooks, MCP servers, model, effort, harness versions), as JSON |

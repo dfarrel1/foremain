@@ -385,7 +385,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         name: "room",
         area: Area::Tools,
         about: "Who holds the disk: the largest folders and their leases",
-        verbs: &["list", "take"],
+        verbs: &["list", "take", "end"],
         command: verbs_command,
         run: |m, ctx, io| tools_run("room", m, ctx, io),
     },

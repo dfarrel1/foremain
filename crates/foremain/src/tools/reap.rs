@@ -51,7 +51,7 @@ fn flag(name: &'static str, help: &'static str) -> Arg {
         .help(help)
 }
 
-struct Remotes {
+pub(super) struct Remotes {
     trunk: String,
     names: Vec<String>,
     /// Remotes whose trunk was fetched and has a ref.
@@ -62,7 +62,7 @@ struct Remotes {
     forges: Vec<(String, Box<dyn foremain_forge::Forge>)>,
 }
 
-fn gather_remotes(repo: &Repo, vars: &foremain_sys::ctx::Vars) -> Remotes {
+pub(super) fn gather_remotes(repo: &Repo, vars: &foremain_sys::ctx::Vars) -> Remotes {
     let net = net_timeout(vars);
     let trunk = repo.trunk();
     let names = repo.remotes();
@@ -99,7 +99,7 @@ fn gather_remotes(repo: &Repo, vars: &foremain_sys::ctx::Vars) -> Remotes {
     }
 }
 
-fn branch_merge(repo: &Repo, rm: &Remotes, branch: &str) -> MergeState {
+pub(super) fn branch_merge(repo: &Repo, rm: &Remotes, branch: &str) -> MergeState {
     let mut best: Option<(usize, String)> = None;
     let mut problems = rm.problems.clone();
     for r in &rm.usable {

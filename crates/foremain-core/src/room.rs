@@ -173,7 +173,7 @@ pub struct Clock {
     pub wall: i64,
     /// Seconds since boot.
     pub uptime: i64,
-    /// The boot.
+    /// The boot; empty when it could not be read.
     pub boot: String,
 }
 
@@ -204,6 +204,31 @@ pub struct Tree {
     pub used_from_outside: Result<Vec<String>, String>,
 }
 
+/// What the process table says about one folder.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Processes {
+    /// Processes with a file, a mapped file or their current directory
+    /// inside.
+    pub using: Vec<String>,
+    /// Processes of the keeper's user that could not be read.
+    pub unread: Vec<String>,
+    /// The same, of programs [`uses_no_folder`] names.
+    pub passed_over: Vec<String>,
+    /// How many processes of other users could not be read.
+    pub others_unread: usize,
+}
+
+/// Whether a program hides its open files from its own user and works in no
+/// folder of a job: the agents that hold keys, and what a login leaves
+/// running. `args` is its command line.
+pub fn uses_no_folder(name: &str, args: &str) -> bool {
+    match name {
+        "ssh-agent" | "gpg-agent" | "(sd-pam)" | "sshd" | "sshd-session" => true,
+        "systemd" => args.split_whitespace().any(|a| a == "--user"),
+        _ => false,
+    }
+}
+
 /// Everything read about a leased folder.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Facts {
@@ -221,8 +246,9 @@ pub struct Facts {
     pub merge: MergeState,
     /// The commit that branch points to now, or why it could not be read.
     pub tip: Result<String, String>,
-    /// Whether a merged branch ever had a commit of its own, or why that
-    /// could not be read. One that only followed the trunk had none.
+    /// Whether a commit was made on a merged branch after the lease was
+    /// taken, or why that could not be read. One that only followed the
+    /// trunk or the branch it was begun on had none.
     pub own_commit: Result<bool, String>,
     /// The folder's identity, or why it could not be read.
     pub identity: Result<Identity, String>,
@@ -232,12 +258,13 @@ pub struct Facts {
     pub mounts_inside: Result<Vec<String>, String>,
     /// Who holds the lease's lock, or why it could not be tried.
     pub lock: Result<Option<String>, String>,
-    /// Processes with a file or their current directory inside, or why they
-    /// could not all be read.
-    pub open: Result<Vec<String>, String>,
+    /// Who has a file open inside, or why there is no process table.
+    pub open: Result<Processes, String>,
     /// Containers that mount the folder, a part of it or a folder above it,
     /// or why they could not be read.
     pub containers: Result<Vec<String>, String>,
+    /// Other leased folders inside this one.
+    pub leased_inside: Vec<String>,
     /// The git trees inside, or why the folder could not be searched.
     pub trees: Result<Vec<Tree>, String>,
     /// Links inside that lead out of the folder.
@@ -294,6 +321,11 @@ fn end_of(l: &Lease, f: &Facts) -> End {
     match &l.until {
         Until::Keep => End::NotYet(format!("kept: {}", l.why)),
         Until::Job { pid, start, boot } => {
+            if f.now.boot.is_empty() {
+                return End::Unknown(format!(
+                    "could not see whether job {pid} runs (the boot id cannot be read)"
+                ));
+            }
             if *boot != f.now.boot {
                 return End::Come(format!("job {pid} ran before the last restart"));
             }
@@ -320,7 +352,7 @@ fn end_of(l: &Lease, f: &Facts) -> End {
                     )),
                     (Ok(_), Ok(true)) => merged(),
                     (Ok(_), Ok(false)) => End::NotYet(format!(
-                        "{branch} only followed the trunk and never had a commit of its own"
+                        "{branch} only followed other branches and never had a commit of its own"
                     )),
                     (Err(e), _) => {
                         End::Unknown(format!("could not see where {branch} points ({e})"))
@@ -407,16 +439,59 @@ fn unused(l: &Lease, f: &Facts, x: &mut Findings) {
         Ok(Some(who)) => x.stays.push(format!("{who} holds its lock")),
         Err(e) => x.stays.push(format!("could not try its lock ({e})")),
     }
-    x.none_of(
-        &f.open,
-        "processes with a file open inside",
-        "no process has a file open inside",
-    );
+    unopened(&f.open, x);
     x.none_of(
         &f.containers,
         "containers that mount it",
         "no container mounts it",
     );
+    if !f.leased_inside.is_empty() {
+        x.stays.push(format!(
+            "other leased folders lie inside: {}",
+            some(&f.leased_inside)
+        ));
+    }
+}
+
+/// The proof that no process has a file open inside, with who was not read.
+fn unopened(open: &Result<Processes, String>, x: &mut Findings) {
+    let p = match open {
+        Ok(p) => p,
+        Err(e) => {
+            x.stays.push(format!(
+                "could not check for processes with a file open inside ({e})"
+            ));
+            return;
+        }
+    };
+    if !p.using.is_empty() {
+        x.stays.push(format!(
+            "processes with a file open inside: {}",
+            some(&p.using)
+        ));
+    }
+    if !p.unread.is_empty() {
+        x.stays.push(format!(
+            "processes of this user that cannot be read: {}",
+            some(&p.unread)
+        ));
+    }
+    if p.using.is_empty() && p.unread.is_empty() {
+        let mut s = "no process that can be read has a file open inside".to_owned();
+        if !p.passed_over.is_empty() {
+            s.push_str(&format!(
+                "; not read, and known to use no folder: {}",
+                p.passed_over.join(", ")
+            ));
+        }
+        if p.others_unread > 0 {
+            s.push_str(&format!(
+                "; {} process(es) of other users could not be read",
+                p.others_unread
+            ));
+        }
+        x.proofs.push(s);
+    }
 }
 
 /// The proofs that git has everything the folder's trees hold.
@@ -521,7 +596,7 @@ pub fn may_still_write(l: &Lease, f: &Facts) -> bool {
     let none = |r: &Result<Vec<String>, String>| r.as_ref().is_ok_and(Vec::is_empty);
     !(matches!(end_of(l, f), End::Come(_))
         && f.lock == Ok(None)
-        && none(&f.open)
+        && (f.open.as_ref()).is_ok_and(|p| p.using.is_empty() && p.unread.is_empty())
         && none(&f.containers))
 }
 
@@ -640,8 +715,9 @@ mod tests {
             real_path: "/work/tests-7".into(),
             mounts_inside: Ok(vec![]),
             lock: Ok(None),
-            open: Ok(vec![]),
+            open: Ok(Processes::default()),
             containers: Ok(vec![]),
+            leased_inside: vec![],
             trees: Ok(vec![tree()]),
             links_out: 0,
         }
@@ -657,6 +733,13 @@ mod tests {
         let mut t = tree();
         change(&mut t);
         with(|f| f.trees = Ok(vec![tree(), t]))
+    }
+
+    fn used_by(who: &[&str]) -> Processes {
+        Processes {
+            using: who.iter().map(|s| (*s).to_owned()).collect(),
+            ..Processes::default()
+        }
     }
 
     fn no() -> String {
@@ -718,7 +801,7 @@ mod tests {
             ),
             (
                 "open file",
-                with(|f| f.open = Ok(vec!["9 tail".into()])),
+                with(|f| f.open = Ok(used_by(&["9 tail"]))),
                 "file open inside: 9 tail",
             ),
             (
@@ -818,7 +901,7 @@ mod tests {
     fn every_reason_is_listed() {
         let f = with(|f| {
             f.lock = Ok(Some("pid 9".into()));
-            f.open = Ok((1..=5).map(|n| format!("{n} sh")).collect());
+            f.open = Ok(used_by(&["1 sh", "2 sh", "3 sh", "4 sh", "5 sh"]));
         });
         assert_eq!(
             decide(Some(&Ok(lease(job()))), &f),
@@ -873,6 +956,57 @@ mod tests {
             };
             assert_eq!(got, want, "{at_lease} {commits} {tip:?} {own:?}");
         }
+    }
+
+    #[test]
+    fn only_named_programs_may_stay_unread() {
+        for (name, args, want) in [
+            ("ssh-agent", "ssh-agent -s", true),
+            ("gpg-agent", "gpg-agent --supervised", true),
+            ("(sd-pam)", "(sd-pam)", true),
+            ("sshd-session", "sshd-session: a@pts/1", true),
+            ("systemd", "/usr/lib/systemd/systemd --user", true),
+            ("systemd", "/usr/lib/systemd/systemd", false),
+            ("sftp-server", "/usr/lib/openssh/sftp-server", false),
+            ("ssh-agent2", "", false),
+        ] {
+            assert_eq!(uses_no_folder(name, args), want, "{name} {args}");
+        }
+        let seen = |unread: &[&str]| {
+            with(|f| {
+                f.open = Ok(Processes {
+                    unread: unread.iter().map(|s| (*s).to_owned()).collect(),
+                    passed_over: vec!["ssh-agent (12)".into()],
+                    others_unread: 7,
+                    ..Processes::default()
+                });
+            })
+        };
+        let Decision::End { proofs } = decide(Some(&Ok(lease(job()))), &seen(&[])) else {
+            panic!("a named program blocks");
+        };
+        let all = proofs.join("\n");
+        assert!(all.contains("ssh-agent (12)"), "{all}");
+        assert!(all.contains("7 process(es) of other users"), "{all}");
+        let Decision::Stays { because } = decide(Some(&Ok(lease(job()))), &seen(&["editor (9)"]))
+        else {
+            panic!("an unread process does not block");
+        };
+        assert!(because[0].contains("editor (9)"), "{because:?}");
+    }
+
+    #[test]
+    fn without_the_boot_id_no_job_reads_as_gone() {
+        let f = with(|f| f.now.boot = String::new());
+        let d = decide(Some(&Ok(lease(job()))), &f);
+        assert!(matches!(d, Decision::Stays { .. }), "{d:?}");
+    }
+
+    #[test]
+    fn a_leased_folder_inside_holds_the_outer_one() {
+        let f = with(|f| f.leased_inside = vec!["/work/tests-7/in (lease in)".into()]);
+        let d = decide(Some(&Ok(lease(job()))), &f);
+        assert!(matches!(d, Decision::Stays { .. }), "{d:?}");
     }
 
     #[test]
@@ -959,7 +1093,7 @@ mod tests {
         let half = with_tree(|t| t.files_only_here = Ok(vec!["gone.rs".into()]));
         let d = decide(Some(&Ok(l.clone())), &half);
         assert!(matches!(d, Decision::End { .. }), "{d:?}");
-        let used = with(|f| f.open = Ok(vec!["9 sh".into()]));
+        let used = with(|f| f.open = Ok(used_by(&["9 sh"])));
         let d = decide(Some(&Ok(l)), &used);
         assert!(matches!(d, Decision::Stays { .. }), "{d:?}");
     }

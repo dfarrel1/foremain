@@ -5067,7 +5067,7 @@ Each step is one pull request with its tests.
 
 ## 52. Room: leases for disk
 
-**Status:** written: the lease, the decision and the promised room in `crates/foremain-core/src/room.rs`, with table tests; `foremain room list` (`crates/foremain/src/tools/room.rs`), which only reads; and `foremain room take` and the lease of a lane's checkout (`room/take.rs`). Designed, not built: everything that gathers the proofs, removes a folder, changes placement or adds to the heartbeat (52.8).
+**Status:** written: the lease, the decision and the promised room in `crates/foremain-core/src/room.rs`, with table tests; `foremain room list` (`crates/foremain/src/tools/room.rs`), which only reads; and `foremain room take` and the lease of a lane's checkout (`room/take.rs`); and `foremain room end --dry-run` (`room/end.rs`). Designed, not built: everything that removes a folder, changes placement or adds to the heartbeat (52.8).
 
 A machine fills up because nobody knows who made a folder and when it may go. Placement (48) reads free disk and refuses a full machine, but refusing makes no room. So room on disk is leased as a lane is: whoever takes a folder says who they are, how much they will write and what ends it. When that end comes the keeper removes the folder, after proving that nothing is lost.
 
@@ -5095,7 +5095,7 @@ A lease is one JSON file (`room-lease.v1`), `${XDG_STATE_HOME}/foremain/room/lea
 | end | the lease's end has come and every proof of 52.3 holds; the answer lists the proofs |
 | stays | the end has come, or cannot be judged, and a proof is missing; the answer lists every reason |
 
-A new branch has no commit the trunk lacks, so git calls it merged. A branch that had no commit of its own when leased therefore counts as merged only once it has moved and had one: a merged pull request at its tip, a tip off the trunk's first-parent line, or a commit in the branch's own log. One that only followed the trunk is kept. A branch leased with commits of its own counts as merged when they are, whether it moved or not.
+A new branch has no commit the trunk lacks, so git calls it merged. A branch that had no commit of its own when leased therefore counts as merged only once it has moved and had one: a merged pull request at its tip, or a commit in the branch's own log after the lease was taken. One that only followed the trunk, or the branch it was begun on, is kept, and commits of another branch are not its own when it is leased either. A branch leased with commits of its own counts as merged when they are, whether it moved or not.
 
 A folder without a lease always stays. It is listed and never removed, whatever its age.
 
@@ -5109,13 +5109,13 @@ Each proof is a fact somebody read. A fact that could not be read counts against
 | It is the leased folder | the device, inode or user differs from the lease, or the user is not the keeper's own |
 | It is where the lease says | the path runs through a link, or another file system is mounted inside |
 | Nobody holds it | a process holds the lease's lock file (`flock`, which the kernel releases when the holder dies) |
-| Nobody uses it | a process has an open file, a mapped file or its current directory inside, or a process of the keeper's own user cannot be read. How many processes of other users could not be read stands in the proof |
+| Nobody uses it | a process has an open file, a mapped file or its current directory inside, or a process of the keeper's own user cannot be read. One in another mount namespace counts as read only when every file it has open is the same file under the same path here. Unread processes of a few programs that use no job's folder (`ssh-agent`, `gpg-agent`, `(sd-pam)`, `sshd`, `sshd-session`, `systemd --user`) are named in the proof and do not count. How many processes of other users could not be read stands in the proof |
 | No container has it | a running or stopped container mounts the folder, a part of it or a folder above it |
-| Git has every file | a tree in it has a changed, untracked or ignored file. An ignored file may go only under a folder with a `CACHEDIR.TAG` |
-| Git has every commit | a commit of any branch, stash or detached head is on no remote, compared with the tips `git ls-remote` reports at that moment. A remote that lies inside the folder does not count. A worktree whose repository is outside the folder can lose only a detached head |
-| Nothing leans on it | a worktree outside the folder uses a repository inside it, or another leased folder lies inside |
+| Git has every file | a tree in it has a changed, untracked or ignored file, or the folder lies inside a checkout and the nearest one around it lacks a file of the folder. An ignored file may go only under a folder with a `CACHEDIR.TAG`. A folder on another device is not searched and counts as not read |
+| Git has every commit | a commit of any branch, stash or detached head is on no remote, compared with the tips `git ls-remote` reports at that moment. A remote that lies inside this or another leased folder does not count. A worktree whose repository is outside the folder can lose only a detached head |
+| Nothing leans on it | a worktree outside the folder uses a repository inside it, or another leased folder lies inside. A lease that cannot be read still holds the folder it names; one that names none holds every other folder |
 
-**Status:** `room::decide` weighs these facts (written). Gathering them, the count of unread processes, the check for a leased folder inside and `foremain room end --dry-run`, which prints keep, end or stays with every reason for each lease and writes no lease and removes nothing, are designed, not built.
+**Status:** written: `foremain room end --dry-run` (`room/end.rs`) reads these facts and prints keep, end or stays with every reason for each lease. It runs `git fetch` in the lease's repository, writes no lease and removes nothing, and without `--dry-run` it is refused. Until the keeper records its last look, `days` has only the system's word and the lease's start to check the clock with (52.4). Designed, not built: removing a folder.
 
 Without `/proc`, whether a job runs and who has a file open read as unknown, never as gone, so the folder stays. A clone made with `git clone --shared` from a leased folder borrows its objects and leaves no mark there, so it cannot be detected: nobody makes one from a leased folder.
 

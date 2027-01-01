@@ -10,6 +10,9 @@
 lease: who holds it, how much it will take and what ends it (design 52.1). A lane's checkout takes a lease when the lane starts: 5 GiB until its
 branch is merged; a lane without a branch keeps its folder. A lease that cannot be written is a warning.
 
+`foremain room end --dry-run` says for each lease whether its folder could go: keep, end or stays, with every reason. It
+runs `git fetch` in the lease's repository, writes no lease and removes nothing; without `--dry-run` it is refused.
+
 `foremain status efforts` shows a program's efforts from its efforts file (`status.efforts` in the user config),
 grouped focus, open, parked and complete, by priority. Each row's status is derived from its owner lane's session, the
 bus posts and the pull requests its pattern names, never from notes in the file; each shows when it last moved and
