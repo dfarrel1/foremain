@@ -1155,6 +1155,22 @@ mod tests {
     }
 
     #[test]
+    fn a_full_temp_folder_in_memory_makes_the_machine_critical() {
+        use foremain_core::peripheral_resources::{Resources, parse_df};
+        let at = |free: u64| {
+            let r = Resources {
+                disks: parse_df(&format!(
+                    "h\n/dev/sda1 1000 100 900 10% /\ntmpfs 1000 {} {free} 9% /tmp\n",
+                    1000 - free
+                )),
+                ..Resources::default()
+            };
+            capacity_of(&r, Path::new("/srv/a"), None, 0, Vec::new()).critical
+        };
+        assert!(at(20) && !at(500));
+    }
+
+    #[test]
     fn capacity_reads_the_disk_under_home_and_a_quarter_of_the_cores() {
         use foremain_core::peripheral_resources::{Disk, Resources};
         let disk = |mount: &str, gib: u64| Disk {

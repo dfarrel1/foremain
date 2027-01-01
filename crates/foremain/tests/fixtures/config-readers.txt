@@ -95,6 +95,7 @@ placement, machine  (hook::placement::config)
             "cargo build",
             "docker build",
         ],
+        light: [],
     },
     Some(
         "host-a",
@@ -224,6 +225,7 @@ placement, machine  (hook::placement::config)
     Config {
         roles: [],
         heavy: [],
+        light: [],
     },
     None,
 )
@@ -297,6 +299,7 @@ placement, machine  (hook::placement::config)
     Config {
         roles: [],
         heavy: [],
+        light: [],
     },
     None,
 )

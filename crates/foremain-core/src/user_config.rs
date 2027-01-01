@@ -25,6 +25,10 @@ pub const SECTIONS: &[(&str, &str)] = &[
         "dag: what work shares, and how waits are observed",
     ),
     ("dag", "dag: the work graph's sources and approvals"),
+    (
+        "disk",
+        "disk care: what is garbage, and whether the keeper cleans it",
+    ),
     ("fleet", "fleet: the store, heartbeats and failover"),
     ("fun", "fun: the highest tier shown"),
     (
@@ -88,6 +92,9 @@ pub struct UserConfigFile {
     /// Dag: the work graph's sources and approvals.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dag: Option<serde_json::Value>,
+    /// Disk care: what is garbage, and whether the keeper cleans it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub disk: Option<serde_json::Value>,
     /// Fleet: the store, heartbeats and failover.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fleet: Option<serde_json::Value>,

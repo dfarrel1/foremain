@@ -73,6 +73,8 @@ pub enum SweepAction {
     KeepLive,
     /// Active within the threshold.
     KeepActive,
+    /// It holds git work found nowhere else, or could not be read.
+    KeepUnsaved,
 }
 
 /// One decision.
@@ -82,6 +84,9 @@ pub struct SweepRow {
     pub dir: SessionDir,
     /// The decision.
     pub action: SweepAction,
+    /// What would be lost, for [`SweepAction::KeepUnsaved`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
 }
 
 /// Decide a sweep.
@@ -105,6 +110,7 @@ pub fn decide_sweep(
             SweepRow {
                 dir: d.clone(),
                 action,
+                why: None,
             }
         })
         .collect()

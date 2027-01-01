@@ -27,6 +27,25 @@ The keeper of a machine says early that its disk will soon be too full: when, at
 free disk falls below the largest ask of the day within 90 minutes, and once more when such an ask is refused. The line
 names the three largest folders without a lease. Asks are the `--gib` of `foremain room take` (design 52.9).
 
+`foremain job run --any -- <command>` runs a command on whichever of your machines has the most room and returns its
+output and exit code; `--on <machine>` names one. It sends the committed tree, or `--send <folder>`, over plain SSH, and
+says why each other machine was passed over. Machines are those with the role `build` under `placement.roles`; foremAIn
+need not be installed on them. A job goes on when the connection drops: `foremain job list`, `logs`, `stop` and `get`
+(design 23.19).
+
+`guard.build-placement` knows more heavy work than cargo: test suites, bundlers and app builds, video, picture and
+sound work, headless browsers, Python with a model library, and searches of the whole home folder. On a computer marked
+`interactive` it refuses them with the `foremain job run --any -- ...` line to use instead of an `ssh` line.
+`xcodebuild` runs, with a line saying that only a Mac can do
+it. `placement.light` in the user config lists commands that always pass, and an override with its reason is logged as
+`guard.override` in the audit log (design 30.9).
+
+`foremain scratch clean` lists the garbage on a computer (temp folders browsers and build tools left, finished sessions'
+temp folders, unused cargo target folders, package caches, docker build cache, untagged images, unnamed volumes) and what
+it keeps and why; `--apply` removes the garbage and logs each removal. Folders holding uncommitted or unpushed git work,
+or in use, are never removed. With `disk.clean: on` in the user config the keeper does this when a disk runs low (design
+30.10). The resource warnings now cover a `/tmp` kept in memory.
+
 `foremain status efforts` shows a program's efforts from its efforts file (`status.efforts` in the user config),
 grouped focus, open, parked and complete, by priority. Each row's status is derived from its owner lane's session, the
 bus posts and the pull requests its pattern names, never from notes in the file; each shows when it last moved and

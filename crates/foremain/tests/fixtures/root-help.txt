@@ -52,6 +52,7 @@ Tools:
   prose        Advisory scan of a draft for phrases and references a cold reader cannot use
   fun          Draw a card; check flashcards against their source docs
   loop         The keep/discard loop
+  job          Run a command on whichever of your machines has room, and get its output and exit code back
   review       Read-only review of this change in a fresh headless turn; `review inchworm`: the daily doctrine review
   inchworm     The inchworm gate for runs over 30 minutes
   canary       Check the runtime priors catalog against the agent CLIs, tools and layers it describes

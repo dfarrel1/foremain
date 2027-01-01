@@ -397,3 +397,26 @@ fn scratch_report_lists_sessions_largest_first() {
     let v: serde_json::Value = serde_json::from_str(&out.out).unwrap();
     assert_eq!(v["sessions"].as_array().unwrap().len(), 6);
 }
+
+/// A finished session's folder can hold a clone with commits pushed
+/// nowhere: the sweep keeps it and says why.
+#[test]
+fn a_sweep_keeps_unpushed_git_work() {
+    let s = Scratch::new();
+    let work = s.root.join(OLD).join("scratchpad/clone");
+    fs::create_dir_all(&work).unwrap();
+    s.fx.git(&work, &["init", "-q"]);
+    s.fx.commit(&work, "a", "a", "only here");
+    let out = s.run(&["scratch", "sweep", "--apply"]);
+    assert_eq!(out.code, Some(0), "{}", out.all());
+    assert!(work.join("a").exists(), "{}", out.all());
+    assert!(
+        out.out.contains(&format!("kept {OLD}")) && out.out.contains("is on no remote"),
+        "{}",
+        out.all()
+    );
+
+    fs::remove_dir_all(&work).unwrap();
+    s.run(&["scratch", "sweep", "--apply"]);
+    assert!(!s.has(OLD), "with the clone gone it is swept");
+}

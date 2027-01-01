@@ -23,6 +23,7 @@ pub mod code_claims_cmd;
 pub mod config_cmd;
 pub mod converge_cmd;
 pub mod dag;
+pub mod disk_care;
 pub mod doctor;
 pub mod doctor_codex;
 pub mod drive_cmd;
@@ -40,6 +41,8 @@ pub mod hunt_cmd;
 pub mod inchworm_cmd;
 pub mod instructions;
 pub mod issue_cmd;
+pub mod job_cmd;
+pub mod job_remote;
 pub mod lab;
 pub mod lane_cmd;
 pub mod leaf_cmd;
@@ -395,7 +398,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         name: "scratch",
         area: Area::Tools,
         about: "Report and clean session temp space",
-        verbs: &["sweep", "watch", "report"],
+        verbs: &["sweep", "watch", "report", "clean"],
         command: verbs_command,
         run: |m, ctx, io| tools_run("scratch", m, ctx, io),
     },
@@ -565,6 +568,14 @@ pub const COMMANDS: &[CommandSpec] = &[
         verbs: &[],
         command: |_| waits_cmd::command(),
         run: |m, ctx, io| Code::Injected(waits_cmd::run(m, ctx, io)),
+    },
+    CommandSpec {
+        name: "job",
+        area: Area::Tools,
+        about: "Run a command on whichever of your machines has room, and get its output and exit code back",
+        verbs: &["run", "list", "logs", "stop", "get"],
+        command: |_| job_cmd::command(),
+        run: |m, ctx, io| Code::Injected(job_cmd::run(m, ctx, io)),
     },
     CommandSpec {
         name: "usage",

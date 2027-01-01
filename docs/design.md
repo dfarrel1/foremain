@@ -416,6 +416,7 @@ Every subcommand prints `--json` where its output is data. Every refusal prints 
 | `foremain memory seed` / `budget` | Copy missing memory seeds (harnesses with a memory directory); report the memory index size against its cap | `aw-seed-memories`; generic part of a personal `audit.sh` |
 | `foremain room list` | The largest folders with who holds each (section 52) | new |
 | `foremain scratch sweep\|watch\|report` | Report and clean session temp space under section 13's rules | `scratch-sweep` |
+| `foremain scratch clean` | List this computer's garbage and what is kept and why; `--apply` removes the garbage (30.10) | none |
 | `foremain pr overlap` | Predict which open PRs conflict with trunk and each other | `pr-overlap` |
 | `foremain issue take\|release\|list\|check` | One holder per issue, for teammates and their agents (21.5) | New |
 | `foremain prose scan <file>...` | Advisory scan of a draft: phrases from the `unschmuckify` word list, acronyms never spelled out, short codes; always exits 0 | New |
@@ -500,7 +501,7 @@ Handlers live in the core and run for whichever harness the adapter wired. Each 
 | `tool.before` (shell) | `guard.agent-refs`: agent attribution in commit and PR message text only. Also in `commit-msg` | `pretooluse-agent-reference-guard.sh` | Off (`policies.agent_refs: refuse`) |
 | `tool.before` (shell) | `guard.worktree-path`: `git worktree add` into a folder a restart empties (36.4) | none | On |
 | `tool.before` (shell) | `guard.home-root`: a command that would make a new entry directly in the home folder (a cargo build folder by `CARGO_TARGET_DIR` or `--target-dir`, `mkdir`, `git clone`, `git worktree add`, an `-o`/`--out`/`--output` path, a redirection), with the path to use instead; an existing entry, or anything inside one, passes; override `FOREMAIN_ALLOW=home-root FOREMAIN_REASON='<why>'` (30.9) | none | On |
-| `tool.before` (shell) | `guard.build-placement`: `cargo build`, `test`, `check`, `clippy`, `nextest` or `bench`, or a command in `placement.heavy`, on a machine `placement.roles` marks `interactive`, is refused with the `ssh` line for the least-loaded `build` machine; override `FOREMAIN_ALLOW=build-placement FOREMAIN_REASON='<why>'` (30.9) | none | Off until `placement.roles` names machines |
+| `tool.before` (shell) | `guard.build-placement`: heavy work (test suites, builds, bundlers, media work, headless browsers, Python with a model library, a search of the whole home folder, or a command in `placement.heavy`) on a machine `placement.roles` marks `interactive` is refused with the `foremain job run --any -- ...` line to use instead; override `FOREMAIN_ALLOW=build-placement FOREMAIN_REASON='<why>'`, logged (30.9). Written | none | Off until `placement.roles` names machines |
 | `tool.before` (shell) | `guard.links`: a command that opens a link in the person's browser is refused and the link recorded for the links view (37.4); designed | none | Off (`policies.links: route`) |
 | `tool.before` (write, shell) | `guard.issue-claim` (21.5): on a track whose record names an issue someone else holds, refuse file writes, `git commit` and `git push`, naming the holder. `session.start` says so and renews the holder answer in the background | New | On for tracks that name an issue (`policies.issue_check: refuse\|warn\|off`) |
 | `tool.before` (shell) | `guard.inchworm` (written; parity tests on fixture input for Claude Code, Codex CLI, Gemini CLI, Antigravity, pi and Hermes): a command matching a line of the person's stable (`inchworm.stable`; format in `templates/inchworm/stable.example.tsv`: pattern, what, evidence, optional `resubmission`) is refused unless this session's probe record `<inchworm.records>/sessions/<id>/probes.md`, under 45 minutes old, has a `RUN:` line, three or more `PROBE ... -> pass` lines and no `-> FAIL`. A `resubmission` line gates a job submission only when its script's key is in the failure ledger (`inchworm.ledger`), and then needs a `CHANGED:` line and one passing probe. Runs after the safety guards | `inchworm-gate.py` | Off until a stable is configured; off with `FOREMAIN_INCHWORM=off`, `INCHWORM_GATE=off` or a file `OFF` in the records directory |
@@ -703,6 +704,7 @@ The rule is net positive, do no harm: installing foremAIn must never cost a pers
 | Scratch removal at session end | Off | `FOREMAIN_SCRATCH_REMOVE_ON_END=1` |
 | Refusing links opened on the person's screen (37.4) | Off | `policies.links: route` |
 | Stale scratch sweep | Report only; removing another session's dir needs 72 h idle and no live process | `foremain scratch sweep --apply` |
+| Cleaning a low disk of garbage by itself (30.10) | Off; the keeper warns and names the command | `disk.clean: on` in the user config, or `foremain scratch clean --apply` by hand |
 | `worktree reap` | Dry run | `--apply`, then a confirmation |
 | Autonomous worktree permissions | No allowlist; `--autonomous` refuses | `autonomous_allowlist`; an existing local settings file is never overwritten |
 | Container-VM guard, agent-reference guard, tab-title rule | Off | `policies` in the marker |
@@ -1710,7 +1712,7 @@ Defaults follow 13.1: nothing here spends, connects or installs until a person t
 | An agent session on a worker | A session needs the model provider sign-in, and usually push rights; either one on a worker breaks the rule |
 | Any credential on a worker, including short-lived or scoped ones | The rule stays checkable only while it has no exception (23.2) |
 | A scheduler, queue or worker pool | One controller sends jobs to workers it names; `max_jobs` and an explicit `--worker` are all it needs. A queue adds a resident service and a second place where jobs are decided |
-| Choosing a worker automatically | Sending code to another machine and starting a machine that costs money are a person's or a named command's decision |
+| Choosing a worker automatically | Sending code to another machine and starting a machine that costs money are a person's or a named command's decision. The person's own machines are not workers in this sense: `job run --any` chooses among those (23.19) |
 | Provisioning or deleting machines | Creating and destroying cloud resources belongs to the person's own infrastructure tooling; foremAIn checks a machine against its declaration and starts and stops it |
 | Workers on the bus or in a team directory | Bus membership is a machine key and a trust entry: a credential that reaches other machines |
 | Sharing one worker between people | Each person's controller holds the key to their own workers; a shared worker would need an access model this design does not have |
@@ -1801,6 +1803,28 @@ A failed job is fixed before it runs again, and a failure that keeps coming back
 | Seen in `foremain top` | Failed jobs that failed the same way show as one row, `same failure x<N> · <the failure line> · jobs <a, b, …>`, from the queue's repeat records and from jobs with the same failure fingerprint; the summary's stuck list carries each such row | built |
 
 The job runner of this section is not built. The rules above run today in a queue relay in another repository of the maintainer's, which hands jobs to cloud build hosts: it fingerprints failed jobs, refuses an identical resubmission without a reason and an unpushed commit, and warns the submitter and the lead once per repeated failure. `foremain top --queue` reads its folders (`done/<job>/failure-fingerprint`, `failure-tail`, `repeats/<fingerprint>/`), so the grouping above is built against it. The runner takes the same rules, and the same file names, when it is built.
+
+### 23.19 Your own machines: `foremain job run`
+
+Written, and run between three Linux machines. It is separate from the workers above: a machine here belongs to the person, may hold their sign-ins, and is reached with their own SSH configuration. Nothing in 23.2 is claimed for it. foremAIn need not be installed there; the machine needs a POSIX shell, tar, gzip, ps, nice and setsid, so today it is a Linux machine.
+
+`foremain job run --any -- cargo test` runs the command on whichever machine has the most room and returns its output and exit code. The candidates are the machines with the role `build` under `placement.roles` (30.9); the role is the opt-in, and there is no other setting to make. `sessions.routes` gives a machine more than one SSH name, and this computer runs the job without SSH when it has the role itself.
+
+**Choice.** Every candidate is asked at once for its load, memory, free disk and jobs started in the last 5 minutes. `place_job` in the placement rule (48) passes over a machine that does not answer, lacks a tool, has less free disk than `--disk` (`fleet.min_disk_gib` without it) or less free memory than `--memory` (4 GiB without it), or whose load per core reaches its band's `high` (`hunger.band`, `hunger.machine_bands`). The load is the greater of the 1 and 5 minute averages, and a job started in the last 5 minutes counts as 4 cores. The rest are ordered by headroom. The command says which machine it took and why each other one was not. `--on MACHINE` skips the load rule only. When no machine can take the job, nothing is sent.
+
+**What is sent.** The committed tree of `HEAD`, by `git archive`, and the command runs in the same subfolder as here. There is no `.git` folder, no submodule, and no path marked `export-ignore`. Uncommitted changes are refused, because the command would not see them; `--send FOLDER` sends a folder as it is, without the files git ignores, and `--no-files` sends nothing. A file named like a credential (`.env`, `*.pem`, `.ssh/` and the rest of the list in 23.3) is left out and named. File contents are not scanned. No variable, SSH agent or port is forwarded: the command gets the machine's own login PATH, `HOME`, user name, locale and a `TMPDIR` in its folder, and nothing of this computer's environment.
+
+**On the machine.** Each job is a folder, `~/.local/state/foremain/placed-jobs/<id>`. A supervisor in a session of its own runs the command under `nice -n 10`, ends it at `--time` or on `job stop` (TERM, KILL after 10 seconds), packs the `--get` paths, writes the exit code and deletes the files sent. The next job sent removes folders over 7 days old. The record exists only there, so any computer that reaches the machine can use `job list`, `job logs`, `job stop` and `job get`.
+
+**A dropped connection.** Files are sent and unpacked first, and the job is started by a second step that does nothing when repeated, so a command never runs twice. If the first step fails, nothing has run. After the start, the command here only reads the log; it connects again for 10 minutes and goes on from the byte it had.
+
+| Ended | Exit code |
+|---|---|
+| By itself | The command's own |
+| `--time` reached | 3 |
+| `job stop` | The command's own, 143 when TERM ended it |
+| The machine restarted, or the supervisor was killed | 1 |
+| Not started, or the connection did not return in 10 minutes | 1, with the reason on standard error |
 
 ## 24. Token economy
 
@@ -2610,7 +2634,7 @@ Where the rest goes, each in an existing place:
 |---|---|---|
 | History and forecasts as time series | Gauges beside `foremain.bus.peer.age` (26.1), sent by the keeper every 5 minutes; saved query `resource-headroom.sql` (26.5, `foremain otel report --query resource-headroom`) | written |
 | Warnings | Reported like drift: every 5 minutes the keeper compares each reading's level (load, memory, each disk) with its last pass (`${XDG_STATE_HOME}/foremain/peripheral/resource-levels.json`) and posts one bus line (topic `peripheral`, level warn) for those that turned yellow or red, each with its fix; a reading that stays yellow is said once, and again when it turns red. A red one is also an ask to the computer's owner (`foremain asks`, route `self`, 20) | written |
-| Admission and placement | Written for builds on a computer marked interactive (30.9). Designed for the rest: the hook dispatcher refuses a local `cargo` build, and the job runner a job, when the computer is red on load or memory, and names the computer with room (`foremain top`), as other guards refuse with their fix (13); a new session is placed on the computer with the most headroom | designed |
+| Admission and placement | Written for heavy work on a computer marked interactive (30.9). Designed for the rest: the hook dispatcher refuses a local `cargo` build, and the job runner a job, when the computer is red on load or memory, and names the computer with room (`foremain top`), as other guards refuse with their fix (13); a new session is placed on the computer with the most headroom | designed |
 | Declared fixes | Where a fix changes a computer (a build-job cap, a scratch cleanup timer), it is desired state applied by converge (22) | designed |
 
 ### 30.9 Every computer watched, builds placed, the home folder kept
@@ -2627,11 +2651,73 @@ placement:
     laptop: interactive
     build-1: build
   heavy: ['^make\b']   # optional, regexes on one command segment
+  light: ['^pytest tests/unit\b']   # optional, the same: these always pass
 ```
 
-On an `interactive` computer the watch also reads each `build` computer's headroom from its `top --json` (over SSH, as `top` does) into `${XDG_STATE_HOME}/foremain/peripheral/machines.json`, and `guard.build-placement` (9) refuses a heavy command there with `ssh <build machine> 'cd <same folder under ~> && <command>'` for the build computer with the lowest 5-minute load per core read in the last 30 minutes (else the first named). No roles, or no `build` computer: nothing is refused. Written.
+On an `interactive` computer the watch also reads each `build` computer's headroom from its `top --json` (over SSH, as `top` does) into `${XDG_STATE_HOME}/foremain/peripheral/machines.json`; a refusal lists the build computers by the 5-minute load per core read in the last 30 minutes. `guard.build-placement` (9) decides each command there. No roles, or no `build` computer: nothing is refused. Written; `foremain job`, which its refusals name, is 23.19.
+
+| Command | Answer |
+|---|---|
+| Test suites (cargo, pytest, jest, vitest, playwright, go, `npm test` and the like), compilers and bundlers (`npm run build`, webpack, `vite build`, gradle, `cmake --build`), `ffmpeg`, ImageMagick, `sox`, `blender -b`, a browser with `--headless`, and `placement.heavy` | Refused |
+| Python or Node whose code, or the first 64 KiB of its script, imports a model or browser library (torch, transformers, tensorflow, playwright, puppeteer and the like) | Refused |
+| `find`, or a recursive `grep`, `rg`, `ag`, `ack` or `fd`, over the whole home folder or a folder above it, unless limited to two levels | Refused; the answer is the same search in a named folder, since a build computer does not have these files |
+| `xcodebuild`, and `flutter build` for iOS or macOS | Runs, with one line saying that only a Mac can do it |
+| `--version` and `--help`, `ssh`, `foremain job`, `placement.light`, `ffmpeg` that records from or plays on this computer | Runs |
+
+The refusal gives the command with only its heavy part behind `foremain job run --any --`, so a `cd`, git, a pipe or an output file around it stays as written. Where the heavy part needs the shell around it (a variable, a loop, piped input), the whole command goes to `sh -c`, or `bash -c` when it uses what only bash has. An override with a stated reason runs the command and adds a `guard.override` line with the reason to the audit log. `make` is not built in, because its targets differ by repository: declare it in `placement.heavy`. A heavy command inside a shell script is not seen.
 
 **The home folder.** `guard.home-root` (9, on) refuses a command that would make a new entry directly in the home folder, and says where it goes instead: a build folder under the worktree's own `target/` or `~/.cache/cargo-target/<name>`, a folder or file in the session's scratch folder or the worktree, a clone under `~/src/<host>/<owner>/<repo>`. Entries that exist are untouched. Written.
+
+### 30.10 Disk care
+
+`foremain scratch clean` lists the garbage on this computer with its size, and what is kept for the person with the
+reason. `--apply` removes the garbage, checking each thing again just before. With `disk.clean: on` in the user config
+the keeper (and `foremain peripheral resources watch`) does it when a disk is low: less than `free_below` percent free
+(15), or full within a day at the last hour's rate. It works through the kinds below in order and stops once the disk
+has `free_to` percent free (25) and room for a day at that rate. Runs are 10 minutes apart, or an hour when the last one
+could not free enough, and each posts one bus line. On a disk still over 95 percent full after all of them, target folders
+unchanged for 6 hours go too. The list also names garbage used too lately to remove, largest first.
+
+| Kind | What it is | Unchanged for |
+|---|---|---|
+| `leftover` | Temp folders of browsers started for automation, and of go, pip and cargo; empty temp folders | 6 hours; 7 days |
+| `named` | Entries of the temp folder matching `disk.temp` | 1 day |
+| `log` | `*.log` files at the top of the temp folder, rotated ones too | 7 days |
+| `docker-cache` | Docker build cache | 2 days |
+| `image` | Untagged images no container uses | 7 days |
+| `package` | The npm and pip download caches; the go build cache | 14 days; 4 days |
+| `target` | cargo target folders, known by cargo's tag and `.rustc_info.json`, with no file git tracks | 4 days |
+| `session` | Temp folders of sessions with no live process | 3 days |
+| `volume` | Volumes docker named itself, that no container uses, and that are empty or a Postgres folder with no table of its own | 2 days |
+
+A folder is kept, whatever its kind, when any of these holds or cannot be read:
+
+- a git repository anywhere in it has an uncommitted, untracked or unusual ignored file, a stash, a half-done rebase or
+  merge, or a commit (reflog included) that no remote outside the folder has;
+- a running process has its working folder, program or an open or mapped file in it, or names it on its command line;
+- a container mounts it, or a running container can write to a folder above it;
+- a link in a program folder, a service file, the crontab or a shell start-up file points into it;
+- something in it belongs to another user, or another disk is mounted in it;
+- `disk.skip` names it.
+
+An unnamed volume holding anything else is kept, with the names of its databases. Volumes are read through one container
+with no network that mounts them read-only. The list looks through folders for 5 minutes (`--minutes`) and says when that
+was not enough.
+
+Named volumes, temp entries nothing recognises and a system journal over 500 MB (root's) are listed and never removed.
+`foremain scratch sweep --apply` and the removal at session end keep a folder holding git work by the same check. Docker's own refusal to remove what is in
+use is never forced. Each removal is one line in `${XDG_STATE_HOME}/foremain/disk/cleaned.jsonl` (what, kind, size, why),
+written before the removal; when it cannot be written nothing is removed.
+
+```yaml
+disk:
+  clean: on            # default off: warn only
+  free_below: 15
+  free_to: 25
+  skip: [~/experiments]
+  temp: ["one-*"]      # names in the temp folder that are garbage after a day
+  temp_dirs: [/tmp]    # default TMPDIR, else /tmp
+```
 
 ## 31. Capacity awareness
 
