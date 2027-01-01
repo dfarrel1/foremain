@@ -461,6 +461,13 @@ const ROUND_SECS: i64 = 3600;
 /// machine, a round runs as its own process, since reading git's state of
 /// large folders takes minutes. Returns a line for the keeper's log.
 pub fn keeper_pass(ctx: &crate::sessions::ctx::Ctx) -> Option<String> {
+    pass(ctx, start_round)
+}
+
+fn pass(
+    ctx: &crate::sessions::ctx::Ctx,
+    start: impl FnOnce(&Path) -> std::io::Result<u32>,
+) -> Option<String> {
     match config(ctx.user_config()) {
         Err(e) => return Some(format!("room: {e}; no lease is ended")),
         Ok(c) if !c.end => return None,
@@ -476,8 +483,8 @@ pub fn keeper_pass(ctx: &crate::sessions::ctx::Ctx) -> Option<String> {
     {
         return None;
     }
-    let started = common::write_private(&mark, ctx.now.to_string().as_bytes())
-        .and_then(|()| start_round(&ctx.state.join("room/round.log")));
+    let started = crate::hook::state::write_private(&mark, ctx.now.to_string().as_bytes())
+        .and_then(|()| start(&ctx.state.join("room/round.log")));
     Some(match started {
         Ok(pid) => format!("room: a round over {} lease(s) (pid {pid})", leases.len()),
         Err(e) => format!("room: the round did not start: {e}"),
@@ -732,5 +739,59 @@ impl Report<'_> {
                 plain(&b.why)
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use foremain_core::user_config::UserConfig;
+
+    use super::*;
+
+    #[test]
+    fn the_keeper_starts_a_round_once_an_hour_and_only_when_it_is_switched_on() {
+        let t = tempfile::tempdir().unwrap();
+        let started = Cell::new(0);
+        let at = |config: &str, now: i64| {
+            let loaded = crate::user_config::Loaded {
+                path: None,
+                config: Some(UserConfig::parse(config)),
+            };
+            let ctx = crate::sessions::ctx::Ctx {
+                home: t.path().to_path_buf(),
+                state: t.path().join("state"),
+                env: foremain_bus::Env::from_pairs([("HOME", "/nowhere")]),
+                now,
+                machine: "host-a".into(),
+                config: crate::sessions::ctx::SessionsConfig::default(),
+                probe: Box::new(crate::sessions::ctx::System),
+                user_config: std::sync::OnceLock::from(loaded),
+            };
+            pass(&ctx, |_| {
+                started.set(started.get() + 1);
+                Ok(7)
+            })
+        };
+        let on = "room: {end: true}\n";
+        // No lease, no round.
+        assert_eq!(at(on, 10_000), None);
+        let leases = leases_in(&t.path().join("state"));
+        fs::create_dir_all(&leases).unwrap();
+        fs::write(leases.join("one.json"), "half").unwrap();
+        // Off by default, off when it says so, and off when it cannot be read.
+        assert_eq!(at("", 10_000), None);
+        assert_eq!(at("room: {end: false}\n", 10_000), None);
+        let wrong = at("room: {end: true, grace_hours: 0}\n", 10_000).unwrap();
+        assert!(wrong.contains("no lease is ended"), "{wrong}");
+        assert_eq!(started.get(), 0);
+        assert!(at(on, 10_000).unwrap().contains("pid 7"));
+        assert_eq!(at(on, 13_599), None);
+        assert_eq!(started.get(), 1);
+        assert!(at(on, 13_600).is_some());
+        // A clock that went back does not hold it for ever.
+        assert!(at(on, 5_000).is_some());
+        assert_eq!(started.get(), 3);
     }
 }
