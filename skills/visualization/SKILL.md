@@ -1,6 +1,6 @@
 ---
 name: visualization
-description: "Make illustrations, diagrams, figures, charts, and animated or interactive explainers in the style of 3Blue1Brown, to a high, checked standard, in a provided design system or a measured default. Use when asked for a diagram, illustration, figure, chart, graph, infographic, architecture or process picture, timeline, comparison graphic, explainer, animation or explorable demo; when asked to illustrate a document, report, deck or page; when a figure in an existing document looks wrong (overlaps, clipped text, tiny labels, bad dark mode, a PDF that prints badly); and before writing the first line of SVG, figure code or animation code."
+description: "Make illustrations, diagrams, figures, charts, and animated or interactive explainers in the style of 3Blue1Brown, and the sound that goes with them, to a high, checked standard, in a provided design system or a measured default. Use when asked for a diagram, illustration, figure, chart, graph, infographic, architecture or process picture, timeline, comparison graphic, explainer, animation or explorable demo, or any sound, voice or music for one; when asked to illustrate a document, report, deck or page; when a figure in an existing document looks wrong (overlaps, clipped text, tiny labels, bad dark mode, a PDF that prints badly); and before writing the first line of SVG, figure code or animation code."
 ---
 
 # Visualization
@@ -25,6 +25,7 @@ would be unpacked). When it is not, run none of them; instead:
 | 3. Build | Hand-laid SVG with measured text and CSS-variable colors; charts with numbers taken from the data |
 | 4. Gates | Check overlaps, clipped text, text size, contrast in light and dark, and print by hand, by the checklist in `references/critique-loop.md` |
 | 5. Look | Open the page in a browser in light and dark at 900 and 680 px, or render it with the headless browser you have, and look at every view |
+| Sound | Measure by hand with the tools you have (a spectrum and a loudness meter), listen beside the references, and keep the rules of `references/sound.md` |
 
 The rules of every step, and its references, apply either way.
 
@@ -58,6 +59,10 @@ Then pick the form from the question the reader is asking:
 
 Detail and edge cases: `references/form-by-question.md`.
 
+If the work makes any sound (an effect, music, a voice, a room), the sound is decided here too, with a brief of its own
+beside the finding: what it is, what the listener should feel, where it sits, two or three real recordings to measure it
+against, and what it must never be. From here on it goes through every step as the pictures do: `references/sound.md`.
+
 ## 1. Start from the nearest pattern, never a blank canvas
 
 A figure started from scratch typically takes several critique rounds to get
@@ -89,6 +94,9 @@ public techniques worth taking.
   minimal measured system from `templates/design-system-starter.md` and
   `tokens.py generate spec.json --fix`, and write it down once.
 
+A design system names its sounds as it names its colors: the set of sounds, the loudness of each against the voice and
+the music, the room they are heard in, and what they must never be (`references/design-systems.md`, "Sound").
+
 Every figure color is one of 19 roles (ink, quiet, rule, line, paper, panel,
 accent, accent-soft, on-accent, good, warn, info, crit, mute, each status with a
 -bg). Figures use classes only, never literal colors, so light, dark and print
@@ -111,6 +119,10 @@ all follow from the tokens. Procedure: `references/design-systems.md`.
   self-contained HTML file (CSS and JS inline, no remote fonts or CDNs unless the
   person allows them). PDF with `scripts/pdfgate.py build`; rules in
   `references/print-and-pdf.md`.
+- **Sound**: a step of its own, after the pictures. Real recordings or sampled real instruments, at least 48 kHz and 24
+  bit, with a licence that allows the use; a room from a recorded room; every echo softer and darker than the one before;
+  no delay under 30 ms over its own dry sound; no narrow boost between 2 and 5 kHz; compressed once, at the end. Nothing
+  made from noise or oscillators stands in for a real thing. Rules: `references/sound.md`.
 
 ## 4. Gates: zero errors before delivery
 
@@ -125,6 +137,10 @@ pass; fix the figure.
 | Tokens | `python3 scripts/tokens.py check <css> [--map]` | every role pair in light, dark and print |
 | PDF | `python3 scripts/pdfgate.py build page.html -o x.pdf --pages N --size letter` | Type 3 fonts, page count, page size, blank pages, bottom gaps, punctuation starting a line |
 | Patterns | `python3 patterns/test_patterns.py` | after any change to figkit or a pattern |
+| Sound | the sound gate of `references/sound.md`, run against its test set first | harshness between 2 and 5 kHz, a metallic ringing tail, a comb from a short delay, clipping and crushing, level against the voice and music, key and beat; in every state an interactive piece plays it in, and in the changes between them |
+
+The sound gate is a gate only once it agrees with the person's ear: it must refuse every sound they refused and pass
+every sound they liked, and each new refusal joins its test set the day it is made.
 
 ## 5. Look, in rounds, and log it
 
@@ -139,6 +155,9 @@ Gates do not catch everything; most defects are found by looking.
 3. Fix, rebuild, re-gate, re-render. Repeat until a round finds nothing.
 4. Keep `critique-log.md` beside the work: one table per round (item, defect,
    fix), the gate results, and every accepted warning with its reason.
+5. Sound is listened to in rounds too, one sound a file beside its references,
+   by somebody who did not make it, on headphones and on a phone speaker; only
+   then does the person hear it, one file with one sentence on what to listen for.
 
 ## 6. Deliver
 
@@ -146,6 +165,9 @@ Gates do not catch everything; most defects are found by looking.
   hand-edit an output.
 - Report the gate results, the number of critique rounds, and anything accepted
   with its reason.
+- Every sound gets its entry in the showcase beside the drawings: a play button,
+  its source and licence, its brief, its measured picture, where it is used, and
+  the versions refused before it and why.
 - If the page is published through a harness, that harness's page rules apply
   too.
 
@@ -153,4 +175,4 @@ Gates do not catch everything; most defects are found by looking.
 
 `references/`: form-by-question.md, figure-grammar.md, design-systems.md,
 charts.md, animation.md, print-and-pdf.md, critique-loop.md, lessons.md,
-exemplars-public.md.
+exemplars-public.md, sound.md.

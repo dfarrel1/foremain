@@ -13,6 +13,8 @@ labels, crowded titles, a fake screen. So looking is part of the build, in round
 5. Log the round (template below). Fix every defect at its cause: the layout, the copy, or the pattern.
    If the fix belongs in a pattern or in figkit, fix it there so the next figure does not repeat it.
 6. Repeat until a round finds nothing. The final round is a confirmation round and is logged too.
+7. Sound has rounds of its own: measured against its brief, then heard one sound a file beside its references by somebody
+   who did not make it, on headphones and on a phone speaker. Its defects go in the same log (checklist below).
 
 ## Checklist: defect classes no checker catches (or catches only partly)
 
@@ -28,6 +30,10 @@ labels, crowded titles, a fake screen. So looking is part of the build, in round
 | Density | many small repeated items; decorative icons | fewer things, larger, with a label saying what they stand for |
 | Motion | a jump (layout shift) between steps; an element vanishing and leaving a hole; two things changing at once; a caption that does not match its frame | reserve space; replace in place; one change per step; check rest frames against captions |
 | Print-only | an instruction that makes no sense on paper; a formula broken across lines; a figure split across pages | hide screen-only text; non-breaking spaces in formulas; break-inside: avoid |
+| Harsh or metallic sound | a bite between 2 and 5 kHz; a ring that stays after the sound; a hollow comb | remove the narrow boost; take away any delay under 30 ms over the dry sound; a recorded room instead of a made one |
+| Muffled or crushed sound | a sound that lost its top; grit, steps, digital edges | go back to the uncompressed source; compress once, at the end |
+| Sound that drowns or vanishes | a sound over the voice; a sound lost under the music | set its level against the voice and the music; louder means less around it |
+| Sound out of step | a sound before or after its event; one that keeps playing when the reader stops | tie it to the frame of its event; stop it with the pause and the scrub |
 
 ## Log template (`critique-log.md` beside the work)
 

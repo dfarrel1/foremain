@@ -3907,7 +3907,15 @@ The `inchworm` skill (`skills/inchworm/SKILL.md`) gains one line:
 
 > **Pick the right maker before the first attempt.** Code, diagrams and charts are coding-agent work. An illustration, animation, video, voice, music or deep-research report goes to a specialist when one is configured: `foremain specialist list`, then `foremain specialist run <capability> --brief <file> --out <dir>`.
 
-### 40.5 Build order
+### 40.5 What a specialist returns
+
+What a specialist returns is material, not a finished part. A picture goes through the `visualization` skill's gates and
+looks like any drawing. A voice, music or sound effect is a source like any other recording: it goes through the sound
+steps of the `visualization` skill (`skills/visualization/references/sound.md`: brief, source with its licence, treatment,
+measures, a listener who did not make it, the gate with its test set) and gets its entry in the showcase before a project
+uses it. Sound is a first-class part of a creative project, the equal of its pictures: the same care, tools and checks.
+
+### 40.6 Build order
 
 | Step | Built | Gate | Status |
 |---|---|---|---|
