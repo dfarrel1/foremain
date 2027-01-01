@@ -85,9 +85,9 @@ pub fn stage(readings: &[(i64, u64)], need: u64, now: i64) -> (Stage, Option<i64
         .enumerate()
         .filter(|(_, (at, _))| (YOUNG_SECS..=BACK_SECS).contains(&(last - at)))
         .filter_map(|(i, (at, _))| {
-            let lost = middle(i).checked_sub(here).filter(|l| *l > 0)?;
+            let drop = middle(i).checked_sub(here).filter(|l| *l > 0)?;
             let secs = u128::from((last - at).unsigned_abs());
-            i64::try_from(spare * secs / u128::from(lost)).ok()
+            i64::try_from(spare * secs / u128::from(drop)).ok()
         })
         .min();
     match left {
@@ -235,9 +235,9 @@ mod tests {
     fn a_disk_with_room_or_without_loss_says_nothing() {
         // The same night on a disk with 40 GiB more.
         let roomy: Vec<_> = night().iter().map(|(t, f)| (*t, f + 40 * GIB)).collect();
-        assert!(said(&roomy, 12).is_empty());
+        assert_eq!(said(&roomy, 12), vec![]);
         let still: Vec<_> = (0..300).map(|m| (m * 60, 13 * GIB)).collect();
-        assert!(said(&still, 12).is_empty());
+        assert_eq!(said(&still, 12), vec![]);
         assert_eq!(stage(&[], 12, 0), (Stage::Enough, None));
         // An old reading says nothing of now.
         assert_eq!(stage(&[(0, GIB)], 12, 3600), (Stage::Enough, None));
