@@ -119,8 +119,8 @@ all follow from the tokens. Procedure: `references/design-systems.md`.
   self-contained HTML file (CSS and JS inline, no remote fonts or CDNs unless the
   person allows them). PDF with `scripts/pdfgate.py build`; rules in
   `references/print-and-pdf.md`.
-- **Sound**: a step of its own, after the pictures. Real recordings or sampled real instruments, at least 48 kHz and 24
-  bit, with a licence that allows the use; a room from a recorded room; every echo softer and darker than the one before;
+- **Sound**: a step of its own, after the pictures. Real recordings or sampled real instruments, never
+  compressed before, with a licence that allows the use; a room from a recorded room; every echo softer and darker than the one before;
   no delay under 30 ms over its own dry sound; no narrow boost between 2 and 5 kHz; compressed once, at the end. Nothing
   made from noise or oscillators stands in for a real thing. Rules: `references/sound.md`.
 

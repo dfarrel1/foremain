@@ -36,7 +36,8 @@ One line a sound, written before any sound is found or made.
 
 ## 2. Source
 
-- A real recording or a sampled real instrument, at least 48 kHz and 24 bit, uncompressed.
+- A real recording or a sampled real instrument, uncompressed since it was recorded: 48 kHz and 24 bit where it can be had,
+  44.1 kHz and 16 bit at least. A file made from an MP3 is not a source, whatever its format says.
 - A licence that allows the project's use, sale included, written into the sound's line.
 - Nothing made from noise or oscillators stands in for a real thing. A tone that is meant to be electronic may be
   synthesised; footsteps, a bell, a voice or a room may not.
