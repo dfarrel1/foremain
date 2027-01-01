@@ -13,7 +13,8 @@
 //! duration model answers and the bake-off that scores models on a frozen
 //! snapshot of history (docs/predict.md). [`surprise`] scores each node's
 //! state in bits under that forecast and sums them into drift
-//! (docs/drift.md).
+//! (docs/drift.md). [`resources`] is what nodes take from their machines and
+//! the free room planned per machine (design 53).
 //!
 //! No I/O: predicate answers, artifacts, live workers, duration history and
 //! the clock come in as arguments.
@@ -30,6 +31,7 @@ pub mod observe;
 pub mod plan;
 pub mod predict;
 pub mod reconcile;
+pub mod resources;
 pub mod signals;
 pub mod surprise;
 pub mod validate;
