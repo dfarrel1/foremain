@@ -63,6 +63,7 @@ pub mod removed;
 pub mod resubmit;
 pub mod retention;
 pub mod room;
+pub mod room_warning;
 pub mod runtime_priors;
 pub mod schema;
 pub mod scratch;

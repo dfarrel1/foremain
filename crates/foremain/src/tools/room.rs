@@ -18,6 +18,7 @@ use super::common::{free_bytes, refuse_to};
 
 mod end;
 mod take;
+pub mod warn;
 pub use take::for_lane;
 
 /// The most threads that read folders; never more than half the cores.
@@ -742,11 +743,28 @@ impl Report<'_> {
     }
 }
 
+/// The keeper's view of a machine whose home is `home`.
+#[cfg(test)]
+fn test_ctx(home: &Path, now: i64, config: &str) -> crate::sessions::ctx::Ctx {
+    let loaded = crate::user_config::Loaded {
+        path: None,
+        config: Some(foremain_core::user_config::UserConfig::parse(config)),
+    };
+    crate::sessions::ctx::Ctx {
+        home: home.to_path_buf(),
+        state: home.join("state"),
+        env: foremain_bus::Env::from_pairs([("HOME", "/nowhere")]),
+        now,
+        machine: "host-a".into(),
+        config: crate::sessions::ctx::SessionsConfig::default(),
+        probe: Box::new(crate::sessions::ctx::System),
+        user_config: std::sync::OnceLock::from(loaded),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::cell::Cell;
-
-    use foremain_core::user_config::UserConfig;
 
     use super::*;
 
@@ -755,20 +773,7 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let started = Cell::new(0);
         let at = |config: &str, now: i64| {
-            let loaded = crate::user_config::Loaded {
-                path: None,
-                config: Some(UserConfig::parse(config)),
-            };
-            let ctx = crate::sessions::ctx::Ctx {
-                home: t.path().to_path_buf(),
-                state: t.path().join("state"),
-                env: foremain_bus::Env::from_pairs([("HOME", "/nowhere")]),
-                now,
-                machine: "host-a".into(),
-                config: crate::sessions::ctx::SessionsConfig::default(),
-                probe: Box::new(crate::sessions::ctx::System),
-                user_config: std::sync::OnceLock::from(loaded),
-            };
+            let ctx = test_ctx(t.path(), now, config);
             pass(&ctx, |_| {
                 started.set(started.get() + 1);
                 Ok(7)

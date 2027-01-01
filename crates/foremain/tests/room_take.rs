@@ -66,6 +66,9 @@ fn a_take_makes_the_folder_and_its_lease() {
     assert_eq!(l["owner"]["name"], "tester");
     let left = fs::read_dir(fx.p("st/foremain/room/leases")).unwrap();
     assert_eq!(left.count(), 1, "no temporary file stays");
+    // The ask is noted for the early warning.
+    let asks = fs::read_to_string(fx.p("st/foremain/room/asks")).unwrap();
+    assert_eq!(asks.trim(), format!("{} 3", l["taken_at"]));
 }
 
 #[test]

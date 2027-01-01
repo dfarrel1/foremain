@@ -555,7 +555,7 @@ pub fn new_home_pass(ctx: &Ctx) -> Option<String> {
 }
 
 /// Post a warning to the sessions running on this machine.
-fn post_to_sessions(ctx: &Ctx, line: &str) {
+pub(crate) fn post_to_sessions(ctx: &Ctx, line: &str) {
     let Some(bus) = ctx.config.bus.as_deref() else {
         return;
     };
