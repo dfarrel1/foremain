@@ -10,6 +10,22 @@ figure follow a provided system, flip to dark mode, and print correctly without 
 layout: re-measure when it changes). Figure classes (`t`, `tq`, `bx`, `bxa`, `lna`, `fa`, ... in
 `templates/viz-base.css`) reference roles only.
 
+## Sound
+
+A design system names its sounds as it names its colors, and a figure or page uses them by their names only. Its sound
+part holds:
+
+| Part | Says |
+|---|---|
+| The set | every sound of the family, one line each in the sound standard table: what it is, its brief, its source and licence |
+| Loudness | the level of each sound against the voice and against the music, in loudness units relative to full scale (LUFS) |
+| The room | the recorded room the family is heard in, one for all, as the family has one paper color |
+| Never | what no sound of the family may be: harsh, metallic, muffled, crushed, and every refusal of the person who judges it |
+| The gate | its test set: the sounds that person refused and the sounds they liked (`references/sound.md`) |
+
+Apply the sound part to the whole family at once, as the colors are applied: one sound of nine in another room is heard
+as broken.
+
 ## Decision
 
 | Situation | Do |

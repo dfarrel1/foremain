@@ -1,6 +1,6 @@
 ---
 name: unschmuckify
-description: "Use at three moments: (1) just before handing over finished work that a person will read or use - a document, report, page, PR or commit text, a message or email to people, a figure, UI copy or CLI output text; (2) when a person says a draft is confusing, full of jargon, too clever, or reads like AI output; (3) at close-out, on the summary and report. Checks the draft for the habits AI agents leave in work meant for people: references that only make sense inside the session, invented codes, slang presented as industry terms, non sequiturs, cleverness, performed care, needless questions, filler. Do not use for scratch notes, code still in progress, tool calls, quick chat answers that are already plain, or messages between agents that no person will read. If the draft is already plain, the answer is no change."
+description: "Use at three moments: (1) just before handing over finished work that a person will read or use - a document, report, page, PR or commit text, a message or email to people, a figure, a sound, UI copy or CLI output text; (2) when a person says a draft is confusing, full of jargon, too clever, or reads like AI output; (3) at close-out, on the summary and report. Checks the draft for the habits AI agents leave in work meant for people: references that only make sense inside the session, invented codes, slang presented as industry terms, non sequiturs, cleverness, performed care, needless questions, filler. Do not use for scratch notes, code still in progress, tool calls, quick chat answers that are already plain, or messages between agents that no person will read. If the draft is already plain, the answer is no change."
 ---
 
 # Unschmuckify
@@ -48,10 +48,11 @@ Open only the file for the deliverable at hand. Each lists 12 to 17 habits with 
 | Commit messages, PRs, reviews, issues | the reviewer and a future maintainer | `references/commits-and-prs.md` |
 | Finished code, comments, names, tests | the next maintainer | `references/code.md` |
 | Diagrams, figures, ASCII art | a viewer with seconds | `references/illustrations.md` |
+| Sound effects, music, voice | a listener who hears it once | `references/sound.md` |
 | Charts, tables, numbers, dashboards | a person deciding from the numbers | `references/data.md` |
 | Interface copy, layout, color | a user mid-task | `references/ui.md` |
 | CLI output, logs, errors, progress | the person at the terminal | `references/terminal.md` |
 | Briefs and prompts for agents, skills | the agent, then the person who reads its output | `references/briefs.md` |
 
 Related skills: `design-work` for intent and structure of design documents (its section 2 is the rule; these
-files are the full catalog), `visualization` for building and checking figures.
+files are the full catalog), `visualization` for building and checking figures and their sound.

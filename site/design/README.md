@@ -92,6 +92,17 @@ Three kinds of picture, chosen by what the reader needs:
 A page about a mechanism leads with a technical figure or a real capture, not a scene. A scene never
 stands in for a figure. No stock icons, no emoji as icons, no decorative gradients or blobs.
 
+## Sound
+
+Sound is a part of this design system equal to its pictures. The site plays no sound today. A page that gains one
+follows the sound steps of the `visualization` skill (`skills/visualization/references/sound.md`): a brief, a real
+recorded source with its licence, a studio's treatment, measured against its references, heard by somebody who did not
+make it, and passed by the sound gate and its test set.
+
+Every sound the site plays has an entry in the showcase beside the pictures: a play button, its source and licence, its
+brief, its measured picture (spectrum and level beside its references), the pages that play it, and the versions refused
+before it and why. A page that plays a sound has a way to stop it, and never starts one on first paint.
+
 ## Brand
 
 - The name is **foremAIn** in prose, with "AI" in the accent where it is set as a mark, and

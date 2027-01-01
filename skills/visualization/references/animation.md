@@ -63,6 +63,10 @@ lists the parameter values figlint checks. Template: `templates/explorer-templat
 8. **Print.** The key frame (`printTime`, default the end) and every caption as a numbered list; controls and
    the "Press Play" line are hidden. A printed explainer must stand alone.
 9. **Captions carry the numbers**, one or two sentences per step, stating the finding of that step.
+10. **Sound moves with the drawing.** A sound starts on the frame of the event it belongs to, lasts as long as that event,
+    and stops when a reader pauses or scrubs. It is measured in every state the reader can put it in (still, slow, fast,
+    repeated, and while changing from one to the next), because harshness appears most in the changes. Under reduced
+    motion a sound plays once at the rest frame, never in a loop. Every sound follows `references/sound.md`.
 
 ## Checking motion
 
@@ -74,6 +78,9 @@ shorter than the time a moving label takes to cross its own width (`--sample 0.0
 
 Contrast, orphans, prose and empty space are checked at rest frames only (a fade is transient by design);
 overlap, clipping, crossing, lines through text and text size are checked in every frame.
+
+Sound is measured with the rest and moving frames: each sound in each state, against its source and its references
+(`references/sound.md`, step 4).
 
 ## Look at motion
 
