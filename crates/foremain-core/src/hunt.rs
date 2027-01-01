@@ -365,7 +365,7 @@ pub fn idle(r: &Row, f: &SessionFacts, t: &Times, now: i64) -> Idle {
             Kind::WaitedPastArrival,
             evidence,
             format!(
-                "one bus message to session {} naming the wait that ended and its result; the session is not ended",
+                "nothing: session {} was told when its wait ended (design 54.4); it is not ended",
                 r.session_id
             ),
             None,

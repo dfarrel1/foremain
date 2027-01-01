@@ -474,6 +474,9 @@ pub struct Started {
     /// (`claude --session-id`); its launcher exports it as
     /// `FOREMAIN_SESSION` (design 49.3).
     pub session: Option<String>,
+    /// Why the checkout has no lease on its room (design 52.1), when taking
+    /// one failed. The lane runs all the same.
+    pub no_lease: Option<String>,
 }
 
 /// Prepare a lane to run here (design 45.5): its checkout, fetched from the
@@ -507,6 +510,8 @@ pub fn start_lane(
         ));
     }
     let (dir, branch) = prepare_checkout(store, lease, repo)?;
+    let no_lease =
+        crate::tools::room::for_lane(&ctx.state, &lease.lane, &dir, branch.as_deref()).err();
     let brief =
         std::fs::read_to_string(store.lane_dir(&lease.lane).join("brief.md")).unwrap_or_default();
     let from = lease.moved_from.as_deref().map_or_else(String::new, |f| {
@@ -584,6 +589,7 @@ pub fn start_lane(
         script: script_path,
         account,
         session: session.map(|(_, id)| id),
+        no_lease,
     })
 }
 
@@ -1214,6 +1220,12 @@ fn start_moved_lanes(
                     l.lane,
                     s.checkout.display()
                 ));
+                if let Some(e) = &s.no_lease {
+                    log.push(format!(
+                        "fleet: lane {}: no lease on its folder: {e}",
+                        l.lane
+                    ));
+                }
             }
             Err(e) => {
                 // Tried again on each pass; a person hears of it once per

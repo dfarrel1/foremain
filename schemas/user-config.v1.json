@@ -53,6 +53,9 @@
     "review": {
       "description": "Review: the scheduled inchworm review."
     },
+    "room": {
+      "description": "Room: whether the keeper removes folders whose lease has ended."
+    },
     "security": {
       "description": "Doctor: whether home isolation is required."
     },
@@ -70,6 +73,9 @@
     },
     "wait_in_turn": {
       "description": "Hook: the wait-in-turn guard."
+    },
+    "waits": {
+      "description": "Waits: whether the record is kept and who is told of a wait."
     }
   }
 }

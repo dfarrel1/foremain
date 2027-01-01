@@ -164,6 +164,9 @@ fn fleet_store_tick(ctx: &Ctx, last: &mut Option<Instant>) {
         if let Some(l) = crate::hunger_cmd::keeper_pass(ctx) {
             eprintln!("keeper: {l}");
         }
+        if let Some(l) = crate::tools::room::keeper_pass(ctx) {
+            eprintln!("keeper: {l}");
+        }
     }
 }
 
@@ -288,7 +291,7 @@ pub fn run(
     let mut last_review: Option<Instant> = None;
     let mut last_checkpoint: Option<Instant> = None;
     let mut last_dag: Option<Instant> = None;
-    let mut last_status: Option<Instant> = None;
+    let (mut last_waits, mut last_status) = (None, None);
     let mut last_fleet_store: Option<Instant> = None;
     let mut last_team: Option<Instant> = None;
     let mut last_retention: Option<Instant> = None;
@@ -359,6 +362,8 @@ pub fn run(
                 if let Some(l) = crate::status_cmd::keeper_pass(&ctx, &mut last_status) {
                     eprintln!("keeper: {l}");
                 }
+                // What waits: its record, and telling who can act (54).
+                crate::waits_cmd::keeper_tick(&ctx, &mut last_waits);
                 // The daily membership check (design 39.9), with
                 // team.membership_check on, on an admin's machine.
                 if last_team.is_none_or(|t| t.elapsed() >= Duration::from_secs(60)) {

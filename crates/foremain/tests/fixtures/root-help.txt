@@ -30,6 +30,7 @@ Sessions:
   map          Text work map: tracks, sessions, open asks, recent bus traffic
   sessions     Find, reopen, name and publish sessions
   drive        Start, prompt and stop sessions on the computer that holds the accounts
+  waits        Everything that waits now, for whom and how long, those past their limit first
 
 Bus:
   bus          Post and read messages between sessions
@@ -45,6 +46,7 @@ Tools:
   closeout     The cleanliness checks, each result, and the verdict
   next-id      Next free record number across every remote branch
   memory       Copy missing memory seeds; report the memory index size
+  room         Who holds the disk: the largest folders and their leases
   scratch      Report and clean session temp space
   pr           Predict which open PRs conflict
   prose        Advisory scan of a draft for phrases and references a cold reader cannot use

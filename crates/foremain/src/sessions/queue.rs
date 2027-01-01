@@ -186,6 +186,34 @@ fn jobs(dir: &Path) -> Vec<String> {
     v
 }
 
+/// Since when a queued job's folder is there: its creation, else the oldest
+/// time of a file in it. The folder's own time moves with every file put
+/// into it, which would begin the wait anew.
+fn queued_at(created: Option<i64>, job: &Path) -> Option<i64> {
+    created.filter(|t| *t > 0).or_else(|| {
+        let files = files(job);
+        files.iter().filter_map(|f| mtime(&job.join(f))).min()
+    })
+}
+
+/// When `p` was created, where the file system keeps that.
+fn created(p: &Path) -> Option<i64> {
+    let t = fs::metadata(p).ok()?.created().ok()?;
+    let t = t.duration_since(std::time::UNIX_EPOCH).ok()?;
+    i64::try_from(t.as_secs()).ok()
+}
+
+/// The time of a job's row: a queued one's start of waiting, else the last
+/// change of its log.
+fn job_at(state: View, job: &Path) -> i64 {
+    let queued = (state == View::Idle).then(|| queued_at(created(job), job));
+    queued
+        .flatten()
+        .or_else(|| mtime(&job.join("run.log")))
+        .or_else(|| mtime(job))
+        .unwrap_or(0)
+}
+
 /// The relay's row (harness `relay`): up while `STATUS` is fresh, with
 /// the line it wrote.
 fn relay_row(dir: &Path, machine: &str, now: i64) -> Row {
@@ -233,7 +261,7 @@ pub fn rows(dir: &Path, machine: &str, now: i64) -> Vec<Row> {
         for job in jobs(&d) {
             let jd = d.join(&job);
             let log = jd.join("run.log");
-            let at = mtime(&log).or_else(|| mtime(&jd)).unwrap_or(0);
+            let at = job_at(state, &jd);
             let tail = last_line(&log);
             let what = if tail.is_empty() {
                 kind.to_owned()
@@ -344,6 +372,27 @@ mod tests {
             .unwrap()
             .set_modified(t)
             .unwrap();
+    }
+
+    #[test]
+    fn a_queued_job_waits_since_its_folder_was_made_whatever_is_put_into_it() {
+        let d = tempfile::tempdir().unwrap();
+        let job = d.path().join("queue/build-1");
+        let now = crate::sessions::ctx::unix_now();
+        touch(&job.join("script"), "x", 0);
+        // As if a file had been put into the folder an hour later.
+        let later = SystemTime::now() + Duration::from_secs(3600);
+        fs::File::open(&job).unwrap().set_modified(later).unwrap();
+        let rows = rows(d.path(), "runner", now);
+        let r = rows.iter().find(|r| r.label == "job build-1").unwrap();
+        assert!((r.active - now).abs() < 60, "{} at {now}", r.active);
+
+        // Without a creation time, the oldest file says it.
+        touch(&job.join("script"), "x", 500);
+        touch(&job.join("note"), "x", 20);
+        let at = queued_at(None, &job).unwrap();
+        assert!((now - at - 500).abs() < 60, "{at} at {now}");
+        assert_eq!(queued_at(Some(7), &job), Some(7));
     }
 
     #[test]

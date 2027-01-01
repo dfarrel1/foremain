@@ -85,6 +85,14 @@ pub fn start_ticks(pid: i64) -> Option<u64> {
     fields.nth(18)?.parse().ok()
 }
 
+/// The boot this machine runs in.
+pub fn boot_id() -> Result<String, String> {
+    let p = "/proc/sys/kernel/random/boot_id";
+    std::fs::read_to_string(p)
+        .map(|s| s.trim().to_owned())
+        .map_err(|e| format!("{p}: {e}"))
+}
+
 /// A process's parent pid (`/proc/<pid>/stat` field 4), when it lives.
 pub fn parent_pid(pid: i64) -> Option<i64> {
     let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
