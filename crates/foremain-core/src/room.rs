@@ -776,37 +776,15 @@ pub fn may_still_write(l: &Lease, f: &Facts) -> bool {
         && none(&f.containers))
 }
 
-/// One lease's claim on a file system.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Claim {
-    /// The file system.
-    pub device: u64,
-    /// GiB asked for.
-    pub gib: u64,
-    /// Bytes its folder uses now, when known.
-    pub used: Option<u64>,
-    /// [`may_still_write`].
-    pub writes: bool,
-}
-
-impl Claim {
-    /// Bytes it may still take: all it asked for when its use is unknown.
-    pub fn still_to_take(&self) -> u64 {
-        if !self.writes {
-            return 0;
-        }
-        self.gib
-            .saturating_mul(GIB)
-            .saturating_sub(self.used.unwrap_or(0))
+/// A lease as a promise of disk (52.6, 52.10): `used` is what its folder
+/// was read to use, `writes` is [`may_still_write`] or what stands for it.
+pub fn claim(l: &Lease, used: crate::resource::Use, writes: bool) -> crate::resource::Claim {
+    crate::resource::Claim {
+        id: l.id.clone(),
+        amount: l.gib.saturating_mul(GIB),
+        used,
+        writes,
     }
-}
-
-/// Free bytes of file system `device` that no lease on it may still take.
-pub fn room_left(free: u64, device: u64, claims: &[Claim]) -> u64 {
-    claims
-        .iter()
-        .filter(|c| c.device == device)
-        .fold(free, |left, c| left.saturating_sub(c.still_to_take()))
 }
 
 #[cfg(test)]
@@ -1332,35 +1310,58 @@ mod tests {
 
     #[test]
     fn promised_room_is_not_promised_twice() {
-        let claim = |gib, used, writes| Claim {
-            device: 1,
-            gib,
-            used,
-            writes,
+        use crate::resource::{Kind, Reading, Use};
+        let claim = |gib, used, writes| {
+            let mut l = lease(job());
+            l.gib = gib;
+            claim(&l, used, writes)
         };
         for (name, claims, left) in [
-            ("no leases", vec![], 20),
-            ("nothing written yet", vec![claim(8, Some(0), true)], 12),
-            ("half written", vec![claim(8, Some(4 * GIB), true)], 16),
-            ("past its promise", vec![claim(8, Some(9 * GIB), true)], 20),
-            ("use unknown", vec![claim(8, None, true)], 12),
-            ("over", vec![claim(8, Some(0), false)], 20),
+            ("no leases", vec![], Ok(20)),
+            (
+                "nothing written yet",
+                vec![claim(8, Use::Known(0), true)],
+                Ok(12),
+            ),
+            (
+                "half written",
+                vec![claim(8, Use::Known(4 * GIB), true)],
+                Ok(16),
+            ),
+            (
+                "half read",
+                vec![claim(8, Use::AtLeast(4 * GIB), true)],
+                Ok(16),
+            ),
+            (
+                "past its promise",
+                vec![claim(8, Use::Known(9 * GIB), true)],
+                Ok(20),
+            ),
+            ("over", vec![claim(8, Use::Unknown, false)], Ok(20)),
             (
                 "two jobs",
-                vec![claim(8, Some(0), true), claim(8, Some(0), true)],
-                4,
+                vec![claim(8, Use::Known(0), true), claim(8, Use::Known(0), true)],
+                Ok(4),
             ),
-            ("more than there is", vec![claim(u64::MAX, None, true)], 0),
             (
-                "another file system",
-                vec![Claim {
-                    device: 2,
-                    ..claim(8, None, true)
-                }],
-                20,
+                "more than there is",
+                vec![claim(u64::MAX, Use::Known(0), true)],
+                Ok(0),
+            ),
+            (
+                "use unknown stops every grant",
+                vec![claim(8, Use::Unknown, true)],
+                Err("the use of tests-7 cannot be read".to_owned()),
             ),
         ] {
-            assert_eq!(room_left(20 * GIB, 1, &claims), left * GIB, "{name}");
+            let r = Reading {
+                kind: Kind::Disk,
+                free: Ok(20 * GIB),
+                claims,
+                unread: vec![],
+            };
+            assert_eq!(r.room(0), left.map(|n: u64| n * GIB), "{name}");
         }
     }
 

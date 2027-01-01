@@ -7,9 +7,9 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use foremain_core::resource::{Claim, Entry, Kind, Reading, Resource, Use};
-use foremain_core::room::GIB;
-use foremain_core::room::{Lease, Phase, Until};
+use foremain_core::resource::{Entry, Kind, Reading, Resource, Use};
+
+use foremain_core::room::{self, Lease, Phase, Until};
 
 use crate::tools::common::free_bytes;
 use crate::tools::procs;
@@ -108,12 +108,7 @@ impl Resource for Disk<'_> {
                         .unwrap_or(Use::AtLeast(0)),
                     None => size(Path::new(&l.path), self.device, until),
                 };
-                Claim {
-                    id: l.id.clone(),
-                    amount: l.gib.saturating_mul(GIB),
-                    used,
-                    writes: self.writes(l, up),
-                }
+                room::claim(l, used, self.writes(l, up))
             })
             .collect();
         let free = free_bytes(&self.at)
