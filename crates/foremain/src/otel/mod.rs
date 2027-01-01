@@ -235,7 +235,7 @@ pub fn gather(since: i64, now: i64, err: &mut dyn std::io::Write) -> Result<Inpu
             }
         }
     }
-    for t in crate::usage::claude_dir().map_or_default(|c| crate::usage::claude_transcripts(&c)) {
+    for t in crate::usage::all_claude_transcripts() {
         if mtime(&t) < since {
             continue;
         }

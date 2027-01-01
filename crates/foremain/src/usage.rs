@@ -18,7 +18,7 @@
 use foremain_adapters::HarnessExt as _;
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
-use std::io::{Read, Seek, SeekFrom, Write as _};
+use std::io::{BufRead, Read, Seek, SeekFrom, Write as _};
 use std::path::{Path, PathBuf};
 
 use clap::{Arg, ArgMatches, Command};
@@ -558,6 +558,17 @@ pub struct ReadResult {
     pub more: bool,
 }
 
+/// Up to `cap` bytes of `f`; when they hold no line end, the rest of that line
+/// too, so one line longer than `cap` cannot stop a reader at its offset.
+pub fn read_lines(f: &mut fs::File, cap: u64) -> std::io::Result<Vec<u8>> {
+    let mut buf = Vec::new();
+    Read::take(&mut *f, cap).read_to_end(&mut buf)?;
+    if buf.len() as u64 == cap && !buf.contains(&b'\n') {
+        std::io::BufReader::new(f).read_until(b'\n', &mut buf)?;
+    }
+    Ok(buf)
+}
+
 /// Read the bytes appended to `record` since its cursor (at most
 /// [`MAX_READ`], ending at a line), parse them with `parse`, append the
 /// calls, and move the cursor.
@@ -589,10 +600,7 @@ pub fn read_record(
     let mut f = fs::File::open(record).map_err(|e| format!("{}: {e}", record.display()))?;
     f.seek(SeekFrom::Start(cur.offset))
         .map_err(|e| e.to_string())?;
-    let mut buf = Vec::new();
-    f.take(MAX_READ)
-        .read_to_end(&mut buf)
-        .map_err(|e| e.to_string())?;
+    let buf = read_lines(&mut f, MAX_READ).map_err(|e| e.to_string())?;
     let Some(end) = buf.iter().rposition(|&b| b == b'\n') else {
         return Ok(none);
     };
@@ -610,7 +618,7 @@ pub fn read_record(
     .map_err(|e| e.to_string())?;
     Ok(ReadResult {
         calls: calls.len(),
-        more: cur.offset < len && buf.len() as u64 == MAX_READ,
+        more: cur.offset < len && buf.len() as u64 >= MAX_READ,
     })
 }
 
@@ -943,6 +951,25 @@ pub fn claude_dir() -> Option<PathBuf> {
     foremain_adapters::Harness::ClaudeCode.config_dir(&|k| std::env::var(k).ok())
 }
 
+/// Every Claude Code transcript on this computer: those of [`claude_dir`], then
+/// those of each other account directory under `HOME`.
+pub fn all_claude_transcripts() -> Vec<PathBuf> {
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let accounts = home.map_or_default(|h| crate::sessions::account_setup::account_dirs(&h));
+    transcripts_once(claude_dir().into_iter().chain(accounts))
+}
+
+/// The transcripts under `dirs`, each file once. Accounts can share one
+/// `projects` directory through symbolic links; the path of the first
+/// directory is kept, because the cursors are keyed by path.
+fn transcripts_once(dirs: impl IntoIterator<Item = PathBuf>) -> Vec<PathBuf> {
+    let mut seen = std::collections::HashSet::new();
+    dirs.into_iter()
+        .flat_map(|d| claude_transcripts(&d))
+        .filter(|t| seen.insert(fs::canonicalize(t).unwrap_or_else(|_| t.clone())))
+        .collect()
+}
+
 /// This computer's name.
 pub fn machine() -> String {
     gethostname::gethostname().to_string_lossy().into_owned()
@@ -968,7 +995,7 @@ pub fn scan(udir: &Path) -> Scanned {
         subagent: None,
     };
     let mut out = Scanned::default();
-    for t in claude_dir().map_or_default(|c| claude_transcripts(&c)) {
+    for t in all_claude_transcripts() {
         out.records += 1;
         let meta = Meta {
             subagent: subagent_name(&t),
@@ -1052,6 +1079,47 @@ mod tests {
             machine: "host-a".into(),
             ..Meta::default()
         }
+    }
+
+    #[test]
+    fn a_line_longer_than_one_read_does_not_stop_the_record() {
+        let t = tempfile::tempdir().unwrap();
+        let record = t.path().join("s.jsonl");
+        let long = "x".repeat(usize::try_from(MAX_READ).unwrap() + 10);
+        fs::write(&record, format!("{long}\nlast\n")).unwrap();
+        let seen = std::cell::RefCell::new(Vec::new());
+        let read = || {
+            read_record(t.path(), &record, |s| {
+                seen.borrow_mut().extend(s.lines().map(str::len));
+                Vec::new()
+            })
+            .unwrap()
+        };
+        assert!(read().more);
+        assert!(!read().more);
+        assert_eq!(*seen.borrow(), [long.len(), 4]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn every_account_directory_is_read_and_a_shared_transcript_once() {
+        let t = tempfile::tempdir().unwrap();
+        let dir = |n: &str| t.path().join(n);
+        for (d, f) in [(".claude", "a.jsonl"), (".claude-acct-own", "b.jsonl")] {
+            fs::create_dir_all(dir(d).join("projects/p")).unwrap();
+            fs::write(dir(d).join("projects/p").join(f), "").unwrap();
+        }
+        fs::create_dir_all(dir(".claude-acct-linked")).unwrap();
+        std::os::unix::fs::symlink(dir(".claude/projects"), dir(".claude-acct-linked/projects"))
+            .unwrap();
+        let got = transcripts_once([".claude", ".claude-acct-linked", ".claude-acct-own"].map(dir));
+        assert_eq!(
+            got,
+            [
+                dir(".claude/projects/p/a.jsonl"),
+                dir(".claude-acct-own/projects/p/b.jsonl")
+            ]
+        );
     }
 
     fn assistant(req: &str, id: &str, out: u64, ts: &str) -> String {

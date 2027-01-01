@@ -9,7 +9,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
-use std::io::{Read as _, Seek as _, SeekFrom};
+use std::io::{Seek as _, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -236,8 +236,7 @@ fn read_from(path: &Path, offset: u64) -> Option<(String, u64)> {
     }
     let mut f = fs::File::open(path).ok()?;
     f.seek(SeekFrom::Start(offset)).ok()?;
-    let mut buf = Vec::new();
-    f.take(READ_CAP).read_to_end(&mut buf).ok()?;
+    let mut buf = crate::usage::read_lines(&mut f, READ_CAP).ok()?;
     let end = buf.iter().rposition(|&b| b == b'\n')? + 1;
     buf.truncate(end);
     Some((String::from_utf8_lossy(&buf).into_owned(), offset))
@@ -544,8 +543,7 @@ fn flush_locked(odir: &Path, base: &str, party: &str, now: i64) -> Result<String
     let udir = crate::usage::dir()?;
     let _ = crate::usage::scan(&udir);
     let machine = crate::usage::machine();
-    let transcripts =
-        crate::usage::claude_dir().map_or_default(|c| crate::usage::claude_transcripts(&c));
+    let transcripts = crate::usage::all_claude_transcripts();
     let Some(mut cur) = read_cursors(odir) else {
         let c = fresh(&udir, &transcripts, now);
         write_cursors(odir, &c).map_err(|e| e.to_string())?;

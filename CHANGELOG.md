@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+`foremain usage` and `foremain otel` read the sessions of every Claude Code account on a computer (`~/.claude` and each
+`~/.claude-acct-<name>`), each transcript once. Before, they read one account's. A transcript line over 2 MiB no longer stops the reading of its
+session.
+
 `foremain waits` lists everything that stands still, for whom and how long, those past their limit first. `--keep`
 writes each wait's start to a record, and the `waits` section of the user config lets the keeper do so every 3 minutes
 and tell who can act: once at the limit, once at twice the limit, once at the end. Nothing is sent without `waits.tell`.
