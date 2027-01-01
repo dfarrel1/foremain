@@ -1,5 +1,5 @@
 //! Phase 4 tools (design section 17): `worktree reap`, `closeout check`,
-//! `next-id`, `coldstart`, `scratch`, `pr overlap`, `memory`, and the
+//! `next-id`, `coldstart`, `room`, `scratch`, `pr overlap`, `memory`, and the
 //! `ci` gates `instructions-size` and `agent-refs`.
 //!
 //! Decisions live in `foremain-core`; these modules gather facts (through
@@ -19,6 +19,7 @@ pub(crate) mod procs;
 mod prose;
 pub use procs::pid_alive as procs_pid_alive;
 mod reap;
+pub mod room;
 pub(crate) mod scratch;
 
 /// The built command for `group verb`, replacing its stub; `None` when this
@@ -28,6 +29,7 @@ pub fn verb_command(group: &str, verb: &str) -> Option<Command> {
         ("worktree", "reap") => reap::command(),
         ("closeout", "check") => closeout::command(),
         ("coldstart", v) => coldstart::command(v),
+        ("room", v) => room::command(v),
         ("scratch", v) => scratch::command(v),
         ("pr", "overlap") => pr_overlap::command(),
         ("prose", "scan") => prose::command(),
@@ -55,6 +57,7 @@ pub fn dispatch(
         ("worktree", Some(("reap", m))) => reap::run(m, ctx, io),
         ("closeout", Some(("check", m))) => closeout::run(m, ctx, io),
         ("coldstart", Some((v, m))) => coldstart::run(v, m, ctx, io),
+        ("room", Some((v, m))) => room::run(v, m, ctx, io),
         ("scratch", Some((v, m))) => scratch::run(v, m, io),
         ("pr", Some(("overlap", m))) => pr_overlap::run(m, ctx, io),
         ("prose", Some(("scan", m))) => prose::run(m, io),

@@ -382,6 +382,14 @@ pub const COMMANDS: &[CommandSpec] = &[
         run: |m, ctx, io| tools_run("memory", m, ctx, io),
     },
     CommandSpec {
+        name: "room",
+        area: Area::Tools,
+        about: "Who holds the disk: the largest folders and their leases",
+        verbs: &["list", "take"],
+        command: verbs_command,
+        run: |m, ctx, io| tools_run("room", m, ctx, io),
+    },
+    CommandSpec {
         name: "scratch",
         area: Area::Tools,
         about: "Report and clean session temp space",

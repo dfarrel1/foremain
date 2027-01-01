@@ -274,6 +274,9 @@ fn started_lines(s: &crate::fleet_failover::Started, io: &mut Io<'_>) {
         say!(io.out, "session   {id}");
     }
     say!(io.out, "launcher  {}", s.script.display());
+    if let Some(e) = &s.no_lease {
+        say!(io.err, "warning: no lease on the checkout's folder: {e}");
+    }
 }
 
 /// Which command places the lane.
