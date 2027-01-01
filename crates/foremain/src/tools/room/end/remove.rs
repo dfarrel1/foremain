@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::fs;
 use std::io::ErrorKind;
-use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
+use std::os::unix::fs::{MetadataExt, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 
 use clap::{Arg, ArgMatches, Command};
@@ -278,8 +278,9 @@ fn there(p: &Path) -> Result<bool, String> {
 }
 
 fn is_leased(p: &Path, l: &Lease) -> bool {
-    fs::symlink_metadata(p)
-        .is_ok_and(|m| m.is_dir() && (m.dev(), m.ino(), m.uid()) == (l.device, l.inode, l.uid))
+    fs::symlink_metadata(p).is_ok_and(|m| {
+        m.is_dir() && (MetadataExt::dev(&m), m.ino(), m.uid()) == (l.device, l.inode, l.uid)
+    })
 }
 
 /// Rename a folder; nothing that stands at the new name is replaced.
@@ -545,7 +546,7 @@ mod tests {
                     name: id.into(),
                 },
                 path: text(at).unwrap(),
-                device: m.dev(),
+                device: MetadataExt::dev(&m),
                 inode: m.ino(),
                 uid: m.uid(),
                 gib: 1,
