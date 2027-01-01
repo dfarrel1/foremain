@@ -332,6 +332,12 @@ pub fn run(m: &ArgMatches, ctx: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>)
     .and_then(|l| write_new(&leases, &l).map(|()| l));
     match made {
         Ok(l) => {
+            let state = ctx.vars.paths().state().map_err(|e| e.to_string());
+            let kept = state
+                .and_then(|s| super::warn::asked(&s, l.taken_at, gib).map_err(|e| e.to_string()));
+            if let Err(e) = kept {
+                crate::say!(io.err, "the early warning does not count this ask: {e}");
+            }
             crate::say!(io.out, "{}", l.path);
             0
         }

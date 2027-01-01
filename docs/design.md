@@ -5067,7 +5067,7 @@ Each step is one pull request with its tests.
 
 ## 52. Room: leases for disk
 
-**Status:** written: the lease, the decision and the promised room in `crates/foremain-core/src/room.rs`, with table tests; `foremain room list` (`crates/foremain/src/tools/room.rs`), which only reads; and `foremain room take` and the lease of a lane's checkout (`room/take.rs`); and `foremain room end` with its dry run, `foremain room back` and the keeper's hourly round (`room/end.rs`, `room/end/remove.rs`), off until `room.end` is true. Designed, not built: everything that changes placement or adds to the heartbeat (52.8).
+**Status:** written: the lease, the decision and the promised room in `crates/foremain-core/src/room.rs`, with table tests; `foremain room list` (`crates/foremain/src/tools/room.rs`), which only reads; and `foremain room take` and the lease of a lane's checkout (`room/take.rs`); and `foremain room end` with its dry run, `foremain room back` and the keeper's hourly round (`room/end.rs`, `room/end/remove.rs`), off until `room.end` is true; and the early warning (`room/warn.rs`, 52.9). Designed, not built: everything that changes placement or adds to the heartbeat (52.8).
 
 A machine fills up because nobody knows who made a folder and when it may go. Placement (48) reads free disk and refuses a full machine, but refusing makes no room. So room on disk is leased as a lane is: whoever takes a folder says who they are, how much they will write and what ends it. When that end comes the keeper removes the folder, after proving that nothing is lost.
 
@@ -5177,6 +5177,19 @@ Each step is one pull request with its tests.
 | RM2, written but for jobs | `room take`; the folders of jobs and lanes take a lease |
 | RM3, written | The proofs gathered, the dry run, the removal and the keeper's round, with fault tests for a round killed at each step of 52.5 |
 | RM4 | Room left and the change of free disk in the heartbeat, placement and `fleet status`; the simulated fleet of ten jobs and three machines |
+
+### 52.9 The early warning
+
+A full disk is told before it refuses anybody. Each ask for disk on a machine, the `--gib` of `room take`, is noted in `room/asks` of foremAIn's state folder. Once a minute the keeper of the machine compares its free disk with the largest ask of the last day that the disk could have met at some time of that day.
+
+| Stage | When |
+|---|---|
+| soon | At the steepest loss of the last three hours the free disk falls below the ask within 90 minutes |
+| refused | The free disk is below the ask now |
+
+The steepest loss is measured from every reading that is at least 30 minutes old to now, and a reading is the middle one of up to five in 20 minutes, so that a build that takes and gives back room is no loss. A stage is said once; the next word comes when it is worse, or after the room was enough for an hour. A machine nobody asked for room, or whose last reading is over 15 minutes old, says nothing.
+
+The warning is one line: the free disk, the ask, the time left, and the three largest folders of the user without a lease, looked for during 20 seconds at most. It goes to the keeper's log and, with a bus, to the sessions on the machine; `room/warning.json` holds it until it is over. Nothing is removed.
 
 ## 53. Resources in the plan
 

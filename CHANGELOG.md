@@ -23,6 +23,10 @@ runs `git fetch` in the lease's repository, writes no lease and removes nothing.
 aside, and removes it `room.grace_hours` (24) later. `foremain room back <lease>` gives it back until then. The keeper
 does so once an hour. It is off until the user config says `room: {end: true}`.
 
+The keeper of a machine says early that its disk will soon be too full: when, at the pace of the last three hours, the
+free disk falls below the largest ask of the day within 90 minutes, and once more when such an ask is refused. The line
+names the three largest folders without a lease. Asks are the `--gib` of `foremain room take` (design 52.9).
+
 `foremain status efforts` shows a program's efforts from its efforts file (`status.efforts` in the user config),
 grouped focus, open, parked and complete, by priority. Each row's status is derived from its owner lane's session, the
 bus posts and the pull requests its pattern names, never from notes in the file; each shows when it last moved and
