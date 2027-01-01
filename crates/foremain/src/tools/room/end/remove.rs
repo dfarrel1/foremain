@@ -289,8 +289,18 @@ fn rename(from: &Path, to: &Path) -> Result<(), String> {
         .map_err(|e| format!("{} to {}: {e}", from.display(), to.display()))
 }
 
+/// A lock file held. It is given up by name: closing it would leave the lock
+/// with a program started meanwhile, which has a copy until it runs.
+struct Held(fs::File);
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
+
 /// Take a lock file without waiting; `None` when somebody has it.
-fn lock(p: &Path) -> Result<Option<fs::File>, String> {
+fn lock(p: &Path) -> Result<Option<Held>, String> {
     let io = |e: std::io::Error| format!("{}: {e}", p.display());
     let f = fs::OpenOptions::new()
         .create(true)
@@ -299,7 +309,7 @@ fn lock(p: &Path) -> Result<Option<fs::File>, String> {
         .open(p)
         .map_err(io)?;
     match f.try_lock() {
-        Ok(()) => Ok(Some(f)),
+        Ok(()) => Ok(Some(Held(f))),
         Err(fs::TryLockError::WouldBlock) => Ok(None),
         Err(fs::TryLockError::Error(e)) => Err(io(e)),
     }
@@ -390,10 +400,7 @@ pub fn run(r: &Round<'_>, only: &[&str], io: &mut Io<'_>) -> u8 {
                 let back = format!("until then `foremain room back {}` gives it back", l.id);
                 (
                     "aside",
-                    vec![
-                        format!("{}, now at {to}; it goes in {h} h", gib(b)),
-                        back,
-                    ],
+                    vec![format!("{}, now at {to}; it goes in {h} h", gib(b)), back],
                 )
             }
             Ok(Did::Removed(b)) => {
@@ -592,7 +599,10 @@ mod tests {
         let w = world();
         let l = w.lease("one").unwrap();
         let did = w.round(3600).one(&l).unwrap();
-        assert!(matches!(&did, Did::Aside(p, b) if *p == w.aside() && *b >= 9000), "{did:?}");
+        assert!(
+            matches!(&did, Did::Aside(p, b) if *p == w.aside() && *b >= 9000),
+            "{did:?}"
+        );
         assert!(!w.root().join("one").exists());
         assert!(w.aside().join("sub/a").exists());
         // The next rounds leave it until its time is over.
@@ -633,7 +643,10 @@ mod tests {
         let mut r = w.round(0);
         r.between = Some(&write);
         let did = r.one(&w.lease("one").unwrap()).unwrap();
-        assert!(matches!(&did, Did::Stays(why) if why[0].contains("written to")), "{did:?}");
+        assert!(
+            matches!(&did, Did::Stays(why) if why[0].contains("written to")),
+            "{did:?}"
+        );
         assert!(f.exists());
         assert_eq!(w.lease("one").unwrap().phase, Phase::Held);
         assert_eq!(w.log(), ["aside", "back"]);
@@ -652,7 +665,10 @@ mod tests {
         let mut r = w.round(0);
         r.between = Some(&again);
         let did = r.one(&w.lease("one").unwrap()).unwrap();
-        assert!(matches!(&did, Did::Stays(why) if why[0].contains("lie inside")), "{did:?}");
+        assert!(
+            matches!(&did, Did::Stays(why) if why[0].contains("lie inside")),
+            "{did:?}"
+        );
         assert!(inner.exists());
     }
 
@@ -725,7 +741,10 @@ mod tests {
         let l = w.lease("one").unwrap();
         let held = lock(&w.dir.join("one.lock")).unwrap().unwrap();
         let did = w.round(0).one(&l).unwrap();
-        assert!(matches!(&did, Did::Stays(why) if why[0].contains("lock")), "{did:?}");
+        assert!(
+            matches!(&did, Did::Stays(why) if why[0].contains("lock")),
+            "{did:?}"
+        );
         drop(held);
         let mut newer = l.clone();
         newer.gib = 9;

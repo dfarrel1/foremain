@@ -454,6 +454,52 @@ fn config(u: &crate::user_config::Loaded) -> Result<core::Config, String> {
     Ok(c)
 }
 
+/// How often the keeper ends leases.
+const ROUND_SECS: i64 = 3600;
+
+/// One keeper pass: once an hour, with `room.end` on and a lease on this
+/// machine, a round runs as its own process, since reading git's state of
+/// large folders takes minutes. Returns a line for the keeper's log.
+pub fn keeper_pass(ctx: &crate::sessions::ctx::Ctx) -> Option<String> {
+    match config(ctx.user_config()) {
+        Err(e) => return Some(format!("room: {e}; no lease is ended")),
+        Ok(c) if !c.end => return None,
+        Ok(_) => {}
+    }
+    let (leases, bad) = leases(&leases_in(&ctx.state));
+    let mark = ctx.state.join("room/round-at");
+    let last = fs::read_to_string(&mark)
+        .ok()
+        .and_then(|t| t.trim().parse::<i64>().ok());
+    if leases.is_empty() && bad.is_empty()
+        || last.is_some_and(|l| (0..ROUND_SECS).contains(&(ctx.now - l)))
+    {
+        return None;
+    }
+    let started = common::write_private(&mark, ctx.now.to_string().as_bytes())
+        .and_then(|()| start_round(&ctx.state.join("room/round.log")));
+    Some(match started {
+        Ok(pid) => format!("room: a round over {} lease(s) (pid {pid})", leases.len()),
+        Err(e) => format!("room: the round did not start: {e}"),
+    })
+}
+
+fn start_round(log: &Path) -> std::io::Result<u32> {
+    let file = crate::hook::state::open_log(log)?;
+    let mut child = std::process::Command::new(std::env::current_exe()?)
+        .args(["room", "end"])
+        .stdin(std::process::Stdio::null())
+        .stdout(file.try_clone()?)
+        .stderr(file)
+        .spawn()?;
+    let pid = child.id();
+    // Reaped on its own thread, so the keeper leaves no process behind.
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(pid)
+}
+
 /// Run a verb.
 pub fn run(verb: &str, m: &ArgMatches, ctx: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>) -> u8 {
     match verb {

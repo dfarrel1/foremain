@@ -1194,7 +1194,10 @@ mod tests {
             decide(Some(&Ok(l.clone())), f)
         };
         let d = at(now + 7200, &free());
-        assert!(matches!(&d, Decision::Keep { why } if why.contains("2 h")), "{d:?}");
+        assert!(
+            matches!(&d, Decision::Keep { why } if why.contains("2 h")),
+            "{d:?}"
+        );
         let d = at(now, &free());
         assert!(matches!(d, Decision::End { .. }), "{d:?}");
         let d = at(now, &with(|f| f.clock_synced = false));

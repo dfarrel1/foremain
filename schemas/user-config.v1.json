@@ -53,6 +53,9 @@
     "review": {
       "description": "Review: the scheduled inchworm review."
     },
+    "room": {
+      "description": "Room: whether the keeper removes folders whose lease has ended."
+    },
     "security": {
       "description": "Doctor: whether home isolation is required."
     },

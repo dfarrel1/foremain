@@ -164,6 +164,9 @@ fn fleet_store_tick(ctx: &Ctx, last: &mut Option<Instant>) {
         if let Some(l) = crate::hunger_cmd::keeper_pass(ctx) {
             eprintln!("keeper: {l}");
         }
+        if let Some(l) = crate::tools::room::keeper_pass(ctx) {
+            eprintln!("keeper: {l}");
+        }
     }
 }
 

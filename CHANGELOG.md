@@ -17,7 +17,11 @@ lease: who holds it, how much it will take and what ends it (design 52.1). A lan
 branch is merged; a lane without a branch keeps its folder. A lease that cannot be written is a warning.
 
 `foremain room end --dry-run` says for each lease whether its folder could go: keep, end or stays, with every reason. It
-runs `git fetch` in the lease's repository, writes no lease and removes nothing; without `--dry-run` it is refused.
+runs `git fetch` in the lease's repository, writes no lease and removes nothing.
+
+`foremain room end` ends the leases whose end has come, when every proof holds that nothing is lost: it puts the folder
+aside, and removes it `room.grace_hours` (24) later. `foremain room back <lease>` gives it back until then. The keeper
+does so once an hour. It is off until the user config says `room: {end: true}`.
 
 `foremain status efforts` shows a program's efforts from its efforts file (`status.efforts` in the user config),
 grouped focus, open, parked and complete, by priority. Each row's status is derived from its owner lane's session, the

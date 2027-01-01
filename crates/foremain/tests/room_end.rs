@@ -130,13 +130,18 @@ impl World {
 fn removing_is_off_until_the_config_says_so_and_the_help_names_the_fetch() {
     let w = world();
     let repo = w.job("one");
-    for text in ["", "room: {end: false}\n", "room: {end: true, grace_hours: 0}\n"] {
+    for text in [
+        "",
+        "room: {end: false}\n",
+        "room: {end: true, grace_hours: 0}\n",
+    ] {
         w.config(text);
         let out = w.fx.run_env(&w.fx.root, &["room", "end"], &[]);
         assert_eq!(out.code, Some(2), "{text}: {}", out.all());
         assert!(repo.exists());
     }
-    let out = w.fx.run_env(&w.fx.root, &["room", "end", "two", "--dry-run"], &[]);
+    let out =
+        w.fx.run_env(&w.fx.root, &["room", "end", "two", "--dry-run"], &[]);
     assert!(out.err.contains("no lease is named"), "{}", out.all());
     let help = w.fx.run_env(&w.fx.root, &["room", "end", "--help"], &[]);
     assert!(help.out.contains("git fetch"), "{}", help.all());

@@ -220,8 +220,7 @@ impl<'a> Look<'a> {
         Facts {
             me: rustix::process::getuid().as_raw(),
             now: clock(self.proc),
-            clock_synced: (matches!(l.until, Until::Days { .. })
-                || l.phase == core::Phase::Ending)
+            clock_synced: (matches!(l.until, Until::Days { .. }) || l.phase == core::Phase::Ending)
                 && *self.synced.get_or_init(clock_synced),
             last_look: None,
             job: match l.until {
