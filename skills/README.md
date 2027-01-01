@@ -24,4 +24,4 @@ The eval column counts the cases in [evals/](../evals/), each run with the skill
 | [team-lead](team-lead/SKILL.md) | Before starting a second agent on shared work, when steering another session, when a team has stalled, and before reporting a multi-agent program as done | None |
 | [track](track/SKILL.md) | At the start of any session that may write in a repo with `.foremain.yaml`, before starting on an issue, when resuming or leaving work, and when asked which track a session is on | 3 (`track-*`) |
 | [unschmuckify](unschmuckify/SKILL.md) | Before handing over work a person will read, when a draft is said to read like AI output, and at close-out | None |
-| [visualization](visualization/SKILL.md) | Before making any diagram, figure, chart, animation or explainer, and when a figure in a document looks wrong | None |
+| [visualization](visualization/SKILL.md) | Before making any diagram, figure, chart, animation or explainer, or any sound, voice or music for one, and when a figure in a document looks wrong | None |

@@ -366,6 +366,10 @@ mod tests {
                 "briefs.md",
                 include_str!("../../../skills/unschmuckify/references/briefs.md"),
             ),
+            (
+                "sound.md",
+                include_str!("../../../skills/unschmuckify/references/sound.md"),
+            ),
         ] {
             let f = scan(text);
             assert!(f.is_empty(), "{name}: {f:?}");
