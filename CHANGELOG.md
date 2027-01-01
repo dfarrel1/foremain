@@ -5,6 +5,27 @@
 A session whose account is signed out ("Login reached its time limit · Please run /login") is shown as needing you,
 with the notice as its line, instead of as waiting: no prompt can move it on until a person signs in.
 
+`foremain waits` lists everything that stands still, for whom and how long, those past their limit first. `--keep`
+writes each wait's start to a record, and the `waits` section of the user config lets the keeper do so every 3 minutes
+and tell who can act: once at the limit, once at twice the limit, once at the end. Nothing is sent without `waits.tell`.
+
+A focus lane (`foremain hunger focus`) is prompted after 3 idle minutes; it was 10.
+
+`foremain room list` shows the largest folders below a root with size, last change and who holds each by its lease, or
+`no lease`. It reads only, stops after `--seconds` (45 by default) and says what it did not count. `--json` prints the
+`room-list` output (v1).
+
+`foremain room take <name> --gib <n> --until job|branch-merged|days:<n>|keep --why <text>` makes a folder and writes its
+lease: who holds it, how much it will take and what ends it (design 52.1). A lane's checkout takes a lease when the lane starts: 5 GiB until its
+branch is merged; a lane without a branch keeps its folder. A lease that cannot be written is a warning.
+
+`foremain room end --dry-run` says for each lease whether its folder could go: keep, end or stays, with every reason. It
+runs `git fetch` in the lease's repository, writes no lease and removes nothing.
+
+`foremain room end` ends the leases whose end has come, when every proof holds that nothing is lost: it puts the folder
+aside, and removes it `room.grace_hours` (24) later. `foremain room back <lease>` gives it back until then. The keeper
+does so once an hour. It is off until the user config says `room: {end: true}`.
+
 `foremain status efforts` shows a program's efforts from its efforts file (`status.efforts` in the user config),
 grouped focus, open, parked and complete, by priority. Each row's status is derived from its owner lane's session, the
 bus posts and the pull requests its pattern names, never from notes in the file; each shows when it last moved and

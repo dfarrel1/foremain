@@ -519,6 +519,46 @@ fn proposal_lines(r: &Report, unread: &[String], limit: usize) -> Vec<String> {
     out
 }
 
+/// What `foremain waits` (54) reads.
+pub(crate) struct Seen {
+    /// The live machines' heartbeats, this one's taken now.
+    pub machines: Vec<MachineFile>,
+    /// The lanes' leases.
+    pub leases: crate::fleet_cmd::Leases,
+    /// Each program's graph and last pass.
+    pub passes: Vec<(WorkGraph, Status)>,
+    /// The floor of free disk on every machine.
+    pub min_disk_gib: u64,
+    /// Machines and programs that could not be read, with why.
+    pub unread: Vec<String>,
+}
+
+/// Read the machines, leases and programs once, changing nothing.
+pub(crate) fn seen(sctx: &SCtx) -> Result<Seen, String> {
+    let user = sctx.user_config().required()?;
+    let (fleet, store, _) = parts(sctx, &user)?;
+    let machines = live_machines(sctx, &fleet, store.as_ref())?;
+    let (passes, mut unread) = last_passes(sctx);
+    let mut leases = crate::fleet_cmd::Leases::default();
+    if let Some(s) = &store {
+        leases = s.read_leases();
+        unread.extend(leases.unread.iter().map(|(_, e)| format!("lease {e}")));
+        unread.extend(
+            s.machines()
+                .iter()
+                .filter(|f| !machines.iter().any(|m| m.machine == f.machine))
+                .map(|f| format!("{}: last heard from {} ago", f.machine, ago(sctx.now, f.at))),
+        );
+    }
+    Ok(Seen {
+        machines,
+        leases,
+        passes: passes.unwrap_or_default(),
+        min_disk_gib: fleet.min_disk_gib,
+        unread,
+    })
+}
+
 /// The heartbeats of the machines heard from within `fleet.severed_after`,
 /// this machine's taken fresh; without a fleet store, this machine alone.
 fn live_machines(

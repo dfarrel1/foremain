@@ -4,7 +4,8 @@
 //! - No colour literal (`#hex`, `rgb()`, `hsl()`) in a stylesheet, a `<style>`
 //!   block, a `style=""` attribute or an inline SVG's `fill`/`stroke`, outside
 //!   `site/design/system.css`: a page uses the tokens. SVG drawing files, the
-//!   brand folder and vendored code are not read.
+//!   brand folder, vendored code and the starter folder a reader downloads
+//!   are not read.
 //! - No font family outside `system.css` other than `var(--sans)`,
 //!   `var(--mono)` or `var(--serif)`.
 //! - Every raster picture (`<img>` that is not SVG) reads in the dark scheme:
@@ -94,7 +95,9 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
     for p in entries {
         let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
         if p.is_dir() {
-            if !matches!(name, "tools" | "target" | "vendor" | "brand") && !name.starts_with('.') {
+            if !matches!(name, "tools" | "target" | "vendor" | "brand" | "starter")
+                && !name.starts_with('.')
+            {
                 walk(&p, out);
             }
         } else {

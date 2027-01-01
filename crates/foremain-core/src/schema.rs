@@ -102,6 +102,8 @@ pub enum Output {
     LanePlace,
     /// `foremain peripheral fleet --json`.
     PeripheralFleet,
+    /// `foremain room list --json`.
+    RoomList,
     /// `foremain scratch report --json`.
     ScratchReport,
     /// `foremain scratch sweep --json`.
@@ -118,11 +120,13 @@ pub enum Output {
     Usage,
     /// `foremain usage scan --json`.
     UsageScan,
+    /// `foremain waits --json`.
+    Waits,
 }
 
 impl Output {
     /// Every listed output.
-    pub const ALL: [Self; 20] = [
+    pub const ALL: [Self; 22] = [
         Self::BusStatus,
         Self::CodeClaims,
         Self::EffortAsk,
@@ -135,6 +139,7 @@ impl Output {
         Self::LaneList,
         Self::LanePlace,
         Self::PeripheralFleet,
+        Self::RoomList,
         Self::ScratchReport,
         Self::ScratchSweep,
         Self::ServeStatus,
@@ -143,6 +148,7 @@ impl Output {
         Self::TrackStatus,
         Self::Usage,
         Self::UsageScan,
+        Self::Waits,
     ];
 
     /// The format's name, unique among outputs and [`Versioned`] schemas.
@@ -160,6 +166,7 @@ impl Output {
             Self::LaneList => "lane-list",
             Self::LanePlace => "lane-place",
             Self::PeripheralFleet => "peripheral-fleet",
+            Self::RoomList => "room-list",
             Self::ScratchReport => "scratch-report",
             Self::ScratchSweep => "scratch-sweep",
             Self::ServeStatus => "serve-status",
@@ -167,6 +174,7 @@ impl Output {
             Self::StatusEfforts => "status-efforts",
             Self::TrackStatus => "track-status",
             Self::Usage => "usage",
+            Self::Waits => "waits",
             Self::UsageScan => "usage-scan",
         }
     }
@@ -186,6 +194,7 @@ impl Output {
             | Self::LaneList
             | Self::LanePlace
             | Self::PeripheralFleet
+            | Self::RoomList
             | Self::ScratchReport
             | Self::ScratchSweep
             | Self::ServeStatus
@@ -193,6 +202,7 @@ impl Output {
             | Self::StatusEfforts
             | Self::TrackStatus
             | Self::Usage
+            | Self::Waits
             | Self::UsageScan => 1,
         }
     }

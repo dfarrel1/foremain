@@ -1,0 +1,100 @@
+{
+  "permissions": {
+    "allow": [
+      "Read(./**)",
+      "Edit(./Pieces/**)",
+      "Edit(./Design rules.txt)",
+      "Agent(helper)",
+      "Bash(powershell -NoProfile -ExecutionPolicy Bypass -File .claude/foremain/foremain.ps1:*)",
+      "PowerShell(powershell -NoProfile -ExecutionPolicy Bypass -File .claude/foremain/foremain.ps1 *)"
+    ],
+    "deny": [
+      "Bash(rm:*)",
+      "PowerShell(Remove-Item *)",
+      "Edit(./Board.html)",
+      "Edit(./Website/**)",
+      "Edit(./.claude/**)"
+    ]
+  },
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "powershell.exe",
+            "timeout": 30,
+            "args": [
+              "-NoProfile",
+              "-ExecutionPolicy",
+              "Bypass",
+              "-File",
+              "${CLAUDE_PROJECT_DIR}/.claude/foremain/foremain.ps1",
+              "said"
+            ]
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash|PowerShell|Monitor|Edit|Write|MultiEdit|NotebookEdit|Agent|Task",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "powershell.exe",
+            "timeout": 30,
+            "args": [
+              "-NoProfile",
+              "-ExecutionPolicy",
+              "Bypass",
+              "-File",
+              "${CLAUDE_PROJECT_DIR}/.claude/foremain/foremain.ps1",
+              "guard"
+            ],
+            "onFailure": "block"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "powershell.exe",
+            "timeout": 30,
+            "args": [
+              "-NoProfile",
+              "-ExecutionPolicy",
+              "Bypass",
+              "-File",
+              "${CLAUDE_PROJECT_DIR}/.claude/foremain/foremain.ps1",
+              "handed"
+            ]
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "powershell.exe",
+            "timeout": 30,
+            "args": [
+              "-NoProfile",
+              "-ExecutionPolicy",
+              "Bypass",
+              "-File",
+              "${CLAUDE_PROJECT_DIR}/.claude/foremain/foremain.ps1",
+              "end"
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

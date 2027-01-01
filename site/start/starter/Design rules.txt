@@ -1,0 +1,16 @@
+OAK STREET BAKERY: DESIGN RULES
+
+foremain holds every piece against these rules before it goes on the page.
+
+Colors, and no others:
+  paper  #fff9ef
+  ink    #2a1b12
+  crust  #9a3f14
+  wheat  #f3dcaa
+  leaf   #3d5638
+
+Typefaces, and no others:
+  Headlines: Georgia, "Gelasio", serif
+  Text: Verdana, "DejaVu Sans", sans-serif
+
+Smallest letters: 16

@@ -68,6 +68,8 @@ pub mod track_start;
 pub mod usage;
 pub mod user_config;
 pub mod wait_cmd;
+pub mod waits_cmd;
+mod waits_files;
 
 #[cfg(test)]
 mod config_golden;
@@ -382,6 +384,14 @@ pub const COMMANDS: &[CommandSpec] = &[
         run: |m, ctx, io| tools_run("memory", m, ctx, io),
     },
     CommandSpec {
+        name: "room",
+        area: Area::Tools,
+        about: "Who holds the disk: the largest folders and their leases",
+        verbs: &["list", "take", "end", "back"],
+        command: verbs_command,
+        run: |m, ctx, io| tools_run("room", m, ctx, io),
+    },
+    CommandSpec {
         name: "scratch",
         area: Area::Tools,
         about: "Report and clean session temp space",
@@ -547,6 +557,14 @@ pub const COMMANDS: &[CommandSpec] = &[
         verbs: &["pr", "job", "bus", "file"],
         command: |_| wait_cmd::command(),
         run: |m, ctx, io| Code::Injected(wait_cmd::run(m, ctx, io)),
+    },
+    CommandSpec {
+        name: "waits",
+        area: Area::Sessions,
+        about: "Everything that waits now, for whom and how long, those past their limit first",
+        verbs: &[],
+        command: |_| waits_cmd::command(),
+        run: |m, ctx, io| Code::Injected(waits_cmd::run(m, ctx, io)),
     },
     CommandSpec {
         name: "usage",

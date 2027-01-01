@@ -1,0 +1,65 @@
+{
+  "permissions": {
+    "allow": [
+      "Read(./**)",
+      "Edit(./Pieces/**)",
+      "Edit(./Design rules.txt)",
+      "Agent(helper)",
+      "Bash(perl .claude/foremain/foremain.pl:*)"
+    ],
+    "deny": [
+      "Bash(rm:*)",
+      "Edit(./Board.html)",
+      "Edit(./Website/**)",
+      "Edit(./.claude/**)"
+    ]
+  },
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/usr/bin/perl \"$CLAUDE_PROJECT_DIR/.claude/foremain/foremain.pl\" said",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash|PowerShell|Monitor|Edit|Write|MultiEdit|NotebookEdit|Agent|Task",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/usr/bin/perl \"$CLAUDE_PROJECT_DIR/.claude/foremain/foremain.pl\" guard || exit 2",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/usr/bin/perl \"$CLAUDE_PROJECT_DIR/.claude/foremain/foremain.pl\" handed",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/usr/bin/perl \"$CLAUDE_PROJECT_DIR/.claude/foremain/foremain.pl\" end",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

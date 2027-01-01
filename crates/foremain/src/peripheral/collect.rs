@@ -838,7 +838,12 @@ mod tests {
     fn projects_follow_session_folders_and_flag_the_bare_one() {
         let t = tempfile::tempdir().unwrap();
         sample_home(t.path());
-        let fp = fingerprint(&inputs(t.path()));
+        let mut fp = fingerprint(&inputs(t.path()));
+        // Instructions are read up to the filesystem root, so when the
+        // temporary folder lies under a real home, that home's are read too.
+        for p in &mut fp.projects {
+            p.instructions.retain(|f| f.path.starts_with("~/"));
+        }
         let repo = fp.projects.iter().find(|p| p.cwd == "~/src/repo").unwrap();
         assert_eq!(repo.instructions[0].path, "~/src/repo/CLAUDE.md");
         let m = repo.memory.as_ref().unwrap();

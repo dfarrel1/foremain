@@ -122,11 +122,15 @@ impl Computer {
     /// own session's messages, and every command here has the test as its
     /// parent, so it counts as the keeper's session.
     fn status_posts(&self) -> Vec<String> {
+        self.posts("status")
+    }
+
+    fn posts(&self, topic: &str) -> Vec<String> {
         let o = self.run(&["bus", "tail", "--bus", "b", "--format", "json"]);
         String::from_utf8_lossy(&o.stdout)
             .lines()
             .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
-            .filter(|m| m["topic"] == "status")
+            .filter(|m| m["topic"] == topic)
             .map(|m| m["msg"].as_str().unwrap_or_default().to_owned())
             .collect()
     }
@@ -183,4 +187,60 @@ fn status_reads_the_runner_over_ssh_and_the_keeper_posts_only_changes() {
     );
     assert!(posts[1].contains(&format!("\n  {runner}")), "{posts:?}");
     assert!(!posts[1].contains("held by"), "{posts:?}");
+}
+
+/// With `waits.tell` the notices of stalled jobs are left to the waits only
+/// while a pass did tell a short while ago (design 54.4).
+#[test]
+fn stalled_notices_go_on_until_waits_are_really_told() {
+    let c = Computer::new();
+    let hold = |job: &str| {
+        let text = "class: build\ncommit: abc\nstep: 3\nsince: 2026-01-01T00:00:00Z\nneed: fp1 step3 probe-a\n";
+        write(&c.queue.join("held").join(job), text, 0o644);
+    };
+    let path = c.root.join("config/foremain/config.yaml");
+    let base = fs::read_to_string(&path).unwrap() + "fleet: {min_disk_gib: 0}\n";
+    let told = |job: &str| c.posts("stalled").iter().any(|p| p.contains(job));
+
+    // A section with a fault tells nobody.
+    let faulty = format!("{base}waits: {{keeper: true, tell: true}}\n");
+    write(&path, &faulty, 0o600);
+    hold("job-d");
+    let said = c.keeper();
+    assert!(told("job-d"), "{said}");
+
+    // In order, but no pass has told anything yet.
+    let good = format!("{base}waits: {{keeper: true, tell: true, lead: 'track:lead'}}\n");
+    write(&path, &good, 0o600);
+    hold("job-e");
+    let said = c.keeper();
+    assert!(told("job-e"), "{said}");
+
+    // That pass told everything, but it does not read this queue.
+    hold("job-g");
+    let said = c.keeper();
+    assert!(told("job-g"), "{said}");
+
+    // A job among the waits is told as one.
+    let record = c.root.join("state/foremain/waits/record.json");
+    let edit = |ago: i64| {
+        let mut r: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&record).unwrap()).unwrap();
+        let at = r["at"].as_i64().unwrap();
+        r["told_all"] = (at - ago).into();
+        r["open"]["room:runner/job-f"] = serde_json::json!({
+            "key": "room:runner/job-f", "who": "job-f", "kind": "room", "source": "runner",
+            "planned": false, "from": at - 60, "seen": at,
+        });
+        fs::write(&record, r.to_string()).unwrap();
+    };
+    edit(0);
+    hold("job-f");
+    let said = c.keeper();
+    assert!(!told("job-f"), "{said}");
+
+    // Nobody has told anything for a while.
+    edit(601);
+    let said = c.keeper();
+    assert!(told("job-f"), "{said}");
 }

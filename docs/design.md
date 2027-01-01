@@ -414,6 +414,7 @@ Every subcommand prints `--json` where its output is data. Every refusal prints 
 | `foremain adopt [--ci] [--local] [--dry-run]` | Write `.foremain.yaml` and ignore lines; copy chosen templates | `claude-adopt` |
 | `foremain instructions render <harness>` | Write or refresh the managed block in that harness's instruction file | New |
 | `foremain memory seed` / `budget` | Copy missing memory seeds (harnesses with a memory directory); report the memory index size against its cap | `aw-seed-memories`; generic part of a personal `audit.sh` |
+| `foremain room list` | The largest folders with who holds each (section 52) | new |
 | `foremain scratch sweep\|watch\|report` | Report and clean session temp space under section 13's rules | `scratch-sweep` |
 | `foremain pr overlap` | Predict which open PRs conflict with trunk and each other | `pr-overlap` |
 | `foremain issue take\|release\|list\|check` | One holder per issue, for teammates and their agents (21.5) | New |
@@ -1977,7 +1978,7 @@ A session should never spend a model turn to look at something a program can com
 
 **Status on change.** `foremain status` prints one line each for every job runner's relay (slots in use, queued, from its `STATUS`), the jobs the inchworm check holds (`held/`, 38), the sessions `top` shows as stalled, and each open pull request of the repositories that sessions which are not done work in, with its checks (`pass`, `fail`, `pending`, from the required checks when the base has any); a repository whose forge cannot be asked gives one line saying why. `--json` gives the same as data. The lines carry no clocks, so an unchanged state compares equal: the keeper (13.1) computes them every 3 minutes and posts to `sessions.bus` (topic `status`) only when a line differs from the last post, marking the new lines (`foremain_core::status_board`, last post in `${XDG_STATE_HOME}/foremain/sessions/keeper/status.last`). A coordinator reads the post, or runs `foremain status` once; it does not run periodic status turns. `crates/foremain/tests/status_e2e.rs` runs both with the built binary on this computer and on a job runner reached through `sessions.remote_cmd` over a stand-in `ssh`: the runner and held-job lines, a post on the keeper's first pass, none while nothing changes, and one naming the line that went. Written; review state and auto-merge per PR are designed.
 
-**Stalled waits.** A wait is stalled when the thing waited on is dead, when its resolver is not a live session, or when it outlived its bound. Each stalled wait has a resolver, the one who can clear it, and gets one notice on the bus (topic `stalled`) saying what clears it; if it is still stalled 30 minutes later, one more, and then none (`foremain_core::stalled`, sent by the keeper's 3-minute pass, counted in `${XDG_STATE_HOME}/foremain/sessions/keeper/stalled-notified.json`; a wait that clears and stalls again is told again). Nothing is refused and nothing is done for anyone.
+**Stalled waits.** When a wait is told, to whom and how often is the rule of 54.4, for every wait. The keeper's 3-minute pass finds the stalled ones below and gives each resolver a notice on the bus (topic `stalled`) saying what clears it: one at its bound and one more 30 minutes later (`foremain_core::stalled`, counted in `${XDG_STATE_HOME}/foremain/sessions/keeper/stalled-notified.json`; a wait that clears and stalls again is told again). With `waits.tell` (54.6), and while its passes do tell (54.4), held jobs and sessions are told as waits of kind `room`, `dead` and `turn` instead, and only the requests on the bus, which 54.2 does not read, are left to this notice. Nothing is refused and nothing is done for anyone.
 
 | Wait | Stalled when | Notice goes to | Clears it | Status |
 |---|---|---|---|---|
@@ -4517,7 +4518,7 @@ Closing reads each session's process and its start time, then releases the lane'
 
 A focus lane is one the people running the work want never to sit idle. `foremain hunger focus add <lane>...` names lanes, `focus remove <lane>...` drops them, and `foremain hunger focus` lists them. A lane is named by its lease's lane or by its tab, so a session started without a lease can be one. The list is part of the setting (46.3): every change keeps it, `hunger set` and `hunger act` included, and every machine reads the same one. It holds at every level, at `off` too, since a focus lane is a lane already running, and it needs neither acting (46.7) nor `fleet.repo`.
 
-On each pass, every machine's keeper looks at the focus lanes running on it. When every session of the lane has been idle for 10 minutes, it reads the lane's window and does one of these:
+On each pass, every machine's keeper looks at the focus lanes running on it. When every session of the lane has been idle past the limit of a `turn` (3 minutes, 54.2), it reads the lane's window and does one of these:
 
 | The window shows | The keeper |
 |---|---|
@@ -4634,7 +4635,7 @@ Goldilocks' idle-session step (46.4, step 4) and the hunter use one function for
 | Outcome | When | The hunter | Goldilocks' card |
 |---|---|---|---|
 | left alone | a declared wait is still live | nothing; not a finding | none |
-| `waited-past-arrival` | a declared wait ended (its job finished or failed over 120 s ago, its wake is past due) and the session has stayed idle for `hunt.wake_after` since | one bus message to the session naming the wait that ended and its result; the session is not ended | `wake` |
+| `waited-past-arrival` | a declared wait ended (its job finished or failed over 120 s ago, its wake is past due) and the session has stayed idle for `hunt.wake_after` since | nothing: the session was told when its wait ended (`dead`, 54.4), and the lead hears of it through its `turn`; the session is not ended | `wake` |
 | `idle-with-work` | it has open work | checkpoint its uncommitted work and unpushed commits to `refs/foremain/wip/<session>` and push them (36.4), then one bus message to its owner (the ledger's `owner`, or the lane's lead) naming the work to pick up; the session is not ended | `hand off` |
 | `idle-unowned` | none of the above: no live or ended wait, no open work | end the session (`/exit`, as a move ends it, 31.3.1), after reading its open work again just before | `stop` |
 
@@ -4695,7 +4696,7 @@ Section `hunt` of the user config (12):
 | `keeper` | `false` | the keeper runs a dry run every 10 minutes |
 | `auto` | none | kinds the keeper cleans without asking |
 | `idle_after` | `hunger.idle_after`, else `2h` | idle time before a session is considered (49.2) |
-| `wake_after` | `15m` | idle time after a wait ended before `waited-past-arrival` |
+| `wake_after` | `15m` | idle time after a wait ended before the session is a finding, `waited-past-arrival`; when it is told is 54.4's |
 | `empty_after` | `30m` | time an emptied window stays before `empty-window` |
 | `orphan_after` | `10m` | time after its session ended before a process is `orphan-process` |
 | `orphan_keep` | `7d` | how long a process record outlives its session |
@@ -5063,3 +5064,343 @@ Each step is one pull request with its tests.
 | CP2, written | The readers of 51.4, `events.jsonl`, the update on each pass, the intervals, surprise and coverage; the test day's observed rows |
 | CP3, written | The moves and the no-harm rule, with the forecast run with and without each move; the test day's recommendations |
 | CP4, written | Hunger's hold and offer, in shadow mode, and the `coupling` block in `status.json` for the status surface; the test day's holds |
+
+## 52. Room: leases for disk
+
+**Status:** written: the lease, the decision and the promised room in `crates/foremain-core/src/room.rs`, with table tests; `foremain room list` (`crates/foremain/src/tools/room.rs`), which only reads; and `foremain room take` and the lease of a lane's checkout (`room/take.rs`); and `foremain room end` with its dry run, `foremain room back` and the keeper's hourly round (`room/end.rs`, `room/end/remove.rs`), off until `room.end` is true. Designed, not built: everything that changes placement or adds to the heartbeat (52.8).
+
+A machine fills up because nobody knows who made a folder and when it may go. Placement (48) reads free disk and refuses a full machine, but refusing makes no room. So room on disk is leased as a lane is: whoever takes a folder says who they are, how much they will write and what ends it. When that end comes the keeper removes the folder, after proving that nothing is lost.
+
+### 52.1 The lease
+
+`foremain room take <name> --gib <n> --until job|branch-merged|days:<n>|keep --why <text>` makes the folder in the current directory and writes its lease; the name is plain, and a folder or lease that has it already is refused. `job` means the process that ran the command, so a job script calls it itself. `branch-merged` means the branch checked out in the current directory, and the trunk is refused. A lane's checkout takes one named `lane-<lane>` each time the lane is started: 5 GiB until the lane's branch is merged, or `keep` with the reason for a lane without a branch or on the trunk. Started again in the same folder on the same branch, it keeps the lease it has. A lease that cannot be written is a warning and the lane starts. A job's own lease is designed, not built.
+
+A lease is one JSON file (`room-lease.v1`), `${XDG_STATE_HOME}/foremain/room/leases/<id>.json`. It lies outside the folder, so a job that clears its folder keeps its lease, and one listing gives every promise on the machine. It is not in the fleet store (45.2): a folder belongs to one machine, and its lease must be readable when the network is down. A lane's lease (45.4) says who runs the lane; this one says who holds the folder.
+
+| Field | Holds |
+|---|---|
+| `id`, `owner` | the lease's name; the lane, session, job or person that took it |
+| `path`, `device`, `inode`, `uid` | the folder, its identity on disk and its user |
+| `gib`, `taken_at`, `why` | the room asked for, when, and the reason |
+| `until` | `job` with its pid, start time and boot id; `branch-merged` with the repository, the branch, the commit it pointed to and whether it had a commit of its own; `days` with the number; `keep` |
+| `phase` | `held`, or `ending` once a removal has begun |
+
+### 52.2 The decision
+
+`room::decide` takes the lease and the facts and gives one of three answers. It reads nothing itself.
+
+| Answer | When |
+|---|---|
+| keep | the job runs, the branch is not merged, the days are not up, or the lease says `keep` |
+| end | the lease's end has come and every proof of 52.3 holds; the answer lists the proofs |
+| stays | the end has come, or cannot be judged, and a proof is missing; the answer lists every reason |
+
+A new branch has no commit the trunk lacks, so git calls it merged. A branch that had no commit of its own when leased therefore counts as merged only once it has moved and had one: a merged pull request at its tip, or a commit in the branch's own log after the lease was taken. One that only followed the trunk, or the branch it was begun on, is kept, and commits of another branch are not its own when it is leased either. A branch leased with commits of its own counts as merged when they are, whether it moved or not.
+
+A folder without a lease always stays. It is listed and never removed, whatever its age.
+
+### 52.3 The proofs a removal needs
+
+Each proof is a fact somebody read. A fact that could not be read counts against the removal.
+
+| Proof | Stays when |
+|---|---|
+| The end has come | the process table or the merge state cannot be read, or, for `days`, the clock is in doubt (52.4) |
+| It is the leased folder | the device, inode or user differs from the lease, or the user is not the keeper's own |
+| It is where the lease says | the path runs through a link, or another file system is mounted inside |
+| Nobody holds it | a process holds the lease's lock file (`flock`, which the kernel releases when the holder dies) |
+| Nobody uses it | a process has an open file, a mapped file or its current directory inside, or a process of the keeper's own user cannot be read. One in another mount namespace counts as read only when every file it has open is the same file under the same path here. Unread processes of a few programs that use no job's folder (`ssh-agent`, `gpg-agent`, `(sd-pam)`, `sshd`, `sshd-session`, `systemd --user`) are named in the proof and do not count. How many processes of other users could not be read stands in the proof |
+| No container has it | a running or stopped container mounts the folder, a part of it or a folder above it |
+| Git has every file | a tree in it has a changed, untracked or ignored file, or the folder lies inside a checkout and the nearest one around it lacks a file of the folder. An ignored file may go only under a folder with a `CACHEDIR.TAG`. A folder on another device is not searched and counts as not read |
+| Git has every commit | a commit of any branch, stash or detached head is on no remote, compared with the tips `git ls-remote` reports at that moment. A remote that lies inside this or another leased folder does not count. A worktree whose repository is outside the folder can lose only a detached head |
+| Nothing leans on it | a worktree outside the folder uses a repository inside it, or another leased folder lies inside. A lease that cannot be read still holds the folder it names; one that names none holds every other folder |
+
+**Status:** written: `foremain room end --dry-run` (`room/end.rs`) reads these facts and prints keep, end or stays with every reason for each lease. It runs `git fetch` in the lease's repository, writes no lease and removes nothing. `room end` without `--dry-run` acts on the same decision (52.5). Until the keeper records its last look, `days` has only the system's word and the lease's start to check the clock with (52.4).
+
+Without `/proc`, whether a job runs and who has a file open read as unknown, never as gone, so the folder stays. A clone made with `git clone --shared` from a leased folder borrows its objects and leaves no mark there, so it cannot be detected: nobody makes one from a leased folder.
+
+Files outside every git tree go with the folder: taking the lease said so. A link inside the folder is removed as a link; what it points to is never opened. The answer counts the links that lead out.
+
+### 52.4 The clock
+
+Only `days` reads the clock. It is in doubt when the system does not report it as synchronised, when it stands before the lease's start or the keeper's last look, or when, within one boot, it moved more than five minutes further or less than the time since boot did. A lease in doubt stays until a later look agrees.
+
+### 52.5 Ending a lease, and a crash in the middle
+
+A folder is put aside first and removed after a grace time, so a person has a way back. Both are off until the user config of the machine says so:
+
+```yaml
+room:
+  end: true        # default false
+  grace_hours: 24  # 1 to 720
+```
+
+With `room.end` true the keeper runs `foremain room end` once an hour as its own process, with its output in `${XDG_STATE_HOME}/foremain/room/round.log`; one round runs at a time on a machine. `foremain room end <lease>...` ends only the leases it names.
+
+1. Take the lease's lock without waiting, gather the facts, note how many entries the folder has, their size and the newest change, and decide.
+2. Write the step to `${XDG_STATE_HOME}/foremain/room/log.jsonl`: time, folder, owner, size, every proof, and when it goes. A step that cannot be written down is not taken.
+3. Rename the folder to `.foremain-ending-<id>` beside itself; nothing that stands there is replaced. Ask again who uses it, and compare the folder with what was noted in step 1, which shows a file written while git was asked. When either has changed the folder gets its old name back. Otherwise the lease gets the new path, the old one, the time it goes and the phase `ending`.
+4. In a later round, when that time has come and the clock is not in doubt (52.4), ask once more who uses it, mark the lease as being removed, and remove the folder by open directory handles, never through a link. Then remove the lease.
+
+Until the last step `foremain room back <lease>` renames the folder back, and its lease then says `keep`. A folder put aside still takes its disk.
+
+| Killed | The next round |
+|---|---|
+| after the move, before the lease | finds the folder under its new name with the leased inode, gives it back and starts again |
+| while the folder was given back | finds it at its old path and writes `keep` |
+| during the removal | goes on with it; `room back` is refused |
+| after the removal, before the lease went | removes the lease |
+
+In phase `ending` the proofs on git and on the lease's end are not asked again, since a half-removed tree cannot give them. All others are, for the old path as well as the new one.
+
+A lease is written to a temporary file, synced and renamed. One that still cannot be read, or has an unknown version, is reported and ends nothing: its folder counts as one without a lease.
+
+### 52.6 Counting a reservation
+
+A lease promises `gib`. What it may still take is `gib` less what its folder uses now, never under zero; when the use is unknown, all of `gib`. Room left is free disk less what every lease on that file system may still take. A lease whose end has come, with nobody holding or using its folder, takes nothing more, also when the folder has to stay. Placement compares room left with `fleet.min_disk_gib`, so two jobs are not promised the same room. A lease over its promise is listed as such and not stopped.
+
+A start refused for disk first has the target end what can end, then asks again. If it is still refused, it names the three largest folders that could go and their owners. The heartbeat carries free disk, room left and the change over one hour and one day. At one and a half times `fleet.min_disk_gib` the keeper starts an ending round; a person hears of it only when that did not help.
+
+### 52.7 `foremain room list`
+
+`foremain room list [--root <dir>] [--depth <n>] [--top <n>] [--seconds <n>] [--json]` shows the largest folders below a root with size, last change and owner: the lease's, or `no lease`. A leased folder has its own row at any depth, and its size is not counted again in the folder above. Sizes are blocks on disk, and a file with several names counts once.
+
+The walk stops after `--seconds` (default 45). A row it did not finish reads `at least`, and the last lines say what was not counted: unfinished folders, with the three rows that have most of them, folders it could not read, other file systems. The use of the whole file system stands beside the sum, so a gap shows. It follows no link. Designed, not built: one slow walk a day, whose result `room list` shows at once with its age, and `--fresh` to walk now; `--machine`; and docker images and volumes, counted and never touched.
+
+### 52.8 Build order
+
+Each step is one pull request with its tests.
+
+| Step | Builds |
+|---|---|
+| RM1, written | The lease, the decision, the promised room, `room list` |
+| RM2, written but for jobs | `room take`; the folders of jobs and lanes take a lease |
+| RM3, written | The proofs gathered, the dry run, the removal and the keeper's round, with fault tests for a round killed at each step of 52.5 |
+| RM4 | Room left and the change of free disk in the heartbeat, placement and `fleet status`; the simulated fleet of ten jobs and three machines |
+
+## 53. Resources in the plan
+
+**Status:** written: the curve of a machine from shapes, leases and the forecast's draws, its crossing, other use between two readings, and the deviation check (`crates/workgraph/src/resources.rs`, `crates/workgraph/src/resources/watch.rs`), with unit tests on invented input. Nothing calls them yet. Designed, not built: everything that reads a machine or a graph file, learns, prints or acts (53.8).
+
+The work graph (43) plans who does what and when, and its shadow, the actual layer ([drift.md](drift.md)), shows what happened. Neither knows what the work takes from a machine. Goldilocks (46.4) and placement (48.4) compare the disk that is free at the moment of a start with one number, so ten jobs that each fit now can fill the machine together three hours later. This section gives every node a third property beside its owner and its time: what it takes, when, and when it gives it back. The plan sums that per machine into a curve of free room, the shadow lays the measured use over the same nodes, and a difference between the two is acted on while there is still room.
+
+### 53.1 What a node takes
+
+For each of disk (GiB), memory (GiB) and processor (cores), a node has a **shape** over its run:
+
+| Part | Meaning | When nothing else is known |
+|---|---|---|
+| `peak` | the most it holds, as a median and a P90 | the promise of its room lease (52), for disk; else none |
+| `rise` | the share of the run after which the peak is reached; use grows evenly until then | 1: it grows to the end |
+| `stays` | the share of the peak still held when the run ends | disk 1, memory and processor 0 |
+| `cleanup.after` | the time from the end of the run to its cleanup, as a median and a P90 | none: nothing comes back |
+| `cleanup.leaves` | the share of what stayed that is still there after the cleanup | 0 |
+
+A shape belongs to a kind of work and a node inherits its kind's. A node may state its own `takes`, which replaces the kind's part by part. In the graph file:
+
+```yaml
+kinds:
+  build:
+    prior: {median: 40m, p90: 90m}
+    takes:
+      disk: {median: 9, p90: 14, rise: 0.8, stays: 1, cleanup: {median: 10m, p90: 1h}}
+      memory: {median: 6, p90: 10, rise: 0.2}
+```
+
+**Learning.** The peak and the cleanup delay are log-normal and are updated as the kind's durations are ([workgraph.md](workgraph.md), `Fit::update`): the stated prior counts as `weight` runs, and each measured run adds one. `rise`, `stays` and `leaves` are the medians of the last 20 measured runs. A run counts only when it was measured at least five times and none of its readings failed. The record of a measured run carries the date and the tool version, and loses weight with age as a runtime prior does (44.1), because a tool's use changes with its releases.
+
+### 53.2 The planned curve of a machine
+
+The forecast of the graph draws a start and a finish of every node in each of its passes. The curve uses the same draws, so a node that starts late because of the one before it also takes its room late. In each pass, free room at time *t* is
+
+free now − Σ over nodes (held at *t* − held now) − what leases without a planned node may still take + what those leases give back when they end − growth nobody owns
+
+The rules:
+
+- A running node starts from its measured use and rises to a peak not below it. Without a measurement it starts from its shape.
+- A finished node still holds what stayed until its cleanup. A cleanup that is overdue is not counted until it has been measured.
+- A lease (52) and the node it serves are one claim. When the node has a shape, the shape is used; when it has none, the lease's promise is.
+- Growth nobody owns goes on at its measured rate. How long is drawn so that growth that has lasted an hour has an even chance to last one more.
+- A node with neither a shape nor a lease is left out of the sum and named, and the machine's line says how many are not counted.
+
+The curve has one point every 5 minutes for 24 hours, each with the median of the passes and their P10, the pessimistic one. The **floor** is `fleet.min_disk_gib` for disk, a tenth of the machine's memory, and for the processor what the band's `high` (46.3) leaves. The **crossing** is the first point under the floor, given twice: `likely` on the median and `early` on the P10. Decisions use `early`; people are shown both.
+
+A start is allowed when the curve with that node added has no `early` crossing that the curve without it lacks. This replaces the comparison of free disk now with the floor in 46.4 and 48.4, and the room left of 52.6, which is the same sum with no time in it. Disk and memory can refuse a start. The processor only orders candidates, since too much load slows work and breaks nothing.
+
+### 53.3 The shadow: measured use on the same nodes
+
+Free disk, available memory and load come from the readings of 30.8, taken once a minute, and are not measured again. The keeper adds the use of each folder on its machine that holds a lease and of each job's process group. A folder's size is walked at most every 10 minutes, within the time limit of 52.7, and a figure carries the time it was read.
+
+Use is attributed in this order: the lease's owner (52.1), then the job, then the lane whose process it is. A measured amount is written to the node in the actual layer beside its planned one. What is left, the change in free room that no attributed change explains, is **other use**: files of other people, folders without a lease, logs. It has its own line with its rate and the largest folders behind it. It is planned for as growth and it is never removed.
+
+An owner that could not be read is named, and its change is inside other use until it can be.
+
+### 53.4 Catching a deviation
+
+A minute's reading is compared with the curve in force. It is **off** when one of these holds:
+
+| Test | Off when |
+|---|---|
+| level | free room is more than the margin under the P10 of the curve at that time |
+| slope | over the last 30 minutes the machine lost more than the margin beyond what the median planned, and that extra loss, continued on a straight line on top of the median, reaches the floor within 3 hours, at a time when the P10 is still above it |
+
+The margin is 1 GiB for disk and memory and half a core for the processor. The slope test needs five readings over at least 10 minutes. It catches a leak while the level still looks right; the level test catches a cleanup that did not come.
+
+**Hysteresis.** Three readings in a row that are off raise the deviation. It ends after ten in a row at or above the P10 with neither test off. A reading between the P10 and the margin below it breaks either row, so it neither raises nor ends a deviation.
+
+**A false alarm costs one calculation.** A raised deviation first makes a new curve from what is measured now, other use and its rate included. When the new curve has no `early` crossing the matter ends there: one log line, no move, no message. Only a crossing in the new curve leads to 53.5. More room than planned makes a new curve and raises nothing.
+
+The line through the last hour in 30.8 (`full_in_secs`) knows no plan: it warns of a planned rise and misses a planned start. On a machine with a curve, the crossing takes its place in `top`, in the warnings and in the ask; without one, 30.8 stays as it is.
+
+Each deviation is recorded with the node whose measured use exceeds its plan the most, or `other use`. A kind that deviates three times in a row has its prior's weight halved, so its measured runs count for more.
+
+### 53.5 Adapting
+
+The moves are tried in this order. Each is first tried on the curve, and is taken only when it removes the `early` crossing or moves it later. The pass stops at the first set of moves that removes it.
+
+| # | Move | Limits |
+|---|---|---|
+| 1 | end leases that are already over | only through 52.3 and 52.5, with every proof |
+| 2 | start a node earlier whose cleanup gives room back | it is ready, its program grants `start`, and its own peak stays above the floor |
+| 3 | place new work on another machine | the other machine's curve has room for it (48.4) |
+| 4 | delay a start | least critical first; it starts in the first pass whose curve has room, and its forecast shows the delay |
+| 5 | tell who can act | by the rule of 54.4, as the machine's `floor` wait foreseen: the time, the largest holders with their owners, and what was already done |
+
+Nothing is deleted without a finished lease, at any move and however little room is left. Running work is not stopped or moved: when only that would help, move 5 says so. Move 5 comes at once when the `early` crossing is less than 30 minutes away, while moves 1 to 4 go on.
+
+### 53.6 Shadow mode and what a person sees
+
+As in 46.5, the pass first proposes and logs. Every curve, deviation and move goes to `${XDG_STATE_HOME}/foremain/room/plan.jsonl` when it differs from the last one, and nothing is started, delayed or ended. Acting is turned on per move, in the order of 53.5, once a week of logged curves had 80% or more of the measured readings above their P10, and each proposed move matched what people did or would have prevented a crossing that came.
+
+`foremain room plan` prints one line per machine, the nearest crossing first:
+
+```text
+host-a  disk 41 GiB free, at the floor (20) in 3 h 10 min, as early as 2 h 05 min; at 14:20 the cleanup of site/build returns 9 GiB
+host-b  disk 212 GiB free, no crossing in 24 h; 2 nodes not counted
+host-c  not measured for 26 min; last known 60 GiB free
+```
+
+`--machine <name>` adds the nodes with planned and measured use side by side, and other use with its rate. `--json` prints the curve. The status surface (50) shows the same line.
+
+### 53.7 When a part fails
+
+| Failure | What happens |
+|---|---|
+| No measurement for 10 minutes | The curve is shown with the age of its last reading, no deviation is judged, and the machine gets no new work that takes disk until it is measured |
+| A machine is out of reach | The same, seen from the proposer. Its own keeper goes on measuring and ends its own finished leases, since leases are on the machine (52.1) |
+| A node has no prior | Its lease's promise is used; without one it is named as not counted, and its first measured run becomes the kind's prior with weight 1 |
+| Clocks differ | A reading is placed by its age in the heartbeat, not by its time of day. A machine more than 5 minutes off is named, and a reading that is not newer than the last is dropped |
+| Two planners at once | One machine plans: the proposer of 45.5. A start is checked again on its target against a fresh reading, and leases are ended only under the lease's lock (52.5), so a second planner can repeat a proposal and cannot act twice |
+| The planner itself fails | Starts fall back to comparing free disk now with the floor, as in 46.4 |
+
+### 53.8 Build order
+
+Each step is one pull request with its tests.
+
+| Step | Builds | Proof |
+|---|---|---|
+| RP1, written | The core in `crates/workgraph/src/resources.rs`, with no I/O: shapes, the curve per machine, the crossing, other use and the deviation check | Table tests: a cleanup after the crossing and one before it, growth no node explains, a missing prior, a deviation that returns by itself |
+| RP2 | `takes` in `work-graph.v1` with its validation; the measured use per lease and job, and leases in brief in the heartbeat; the update of the priors | A recorded day of readings gives the same priors on every run; a run with a failed reading is not learned from |
+| RP3 | `foremain room plan` and the pass in shadow mode, with `plan.jsonl` | On a recorded week, at least 80% of readings lie above their P10, and each real crossing was reported an hour or more ahead |
+| RP4 | Moves 3 and 4 in goldilocks and placement, then 2 | The simulated fleet of RM4: ten jobs on three machines finish with no machine under its floor |
+| RP5 | Move 1 through the ending round of RM3, and move 5 | Fault tests: with every proof missing in turn, nothing is removed and the machine's keeper is told once, as 54.4 has it |
+
+## 54. Nothing waits unseen
+
+**Status:** written: the waits, their clocks, the order of telling and the record as pure functions (`crates/workgraph/src/waits.rs` and `crates/workgraph/src/waits/`), with unit tests; `foremain waits` (`crates/foremain/src/waits_cmd.rs`), the record it and the keeper keep, telling on the bus, and the files of 54.2 (`crates/foremain/src/waits_files.rs`), all tested in a home of their own. Keeping and telling are off until the `waits` section turns them on (54.6). Designed, not built: telling the crossing of 53.5 before the floor is reached, and the line on the status page (54.7).
+
+Work stops in more ways than a graph shows. A lane ends its turn and nobody gives it the next piece; a job stands in a queue because a disk is full; a finished result lies where nobody looks. Each is a wait, and each has somebody who can end it. This section makes every wait a thing with a start, a limit and an address, so the one who can end it hears of it without asking.
+
+### 54.1 What a wait is
+
+| Part | Meaning |
+|---|---|
+| who | the lane, job, node, result or machine that stands still |
+| on | the person, lane, node, room or look it stands still for |
+| resolver | the one who can end it |
+| since | when it began; when one reading cannot tell, when it was first seen |
+| planned | the graph or something alive accounts for it |
+| deadline | when it should have ended: its start and its kind's limit, or for a planned wait the forecast end of what it follows |
+
+A wait past its deadline is **overdue**. A wait that nothing bounds has no deadline, is counted, and is never overdue.
+
+### 54.2 The kinds and where each is read
+
+| Kind | Who waits for what | Read from | Resolver | Limit |
+|---|---|---|---|---|
+| `floor` | a machine, for free disk | the heartbeat's capacity (45) against `fleet.min_disk_gib` | the machine's keeper | 0 |
+| `dead` | a session, for something that is gone | the session's waits (27.4) | the session | 0 |
+| `turn` | a lane whose turn ended, for its next piece; it holds a branch, a worktree, a lane's lease or an open node | the session's row (27.4), the leases (45.4) | the lead | 3 min |
+| `room` | a job that is queued or held | the job queue's rows; a queued job waits since its folder was created, or since the oldest file in it where the file system keeps no creation time | the machine's keeper | 4 min |
+| `look` | a finished result, for a look: an open pull request whose checks passed, with no verdict at its head | the program's last pass (43) | the reviewer, else the lead | 10 min |
+| `start` | a ready node that no lane has | the program's last pass, less the lanes with a lease | the lead | 10 min |
+| `account` | a session stopped at a usage limit | the session's row | the lead | 10 min |
+| `answer` | a session, for a person's answer | the session's row | the person | 30 min |
+| `run` | a session, for a job or task that is alive | the session's waits | what it follows | planned |
+| `step` | a node, for the nodes it depends on | the graph and its forecast | the nodes' owners | planned |
+
+Two more sources come from the configuration (54.6), by files alone. Each file in a folder of `waits.looks` is a result that waits for a `look` until its name stands in the list of those looked at; a file changed after its look waits again. A line of that list is compared with the real names as it stands, whole or before its last tab, and only then trimmed or taken for a comment. A file dated ahead of the clock and a link that leads nowhere have no time of their own: their wait begins when first seen, and any look ends it. Each entry of a list in `waits.queues` waits for its `start` until the folder of results holds something of its name.
+
+An idle session that holds nothing waits for nothing, and one idle for over 24 hours is left to close-out (25.5), unless its wait was open before: age alone ends none. A source that could not be read is named, and its waits are neither shown as ended nor counted as none. The same holds for one kind at a source that was read. A machine that could not read its free disk says so in its heartbeat (`disk_unread`), and neither begins nor ends a `floor`. While a lease cannot be read, open `turn` and `start` waits stay open and its lane counts as taken; when no lease can be read, no node counts as free.
+
+### 54.3 A wait is an edge with a clock
+
+A `depends_on` edge says that one node follows another. A wait is the same edge seen in the actual layer ([drift.md](drift.md)): from the one that stands still to what it stands still for, with the time it has lasted. When the plan has that edge, the wait is planned and its deadline is the P90 of the forecast finish of what it follows. When the plan has no such edge, the wait is unplanned and its kind's limit holds.
+
+A lane that ended its turn is therefore judged by its nodes. When every open node it owns follows another, its rest is planned until the first of those can start. When one of them is ready, or it owns none and holds other work, nobody planned the rest and the clock of `turn` runs. The deadline of a planned wait is the one that held when the wait began: a forecast that moves later with every pass does not move it. A forecast 10 minutes or more later than the one last reported is itself reported, with the deadline first given.
+
+A machine that nears its floor is foreseen by the crossing of 53.2. `floor` is what is left when the moves of 53.5 did not prevent it, and a job in `room` names the machine whose curve has to give.
+
+### 54.4 Who is told, and when
+
+This is the one rule for telling anybody of a wait; 25.5, 46.8, 49.2 and 53.5 follow it.
+
+A wait is told three times at most: once when it passes its limit, once when it has lasted twice its limit, once when it ends. The end is told only of a wait that was told before. A kind with the limit 0 is told at its first reading, and its double is 10 minutes. A planned wait is told by its deadline in the same way.
+
+| Told | Of | To do |
+|---|---|---|
+| the machine's keeper | `floor`, `room` | see to the disk and the queue |
+| the session | `dead`; the end of `account`, always | go on: what it waited for is gone, or its usage limit is over |
+| the one it was laid out for | `look` with a name | look |
+| the lead | all others | look, then order |
+
+The lead stands in for a keeper or a reader without an address, and hears the end of an `account` whose session is gone. A pass sends each addressee one message with all its news. The record is saved before anything is sent, and when it cannot be saved nothing is sent, so a pass cut short repeats nothing. A message that could not be delivered counts as not told and is tried again on the next pass. A `dead` wait belongs to what was waited for: it keeps its start when the session stirs, and one cause makes three messages at most. A disk that is under its floor again within 10 minutes is still in the same wait, and its end is told after 10 minutes above the floor. The record also says when a pass last told everything that was due. The older notices of 25.5 stop only while that is under 10 minutes ago, so a fault in the section or a bus that takes nothing silences nobody; a held job's stops only when the record holds its wait. Telling starts nothing, ends nothing and deletes nothing. Whoever is told looks first: what was waited for may be done and its signal lost.
+
+### 54.5 The end of a wait, and what is measured
+
+A wait ends when a reading of its source no longer shows it: the lane works, the job runs, the result has a look later than itself, free disk is at the floor or above. A result made anew after the look waits again. A lane that worked in between has two waits, not one long one.
+
+The record keeps each wait's kind, source, start, end and whether it was planned. From it comes one number per day, **the longest unplanned wait**, with its key: the wait's age at the end of the day or when it ended. A wait over midnight counts on both days.
+
+The record lies in `${XDG_STATE_HOME}/foremain/waits/record.json`, replaced in one step and written by one pass at a time. It holds the open waits with their starts, first deadlines and what was told, the longest wait of each of the last 90 days, and the last 50 forecasts that moved. A session's wait is known by the session's id, since two may carry one name. A record that cannot be read is named and left as it is. A wait whose source has not been read for 24 hours ends when it was last seen.
+
+### 54.6 The command and its configuration
+
+`foremain waits [--format json]` reads, changes nothing and tells nobody; with `--keep` it is one pass of the keeper: it writes the record and tells what is due. It prints the overdue waits, the longest overdue first, then how many there are in all and how many of them are planned. Then come the forecasts that moved and the day's longest unplanned wait. The JSON holds every wait with its parts from 54.1, `not_read`, `moved` and `longest_today`.
+
+```text
+room     build-7 (host-b) waits for room: queued · 41m
+turn     site-join (host-a) waits for its next piece · 12m
+2 past their limit, 9 waits in all, 6 of them planned
+not read: host-c: last heard from 26m ago
+```
+
+Section `waits` of the user config (12):
+
+| Key | Default | Meaning |
+|---|---|---|
+| `keeper` | `false` | the keeper keeps the record, every 3 minutes |
+| `tell` | `false` | whoever keeps the record also tells, on `sessions.bus`, topic `waits`; needs `keeper`; on one machine of a fleet only, since every machine sees the same waits |
+| `lead` | none; needed by `tell` | the lead's address: `session:<id>`, `track:<name>` or `agent:<name>` |
+| `keepers` | none | the address of each machine's keeper, by machine |
+| `looks` | none | `name`, `folder`, `looked` (the list of names looked at, one on a line, each with the UTC time of the look after a tab when it is known, else the list's own time counts) and `by`, the reader's address |
+| `queues` | none | `name`, `list` (the first word of each line is an entry) and `results`, a folder with `<entry>` or `<entry>.<anything>` for each one done |
+
+### 54.7 Build order
+
+| Step | Builds | Proof |
+|---|---|---|
+| 1 (written) | the waits, the clocks, the order of telling, the record; `foremain waits` | unit tests on invented states; the command in an empty home |
+| 2 (written) | the keeper keeps the record in its pass, with the deadline a planned wait began with | a restart between two passes loses no start; an unread source ends nothing |
+| 3 (files written, jobs' results designed) | results of jobs and files laid out for a look, and the mark that somebody looked | a result made anew waits again |
+| 4 (telling written, the status page designed) | telling through the bus (`waits::tell::Deliver`), taking over the notices of 25.5; the line on the status page | each kind forced once on a copy, told in its time and once |
