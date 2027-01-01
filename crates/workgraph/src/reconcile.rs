@@ -11,6 +11,7 @@ use super::actual::{Finding, Fix, Order, PrFacts, StageClaim, Take};
 use super::dist::Fit;
 use super::forecast::{Range, SEED, forecast};
 use super::plan::{Plan, plan_with};
+use super::resources::nodes::NodeUse;
 use super::surprise::{self, Calibration, Class, Drift, Surprise};
 use super::{ArtifactKind, Grant, Node, Owner, Predicate, WorkGraph};
 use foremain_core::time::utc_seconds;
@@ -470,6 +471,10 @@ pub struct NodeStatus {
     /// Who took it over, and when: the automatic remedies are stopped.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub taken: Option<Take>,
+    /// What it was planned to take from its machine and what it was
+    /// measured to take (design 53.3).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub uses: Vec<NodeUse>,
 }
 
 /// One kind of work in the status.
@@ -2068,6 +2073,7 @@ fn status(
                     unacked: unacked(g, n, r, Some(o), now),
                 }),
                 taken: inp.takes.get(id).cloned(),
+                uses: Vec::new(),
                 claim: inp.claims.get(id).map(|c| ClaimStatus {
                     claim: c.clone(),
                     verified: claim_verified(r, c, inp, id),

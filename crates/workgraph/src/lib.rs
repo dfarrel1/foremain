@@ -42,6 +42,8 @@ use std::collections::BTreeMap;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use resources::takes::Takes;
+
 /// `schema_version` of a graph file.
 pub const SCHEMA_VERSION: u32 = 1;
 
@@ -132,6 +134,11 @@ pub struct Kind {
     /// for a merge or a decision; default true when `history.relay` is set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub run: Option<bool>,
+    /// What a run of it takes from its machine, before any measured run
+    /// (design 53.1).
+    #[serde(default, skip_serializing_if = "Takes::is_empty")]
+    #[schemars(extend("propertyNames" = {"enum": ["disk", "memory", "processor"]}))]
+    pub takes: Takes,
 }
 
 impl Kind {
@@ -339,6 +346,11 @@ pub struct Node {
     /// The branch a lane started on this node works on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub branch: Option<String>,
+    /// What it takes from its machine, replacing its kind's part by part
+    /// (design 53.1).
+    #[serde(default, skip_serializing_if = "Takes::is_empty")]
+    #[schemars(extend("propertyNames" = {"enum": ["disk", "memory", "processor"]}))]
+    pub takes: Takes,
 }
 
 /// A queue substrate's settings.
@@ -674,6 +686,11 @@ impl WorkGraph {
     /// The node with this id.
     pub fn node(&self, id: &str) -> Option<&Node> {
         self.nodes.iter().find(|n| n.id == id)
+    }
+
+    /// The name a node of this graph goes by outside it, `<program>/<id>`.
+    pub fn full_id(&self, id: &str) -> String {
+        format!("{}/{id}", self.program)
     }
 
     /// The lead session's name, from `lead: session:<name>`.

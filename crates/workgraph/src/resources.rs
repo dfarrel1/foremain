@@ -1,7 +1,12 @@
 //! Resources in the plan (design 53): what a node takes from its machine
 //! over its run, the planned curve of free room of a machine, the first
-//! time it crosses the floor, and the use that no node explains. [`watch`]
-//! compares the curve with what is measured.
+//! time it crosses the floor, and the use that no node explains.
+//!
+//! [`resource`] is what there is to take, [`takes`] what the graph file says
+//! of it, [`measured`] whose each measured amount is, [`learn`] what a kind's
+//! measured runs teach, and [`nodes`] puts a graph's nodes into the curve
+//! and their measured use on the status. [`watch`] compares the curve with
+//! what is measured.
 //!
 //! No I/O: free room, measured use, leases, the forecast's draws and the
 //! clock come in as arguments. An amount is GiB for disk and memory, and
@@ -14,6 +19,11 @@ use serde::Serialize;
 use crate::dist::{Fit, Rng};
 use crate::forecast::{SEED, Span};
 
+pub mod learn;
+pub mod measured;
+pub mod nodes;
+pub mod resource;
+pub mod takes;
 pub mod watch;
 
 /// The most one draw may be, in amount or in seconds: the tails of a kind
@@ -36,6 +46,14 @@ impl Size {
             Size::Fitted(f) => f.draw(rng),
         }
         .clamp(0.0, MAX_DRAW)
+    }
+
+    /// The value a share `p` of draws is not above.
+    fn quantile(&self, p: f64) -> f64 {
+        match self {
+            Size::Fixed(x) => *x,
+            Size::Fitted(f) => f.quantile(p),
+        }
     }
 
     /// One draw, given that it is over `floor`; `None` when it cannot be.
@@ -232,8 +250,16 @@ struct Run {
 }
 
 impl Run {
+    /// `late` is the delay after which a cleanup is overdue.
     #[allow(clippy::cast_precision_loss)]
-    fn draw(shape: &Shape, used: Option<f64>, span: Span, now: i64, rng: &mut Rng) -> Run {
+    fn draw(
+        shape: &Shape,
+        late: f64,
+        used: Option<f64>,
+        span: Span,
+        now: i64,
+        rng: &mut Rng,
+    ) -> Run {
         let ready = (span.start - now) as f64;
         let end = ((span.end - now) as f64).max(ready);
         let used = used.filter(|&u| ready <= 0.0 && (u > 0.0 || end <= 0.0));
@@ -256,9 +282,13 @@ impl Run {
             Some(u) if end <= 0.0 => u,
             _ => peak * shape.stays.clamp(0.0, 1.0),
         };
+        // One that is overdue counts once it is measured, not before.
+        let waited = (-end).max(0.0);
         let cleanup = shape.cleanup.as_ref().and_then(|c| {
-            // One that is overdue counts once it is measured, not before.
-            let after = c.after.draw_over(rng, (-end).max(0.0))?;
+            if waited > late {
+                return None;
+            }
+            let after = c.after.draw_over(rng, waited)?;
             Some((end + after, stayed * c.leaves.clamp(0.0, 1.0)))
         });
         Run {
@@ -323,7 +353,11 @@ pub fn curve(
     let mut not_counted = Vec::new();
     for w in work.iter().filter(|w| w.on == m.name) {
         match (&w.shape, spans.get(&w.id).filter(|s| !s.is_empty())) {
-            (Some(shape), Some(s)) => planned.push((w, shape, s)),
+            (Some(shape), Some(s)) => {
+                // Nine cleanups in ten have come by then.
+                let late = shape.cleanup.as_ref().map(|c| c.after.quantile(0.9));
+                planned.push((w, shape, s, late.unwrap_or(0.0)));
+            }
             _ => not_counted.push(w.id.clone()),
         }
     }
@@ -345,7 +379,9 @@ pub fn curve(
     for pass in 0..passes {
         let runs: Vec<Run> = planned
             .iter()
-            .map(|(w, shape, s)| Run::draw(shape, w.used, s[pass % s.len()], now, &mut rng))
+            .map(|(w, shape, s, late)| {
+                Run::draw(shape, *late, w.used, s[pass % s.len()], now, &mut rng)
+            })
             .collect();
         for (r, b) in runs.iter().zip(&mut back) {
             b.extend(r.cleanup.map(|(at, left)| (at, r.stayed - left)));

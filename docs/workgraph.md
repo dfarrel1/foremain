@@ -13,7 +13,10 @@ reads the history and the clock and passes them in, so every number in
 **Status:** written: kinds of work with a prior and a history, the fitted
 duration model, staleness as a probability, the Monte Carlo forecast, the
 probe rule, their fields in `work-graph.v1` and `work-graph-status.v1`, and
-the history readers for relay records, merged pull requests and CI runs.
+the history readers for relay records, merged pull requests and CI runs; what
+work takes from its machine (`takes`), its learning from measured runs and its
+place on the status. Designed, not built: the readers that measure it (design
+53.8).
 
 ## Kinds of work
 
@@ -140,6 +143,40 @@ probe for that stage must pass, and it must pass again when the stage overruns.
 The ask is a wake action under the wake grant, and its text names the probe.
 Status shows each node's probe state as `none`, `needed` or `passed <time>`.
 
+## What work takes from its machine
+
+A kind may say what a run of it takes: disk and memory in GiB, processor in
+cores (design 53.1). A node's own `takes` replaces its kind's part by part.
+
+```yaml
+kinds:
+  build:
+    prior: {median: 40m, p90: 90m}
+    takes:
+      disk: {median: 9, p90: 14, rise: 0.8, stays: 1, cleanup: {median: 10m, p90: 1h}}
+      memory: {median: 6, p90: 10, rise: 0.2}
+nodes:
+  - id: site-build
+    kind: build
+    takes: {disk: {median: 20, p90: 30}}
+    done: {kind: relay_job_exit0, job: "site-build-*"}
+```
+
+| Part | Meaning | Left out |
+|---|---|---|
+| `median`, `p90` | the most it holds; both or neither | learned from the first measured run |
+| `rise` | share of the run after which that is reached | 1 |
+| `stays` | share of it still held when the run ends | disk 1, memory and processor 0 |
+| `cleanup.median`, `cleanup.p90` | time from the end of the run to its cleanup; both or neither | nothing comes back |
+| `cleanup.leaves` | share of what stayed that is left afterwards | 0 |
+
+The peak and the time to the cleanup use the duration model above: the stated
+prior counts as the kind's `prior.weight`, and each measured run adds to it. A
+run's weight halves every 30 days and falls to a quarter when its tool has
+another version. The shares are the medians of the last 20 measured runs. A
+run with a failed reading, or with fewer than five readings before its end,
+teaches nothing.
+
 ## File and status fields
 
 `work-graph.v1` gains these optional fields, so older graphs stay valid:
@@ -154,9 +191,12 @@ Status shows each node's probe state as `none`, `needed` or `passed <time>`.
 | `forecast.samples` | integer, default 2000 |
 | `nodes[].kind` | a name in `kinds` |
 | `nodes[].probe` | a done-predicate |
+| `kinds.<name>.takes`, `nodes[].takes` | by `disk`, `memory` or `processor`: `{median?, p90?, rise?, stays?, cleanup?: {median?, p90?, leaves?}}` |
 
 `work-graph-status.v1` gains these optional fields: for each node `kind`,
-`p_silent`, `forecast {p10, p50, p90}`, `p_critical` and `probe`; for the
+`p_silent`, `forecast {p10, p50, p90}`, `p_critical`, `probe` and `uses`, one
+entry per resource `{resource, planned_p50, planned_p90, held, peak, read_at,
+cleanup_by, overdue}`; for the
 program `forecast {p10, p50, p90}`; and for each kind `{n, p10, p50, p90}`
 (the number of samples and the predictive quantiles in seconds). Surprise per node, calibration per kind and drift are in
 [drift.md](drift.md).

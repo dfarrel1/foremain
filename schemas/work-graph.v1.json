@@ -190,6 +190,35 @@
         "workflow"
       ]
     },
+    "CleanupTakes": {
+      "description": "When a cleanup comes and what it leaves.",
+      "type": "object",
+      "properties": {
+        "leaves": {
+          "description": "Share of what stayed that is still there afterwards (0).",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "median": {
+          "description": "Time from the end of the run, median (`10m`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "p90": {
+          "description": "Time from the end of the run, 90th percentile (`1h`), above the\nmedian.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
     "Defaults": {
       "description": "Defaults for every node.",
       "type": "object",
@@ -346,6 +375,20 @@
             "boolean",
             "null"
           ]
+        },
+        "takes": {
+          "description": "What a run of it takes from its machine, before any measured run\n(design 53.1).",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/ResourceTakes"
+          },
+          "propertyNames": {
+            "enum": [
+              "disk",
+              "memory",
+              "processor"
+            ]
+          }
         }
       },
       "additionalProperties": false,
@@ -482,6 +525,20 @@
             "string",
             "null"
           ]
+        },
+        "takes": {
+          "description": "What it takes from its machine, replacing its kind's part by part\n(design 53.1).",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/ResourceTakes"
+          },
+          "propertyNames": {
+            "enum": [
+              "disk",
+              "memory",
+              "processor"
+            ]
+          }
         },
         "title": {
           "description": "One line.",
@@ -765,6 +822,56 @@
       "required": [
         "repo"
       ]
+    },
+    "ResourceTakes": {
+      "description": "What work takes of one resource: GiB of disk or memory, cores of the\nprocessor. A part left out is learned, or has its default.",
+      "type": "object",
+      "properties": {
+        "cleanup": {
+          "description": "What gives it back after the run; none gives nothing back.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CleanupTakes"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "median": {
+          "description": "The most it holds, median.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "p90": {
+          "description": "The most it holds, 90th percentile, above the median.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "rise": {
+          "description": "Share of the run after which the most is reached (1).",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "stays": {
+          "description": "Share of the most still held when the run ends (disk 1, others 0).",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        }
+      },
+      "additionalProperties": false
     },
     "Staleness": {
       "description": "Staleness probabilities, wake > reassign > raise.",

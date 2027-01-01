@@ -1120,6 +1120,7 @@ mod tests {
             order: None,
             claim: None,
             taken: None,
+            uses: Vec::new(),
         }
     }
 

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+A work graph may say what a kind of work or a node takes from its machine: `takes`, for disk, memory and processor, with
+its peak, how it rises, what stays and when the cleanup comes (design 53.1). `foremain dag validate` checks it. Graphs
+without it read as before, and nothing is planned from it yet.
+
 `foremain waits` lists everything that stands still, for whom and how long, those past their limit first. `--keep`
 writes each wait's start to a record, and the `waits` section of the user config lets the keeper do so every 3 minutes
 and tell who can act: once at the limit, once at twice the limit, once at the end. Nothing is sent without `waits.tell`.
