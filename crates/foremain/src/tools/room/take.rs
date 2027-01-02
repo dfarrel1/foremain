@@ -299,6 +299,75 @@ pub fn for_track(
     for_checkout(state, &c, worktree, Some(branch))
 }
 
+/// What one round did with the lease of a cache in `room.caches`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CacheLease {
+    /// It was taken now.
+    Taken,
+    /// Its size changed in the config, and the lease with it.
+    Resized,
+    /// It has one as the config says.
+    Had,
+    /// The folder is not there yet; it is leased once it is.
+    NotThere,
+    /// Another lease holds the folder.
+    LeasedAs(String),
+}
+
+/// The lease of a cache named in `room.caches`: `cache-<name>`, promising
+/// its size, until it is kept no more, saying it holds a cache, so that
+/// `room end` lets it go once it is over its size (52.3).
+pub fn for_cache(
+    state: &Path,
+    c: &foremain_core::room::Cache,
+    folder: &Path,
+    vars: &foremain_sys::ctx::Vars,
+) -> Result<CacheLease, String> {
+    if !folder.is_dir() {
+        return Ok(CacheLease::NotThere);
+    }
+    let id = format!("cache-{}", c.name);
+    let new = lease(Want {
+        id: &id,
+        owner: owner(Ask::Keep, &id, vars),
+        path: folder,
+        gib: c.gib,
+        until: Until::Keep,
+        why: "a cache named in room.caches",
+        content: Some(Content::Cache),
+        node: None,
+        starting: None,
+    })?;
+    let leases = super::leases_in(state);
+    let _held = line::lock(&line::room_in(state))?;
+    let (all, _) = super::leases(&leases);
+    if let Some(o) = all.iter().find(|o| o.path == new.path && o.id != id) {
+        return Ok(CacheLease::LeasedAs(o.id.clone()));
+    }
+    let Some(old) = all.iter().find(|o| o.id == id) else {
+        write_new(&leases, &new)?;
+        return Ok(CacheLease::Taken);
+    };
+    // One put aside is ended as it is; the folder made again after it is
+    // leased once that lease is gone.
+    if old.phase == Phase::Ending || old.gib == new.gib && old.path == new.path {
+        return Ok(CacheLease::Had);
+    }
+    if old.path != new.path {
+        return Err(format!(
+            "{id} leases {}, and room.caches names {}",
+            old.path, new.path
+        ));
+    }
+    let file = leases.join(format!("{id}.json"));
+    let resized = Lease {
+        gib: c.gib,
+        ..old.clone()
+    };
+    write_private(&file, &text_of(&resized)?).map_err(|e| format!("{}: {e}", file.display()))?;
+    Ok(CacheLease::Resized)
+}
+
 /// A checkout that work starts in.
 struct Checkout {
     id: String,

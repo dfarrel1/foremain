@@ -105,7 +105,8 @@ pub fn run(m: &ArgMatches, ctx: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>)
         return remove::run(&remove::Round::new(&dir, ctx, &config), &only, io);
     }
     let (leases, bad) = super::leases(&dir);
-    let look = Look::new(&leases, &bad, &dir, ctx, config.end_work);
+    let rules = Rules::of(&config, &ctx.vars);
+    let look = Look::new(&leases, &bad, &dir, ctx, &rules);
     let (mut keep, mut end, mut stays) = (0, 0, bad.len());
     for l in leases
         .iter()
@@ -157,14 +158,45 @@ fn say_bad(io: &mut crate::repo::Io<'_>, bad: &[super::BadLease]) {
     }
 }
 
+/// What the user config says of removal that a decision reads.
+#[derive(Debug, Clone, Default)]
+pub(super) struct Rules {
+    /// `room.end_work`.
+    work_may_go: bool,
+    /// Each cache of `room.caches`: its folder, links resolved, and size.
+    caches: Vec<(String, u64)>,
+}
+
+impl Rules {
+    pub(super) fn of(c: &core::Config, vars: &foremain_sys::ctx::Vars) -> Self {
+        let caches = c
+            .caches
+            .iter()
+            .filter_map(|k| {
+                let p = super::cache_folder(k, vars)?;
+                let p = fs::canonicalize(&p).unwrap_or(p);
+                Some((p.to_string_lossy().into_owned(), k.gib))
+            })
+            .collect();
+        Self {
+            work_may_go: c.end_work,
+            caches,
+        }
+    }
+
+    /// The size of the cache whose folder is `path`, when one is named.
+    fn cache_size(&self, path: &str) -> Option<u64> {
+        self.caches.iter().find(|(p, _)| p == path).map(|(_, g)| *g)
+    }
+}
+
 /// One look at every lease; what is the same for all is read once.
 struct Look<'a> {
     leases: &'a [Lease],
     bad: &'a [super::BadLease],
     dir: &'a Path,
     ctx: &'a crate::repo::Ctx,
-    /// `room.end_work`.
-    work_may_go: bool,
+    rules: &'a Rules,
     proc: &'a Path,
     running: OnceCell<Result<Running, String>>,
     containers: OnceCell<Result<Vec<Container>, String>>,
@@ -177,14 +209,14 @@ impl<'a> Look<'a> {
         bad: &'a [super::BadLease],
         dir: &'a Path,
         ctx: &'a crate::repo::Ctx,
-        work_may_go: bool,
+        rules: &'a Rules,
     ) -> Self {
         Self {
             leases,
             bad,
             dir,
             ctx,
-            work_may_go,
+            rules,
             proc: Path::new("/proc"),
             running: OnceCell::new(),
             containers: OnceCell::new(),
@@ -218,6 +250,20 @@ impl<'a> Look<'a> {
         core::decide(held.as_ref(), &f)
     }
 
+    /// For a lease that says it holds a cache: the size `room.caches` sets
+    /// for its folder and what the folder uses, read within 10 seconds.
+    fn cache_use(&self, l: &Lease) -> Option<core::CacheUse> {
+        if l.content != Some(core::Content::Cache) || l.phase == core::Phase::Ending {
+            return None;
+        }
+        let gib = self.rules.cache_size(&l.path)?;
+        let until = std::time::Instant::now() + Duration::from_secs(super::disk::MEASURE_SECS);
+        Some(core::CacheUse {
+            gib,
+            used: super::disk::size(Path::new(&l.path), l.device, until),
+        })
+    }
+
     fn end_facts(&self, l: &Lease) -> Facts {
         let (merge, tip, own_commit) = match &l.until {
             // Nothing asks for the branch of a folder that was put aside.
@@ -249,7 +295,8 @@ impl<'a> Look<'a> {
             leased_inside: Vec::new(),
             trees: unread(),
             links_out: 0,
-            work_may_go: self.work_may_go,
+            work_may_go: self.rules.work_may_go,
+            cache: self.cache_use(l),
         }
     }
 

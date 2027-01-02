@@ -24,6 +24,15 @@ mod take;
 pub mod warn;
 pub use take::{for_lane, for_track};
 
+/// The folder a cache in `room.caches` names, with `~/` below the home
+/// folder; `None` when there is no home folder.
+fn cache_folder(c: &core::Cache, vars: &foremain_sys::ctx::Vars) -> Option<PathBuf> {
+    match c.path.strip_prefix("~/") {
+        Some(rest) => vars.paths().home().map(|h| h.join(rest)),
+        None => Some(PathBuf::from(&c.path)),
+    }
+}
+
 /// The most threads that read folders; never more than half the cores.
 const WALKERS: usize = 8;
 /// Folders one thread takes at a time, all of one row.
@@ -474,17 +483,18 @@ fn pass(
     ctx: &crate::sessions::ctx::Ctx,
     start: impl FnOnce(&Path) -> std::io::Result<u32>,
 ) -> Option<String> {
-    match config(ctx.user_config()) {
+    let caches = match config(ctx.user_config()) {
         Err(e) => return Some(format!("room: {e}; no lease is ended")),
         Ok(c) if !c.end => return None,
-        Ok(_) => {}
-    }
+        Ok(c) => c.caches.len(),
+    };
     let (leases, bad) = leases(&leases_in(&ctx.state));
     let mark = ctx.state.join("room/round-at");
     let last = fs::read_to_string(&mark)
         .ok()
         .and_then(|t| t.trim().parse::<i64>().ok());
-    if leases.is_empty() && bad.is_empty()
+    // A round also takes the leases of the caches in room.caches.
+    if leases.is_empty() && bad.is_empty() && caches == 0
         || last.is_some_and(|l| (0..ROUND_SECS).contains(&(ctx.now - l)))
     {
         return None;
@@ -805,5 +815,17 @@ mod tests {
         // A clock that went back does not hold it for ever.
         assert!(at(on, 5_000).is_some());
         assert_eq!(started.get(), 3);
+    }
+
+    #[test]
+    fn with_a_cache_in_the_config_the_keeper_starts_a_round_without_any_lease() {
+        let t = tempfile::tempdir().unwrap();
+        let ctx = test_ctx(
+            t.path(),
+            10_000,
+            "room: {end: true, caches: [{name: pip, path: ~/.cache/pip, gib: 5}]}\n",
+        );
+        let said = pass(&ctx, |_| Ok(7)).unwrap();
+        assert!(said.contains("pid 7"), "{said}");
     }
 }
