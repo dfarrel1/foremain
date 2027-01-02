@@ -9,7 +9,9 @@ use clap::{Arg, ArgMatches, Command, value_parser};
 use foremain_core::fleet::FleetConfig;
 use foremain_core::resource::{Entry, Kind, Need, Reason};
 use foremain_core::room::GIB;
-use foremain_core::room::{Content, LEASE_SCHEMA, Lease, Owner, OwnerKind, Phase, Until, parse};
+use foremain_core::room::{
+    Content, LEASE_SCHEMA, Lease, Owner, OwnerKind, Phase, STARTING_SECS, Starting, Until, parse,
+};
 
 use super::disk::Disk;
 use super::line::{self, Attempt};
@@ -64,7 +66,8 @@ pub fn command() -> Command {
             Arg::new("until")
                 .long("until")
                 .value_name("END")
-                .required(true)
+                .required_unless_present("starting")
+                .conflicts_with("starting")
                 .value_parser(ask)
                 .help("What ends it: job (the process that runs this command exits), branch-merged (the branch checked out here), days:<n>, or keep"),
         )
@@ -88,6 +91,12 @@ pub fn command() -> Command {
                 .value_name("GRAPH/NODE")
                 .value_parser(node)
                 .help("The node of a work graph it serves"),
+        )
+        .arg(
+            Arg::new("starting")
+                .long("starting")
+                .action(clap::ArgAction::SetTrue)
+                .help("For work not started yet: kept while the calling process has 10 minutes to start it, then for a day"),
         )
         .arg(
             Arg::new("wait")
@@ -127,6 +136,7 @@ struct Want<'a> {
     why: &'a str,
     content: Option<Content>,
     node: Option<String>,
+    starting: Option<Starting>,
 }
 
 /// The lease for a folder, with the folder's identity read from the disk.
@@ -153,7 +163,7 @@ fn lease(w: Want<'_>) -> Result<Lease, String> {
         ending: None,
         content: w.content,
         node: w.node,
-        starting: None,
+        starting: w.starting,
     })
 }
 
@@ -230,6 +240,21 @@ fn caller() -> Result<Until, String> {
     Ok(Until::Job { pid, start, boot })
 }
 
+/// The process that ran this command, as the starter of work not started
+/// yet, with the time since boot by which it has started it.
+fn starter() -> Result<Starting, String> {
+    let Until::Job { pid, start, boot } = caller()? else {
+        return Err("the calling process cannot be named".to_owned());
+    };
+    let up = super::disk::uptime().ok_or("the time since boot cannot be read")?;
+    Ok(Starting {
+        pid,
+        start,
+        boot,
+        by_uptime: up + STARTING_SECS,
+    })
+}
+
 /// What a lane's checkout is expected to hold, GiB.
 const LANE_GIB: u64 = 5;
 
@@ -267,6 +292,7 @@ pub fn for_lane(
         why,
         content: None,
         node: None,
+        starting: None,
     })?;
     let leases = super::leases_in(state);
     let _held = line::lock(&line::room_in(state))?;
@@ -328,7 +354,13 @@ pub fn run(m: &ArgMatches, ctx: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>)
     let name = m.get_one::<String>("name").map_or("", String::as_str);
     let why = m.get_one::<String>("why").map_or("", |w| w.trim());
     let gib = m.get_one::<u64>("gib").copied().unwrap_or(1);
-    let ask = m.get_one::<Ask>("until").copied().unwrap_or(Ask::Keep);
+    let starting = m.get_flag("starting");
+    // Work not started yet is kept by an older version for a day.
+    let ask = if starting {
+        Ask::Days(1)
+    } else {
+        m.get_one::<Ask>("until").copied().unwrap_or(Ask::Keep)
+    };
     let mut no = |what: &str, why: &str, fix: &str| refuse_to(io.err, "room take", what, why, fix);
     if !foremain_core::fleet::lane_name_ok(name) {
         return no(
@@ -574,6 +606,11 @@ fn in_line(
         why: String::new(),
     };
     let want = |_: &Entry| -> Result<(), String> {
+        let starting = if m.get_flag("starting") {
+            Some(starter()?)
+        } else {
+            None
+        };
         fs::DirBuilder::new()
             .mode(0o700)
             .create(&path)
@@ -589,6 +626,7 @@ fn in_line(
                 .get_one::<String>("content")
                 .map(|c| Content::from_word(c)),
             node: m.get_one::<String>("node").cloned(),
+            starting,
         })
         .and_then(|l| write_new(&leases, &l));
         if made.is_err() {

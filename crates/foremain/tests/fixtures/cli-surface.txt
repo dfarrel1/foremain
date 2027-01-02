@@ -100,13 +100,14 @@ foremain memory seed  json:-  --dir= --project= --harness= --dry-run
 foremain memory budget  json:json  --dir= --project= --harness= --cap-lines= --cap-bytes= --target-bytes= --json
 foremain room  json:-
 foremain room list  json:json  --root= --depth= --top= --seconds= --json
-foremain room take  json:-  <NAME> --gib= --until= --why= --content= --node= --wait=
+foremain room take  json:-  <NAME> --gib= --until= --why= --content= --node= --starting --wait=
 foremain room end  json:-  <LEASE>... --dry-run
 foremain room back  json:-  <LEASE>
 foremain scratch  json:-
 foremain scratch sweep  json:json  --harness= --root= --hours= --except= --apply --json
 foremain scratch watch  json:-  --harness= --root= --session= --project= --disk-min-gb= --self-max-gb= --every-min= --hook=
 foremain scratch report  json:json  --harness= --root= --json
+foremain scratch clean  json:json  --apply --kind= --all --minutes= --json
 foremain pr  json:-
 foremain pr overlap  json:json  <BRANCH> --ignore= --json
 foremain prose  json:-
@@ -206,6 +207,12 @@ foremain wait job  json:-  <NAME> --dir= --timeout=
 foremain wait bus  json:-  --from= --topic= --since= --bus= --timeout=
 foremain wait file  json:-  <PATH> --match= --timeout=
 foremain waits  json:json  --format= --keep --json
+foremain job  json:-
+foremain job run  json:-  --any --on= --send= --no-files --allow-dirty --get= --into= --time= --memory= --disk= --detach --dry-run <COMMAND>...
+foremain job list  json:-
+foremain job logs  json:-  <ID@MACHINE> --follow
+foremain job stop  json:-  <ID@MACHINE>
+foremain job get  json:-  <ID@MACHINE> --into=
 foremain usage  json:json  --by= --json
 foremain usage scan  json:json  --json
 foremain retention  json:json  --days= --apply --json

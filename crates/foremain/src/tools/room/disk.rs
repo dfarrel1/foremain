@@ -82,7 +82,8 @@ impl Disk<'_> {
     }
 }
 
-fn uptime() -> Option<i64> {
+/// Whole seconds since boot.
+pub(super) fn uptime() -> Option<i64> {
     let t = fs::read_to_string("/proc/uptime").ok()?;
     let whole = t.split_whitespace().next()?.split('.').next()?;
     whole.parse().ok()

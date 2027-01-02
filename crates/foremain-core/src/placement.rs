@@ -616,6 +616,119 @@ pub fn place_all(
         .collect()
 }
 
+/// Cores one job counts for while the load averages do not show it yet: a
+/// slot's worth, as for a lane.
+pub const JOB_CORES: u32 = 4;
+
+/// What one machine answered when asked, just now, whether it can take a
+/// job.
+#[derive(Debug, Clone, PartialEq)]
+pub struct JobRoom {
+    /// Its cores.
+    pub cores: u32,
+    /// Load over 1 minute.
+    pub load1: f64,
+    /// Load over 5 minutes.
+    pub load5: f64,
+    /// Memory a new process could take, GiB.
+    pub free_memory_gib: f64,
+    /// Free disk where a job's files go, GiB.
+    pub free_disk_gib: u64,
+    /// Jobs running there that started within [`PENDING_SECS`].
+    pub new_jobs: u32,
+}
+
+/// One machine asked to take a job.
+#[derive(Debug, Clone, PartialEq)]
+pub struct JobReading {
+    /// Its name.
+    pub machine: String,
+    /// Its band's `high`.
+    pub high: f64,
+    /// What it answered, or why nothing was read from it.
+    pub room: Result<JobRoom, String>,
+}
+
+/// What a job needs of the machine it runs on.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct JobNeeds {
+    /// Free memory, GiB.
+    pub memory_gib: f64,
+    /// Free disk, GiB.
+    pub disk_gib: u64,
+    /// The machine was named: its load does not refuse the job, while its
+    /// memory and disk still do.
+    pub named: bool,
+}
+
+/// The machines a job could run on, candidates first, then by headroom; the
+/// first is where it goes when it has no `why_not`. The load read is the
+/// greater of the 1 and 5 minute averages: one shows a burst that just
+/// began, the other work that pauses.
+pub fn place_job(readings: &[JobReading], needs: JobNeeds) -> Vec<Seat> {
+    let mut seats: Vec<(Seat, f64)> = readings
+        .iter()
+        .map(|r| match &r.room {
+            Ok(room) => (job_seat(r, room, needs), room.free_memory_gib),
+            Err(why) => (
+                Seat {
+                    machine: r.machine.clone(),
+                    headroom: None,
+                    load_per_core: 0.0,
+                    high: r.high,
+                    free: 0,
+                    pending: 0,
+                    account: None,
+                    why_not: Some(why.clone()),
+                },
+                0.0,
+            ),
+        })
+        .collect();
+    sort_seats(&mut seats);
+    seats.into_iter().map(|(s, _)| s).collect()
+}
+
+fn job_seat(r: &JobReading, room: &JobRoom, needs: JobNeeds) -> Seat {
+    let cores = f64::from(room.cores.max(1));
+    let load_per_core = room.load1.max(room.load5) / cores;
+    let starting = f64::from(room.new_jobs.saturating_mul(JOB_CORES)) / cores;
+    let headroom = r.high - load_per_core - starting;
+    let why_not = if room.free_disk_gib < needs.disk_gib {
+        Some(format!(
+            "{} GiB of disk free, under {}",
+            room.free_disk_gib, needs.disk_gib
+        ))
+    } else if room.free_memory_gib < needs.memory_gib {
+        Some(format!(
+            "{:.1} GiB of memory free, under {}",
+            room.free_memory_gib, needs.memory_gib
+        ))
+    } else if needs.named || headroom > 0.0 {
+        None
+    } else if load_per_core >= r.high {
+        Some(format!(
+            "load {load_per_core:.2} per core, at or over its {:.2}",
+            r.high
+        ))
+    } else {
+        Some(format!(
+            "load {load_per_core:.2} per core and {} job(s) just started reach its {:.2}",
+            room.new_jobs, r.high
+        ))
+    };
+    Seat {
+        machine: r.machine.clone(),
+        headroom: Some(headroom),
+        load_per_core,
+        high: r.high,
+        free: (room.cores / JOB_CORES).saturating_sub(room.new_jobs),
+        pending: room.new_jobs,
+        account: None,
+        why_not,
+    }
+}
+
 /// Every line of a register file's text; a line that does not parse is an
 /// error naming it.
 pub fn parse(text: &str) -> Result<Vec<Placement>, String> {
@@ -957,6 +1070,108 @@ mod tests {
         );
         let r = place("l1", Kind::Restart, &ms, &[], &rules(), NOW);
         assert_eq!((r.to.as_deref(), r.account), (Some("host-a"), None));
+    }
+
+    fn reading(name: &str, cores: u32, load1: f64, load5: f64) -> JobReading {
+        JobReading {
+            machine: name.into(),
+            high: 0.9,
+            room: Ok(JobRoom {
+                cores,
+                load1,
+                load5,
+                free_memory_gib: 32.0,
+                free_disk_gib: 100,
+                new_jobs: 0,
+            }),
+        }
+    }
+
+    const NEEDS: JobNeeds = JobNeeds {
+        memory_gib: 4.0,
+        disk_gib: 20,
+        named: false,
+    };
+
+    fn with(mut r: JobReading, f: impl Fn(&mut JobRoom)) -> JobReading {
+        f(r.room.as_mut().unwrap());
+        r
+    }
+
+    #[test]
+    fn a_job_goes_to_the_machine_with_the_most_headroom() {
+        let seats = place_job(
+            &[
+                reading("host-a", 16, 8.0, 8.0),
+                reading("host-b", 48, 4.8, 2.0),
+            ],
+            NEEDS,
+        );
+        assert_eq!(seats[0].machine, "host-b");
+        assert!((seats[0].headroom.unwrap() - 0.8).abs() < 1e-9);
+        assert!(seats.iter().all(|s| s.why_not.is_none()));
+    }
+
+    #[test]
+    fn a_burst_in_either_load_average_passes_a_machine_over() {
+        for (one, five) in [(45.0, 17.8), (17.8, 45.0)] {
+            let s = place_job(&[reading("host-a", 48, one, five)], NEEDS);
+            assert_eq!(
+                s[0].why_not.as_deref(),
+                Some("load 0.94 per core, at or over its 0.90")
+            );
+        }
+    }
+
+    #[test]
+    fn full_disk_short_memory_and_silence_each_say_so() {
+        let seats = place_job(
+            &[
+                with(reading("disk", 48, 0.0, 0.0), |r| r.free_disk_gib = 7),
+                with(reading("memory", 48, 0.0, 0.0), |r| r.free_memory_gib = 1.5),
+                JobReading {
+                    machine: "silent".into(),
+                    high: 0.9,
+                    room: Err("no answer: timed out".into()),
+                },
+                reading("works", 4, 3.0, 3.0),
+            ],
+            NEEDS,
+        );
+        assert_eq!(seats[0].machine, "works");
+        let why = |n: &str| {
+            let s = seats.iter().find(|s| s.machine == n).unwrap();
+            s.why_not.clone().unwrap()
+        };
+        assert_eq!(why("disk"), "7 GiB of disk free, under 20");
+        assert_eq!(why("memory"), "1.5 GiB of memory free, under 4");
+        assert_eq!(why("silent"), "no answer: timed out");
+    }
+
+    #[test]
+    fn jobs_that_just_started_count_before_the_load_shows_them() {
+        let two = with(reading("host-a", 8, 0.8, 0.8), |r| r.new_jobs = 2);
+        let seats = place_job(&[two, reading("host-b", 8, 4.0, 4.0)], NEEDS);
+        assert_eq!(seats[0].machine, "host-b");
+        assert_eq!(
+            seats[1].why_not.as_deref(),
+            Some("load 0.10 per core and 2 job(s) just started reach its 0.90")
+        );
+    }
+
+    #[test]
+    fn a_named_machine_is_held_to_disk_and_memory_and_not_to_load() {
+        let named = JobNeeds {
+            named: true,
+            ..NEEDS
+        };
+        let busy = reading("host-a", 4, 9.0, 9.0);
+        assert_eq!(
+            place_job(std::slice::from_ref(&busy), named)[0].why_not,
+            None
+        );
+        let full = with(busy, |r| r.free_disk_gib = 0);
+        assert!(place_job(&[full], named)[0].why_not.is_some());
     }
 
     #[test]

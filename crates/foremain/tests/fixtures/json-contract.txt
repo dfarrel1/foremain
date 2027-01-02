@@ -32,6 +32,7 @@ foremain memory budget  exit:0  not-json  schema_version:no
 foremain room list  exit:0  json  schema_version:yes
 foremain scratch sweep  exit:0  json  schema_version:yes
 foremain scratch report  exit:0  json  schema_version:yes
+foremain scratch clean  exit:0  json  schema_version:yes
 foremain pr overlap  exit:1  empty  schema_version:no
 foremain ci track-lint  exit:0  json  schema_version:yes
 foremain ci no-personal  exit:0  json  schema_version:yes

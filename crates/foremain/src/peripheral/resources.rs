@@ -483,6 +483,7 @@ pub const WATCH_EVERY_SECS: u64 = 300;
 pub fn watch_pass(ctx: &Ctx) -> Vec<String> {
     keeper_pass(ctx)
         .into_iter()
+        .chain(crate::disk_care::cmd::keeper_pass(ctx))
         .chain(new_home_pass(ctx))
         .chain(refresh_cache(ctx))
         .collect()
