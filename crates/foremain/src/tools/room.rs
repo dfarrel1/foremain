@@ -16,12 +16,13 @@ use serde_json::json;
 
 use super::common::{free_bytes, refuse_to};
 
+mod adopt;
 mod disk;
 mod end;
 pub mod line;
 mod take;
 pub mod warn;
-pub use take::for_lane;
+pub use take::{for_lane, for_track};
 
 /// The most threads that read folders; never more than half the cores.
 const WALKERS: usize = 8;
@@ -33,6 +34,7 @@ const GRACE: Duration = Duration::from_secs(2);
 /// The verbs.
 pub fn command(verb: &str) -> Command {
     match verb {
+        "adopt" => adopt::command(),
         "end" => end::command(),
         "back" => end::remove::back_command(),
         "take" => take::command(),
@@ -513,6 +515,7 @@ fn start_round(log: &Path) -> std::io::Result<u32> {
 /// Run a verb.
 pub fn run(verb: &str, m: &ArgMatches, ctx: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>) -> u8 {
     match verb {
+        "adopt" => adopt::run(m, ctx, io),
         "end" => end::run(m, ctx, io),
         "back" => end::remove::back(m, ctx, io),
         "take" => take::run(m, ctx, io),

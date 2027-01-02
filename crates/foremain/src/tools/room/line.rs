@@ -8,6 +8,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
+use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
 use std::path::{Path, PathBuf};
 
 use foremain_core::resource::{self, Entry, Kind, Process, Reason, Resource, Verdict};
@@ -45,11 +46,17 @@ pub struct Held(#[allow(dead_code)] fs::File);
 pub fn lock(room: &Path) -> Result<Held, String> {
     let p = room.join("line.lock");
     let err = |e: std::io::Error| format!("{}: {e}", p.display());
-    fs::create_dir_all(room).map_err(err)?;
+    // State is private: folders this makes are the user's alone.
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(room)
+        .map_err(err)?;
     let f = fs::OpenOptions::new()
         .create(true)
         .truncate(false)
         .write(true)
+        .mode(0o600)
         .open(&p)
         .map_err(err)?;
     f.lock().map_err(err)?;

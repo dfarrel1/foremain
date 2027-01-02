@@ -320,3 +320,50 @@ fn foremain_waits_shows_who_waits_in_line_for_room() {
     assert!(!on.contains("expected"), "{on}");
     assert_eq!(rows[0]["who"], "j", "{all}");
 }
+
+#[test]
+fn the_process_that_runs_the_work_adopts_a_starting_lease() {
+    let (fx, at) = world("fleet: {min_disk_gib: 0}\n");
+    let bin = env!("CARGO_BIN_EXE_foremain");
+    let taken = fx.run(
+        &at,
+        &[
+            "room",
+            "take",
+            "j",
+            "--gib",
+            "1",
+            "--starting",
+            "--why",
+            "a test",
+        ],
+    );
+    assert_eq!(taken.code, Some(0), "{}", taken.all());
+    assert!(leases(&fx)[0].get("starting").is_some());
+    // A shell adopts it and prints its own pid.
+    let out = fx
+        .shell(&at, &format!("'{bin}' room adopt j && echo $$"))
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let pid: i64 = String::from_utf8_lossy(&out.stdout).trim().parse().unwrap();
+    let l = &leases(&fx)[0];
+    assert_eq!(l["until"]["kind"], "job", "{l}");
+    assert_eq!(l["until"]["pid"], pid, "{l}");
+    assert!(l.get("starting").is_none(), "{l}");
+    // Once adopted, no other process takes it over.
+    let again = fx.run(&at, &["room", "adopt", "j"]);
+    assert_eq!(again.code, Some(1), "{}", again.all());
+    assert!(
+        again.err.contains("does not wait for its work to start"),
+        "{}",
+        again.all()
+    );
+    let none = fx.run(&at, &["room", "adopt", "nobody"]);
+    assert_eq!(none.code, Some(1), "{}", none.all());
+    assert!(none.err.contains("no lease nobody"), "{}", none.all());
+}

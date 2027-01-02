@@ -297,6 +297,20 @@ fn start_inner(m: &ArgMatches, ctx: &Ctx, io: &mut Io<'_>) -> Result<u8, String>
         }
     }
     let resumed = ensure_worktree(ctx, &repo, &main, &wt, &branch, io)?;
+    // The worktree is a start of work: it takes its promise of room (52.1).
+    // One that cannot be written is said, and the track starts.
+    let leased = ctx
+        .vars
+        .paths()
+        .state()
+        .map_err(|e| e.to_string())
+        .and_then(|state| crate::tools::room::for_track(&state, &name, &wt, &branch, &ctx.vars));
+    if let Err(e) = leased {
+        say!(
+            io.err,
+            "note: the track's worktree has no lease of room: {e}"
+        );
+    }
     let wt_ctx = ctx_in(ctx, &wt);
     let wt_repo = Repo::discover(&wt_ctx).map_err(|e| e.to_string())?;
     let picked = track_cmd::pickup_if_absent(&name, &wt_ctx, &wt_repo, io)?;
