@@ -5328,7 +5328,7 @@ A killed job's promise ends with it: a lease `until: job` whose process has ende
 
 ## 53. Resources in the plan
 
-**Status:** written, in `crates/workgraph/src/resources.rs` and `crates/workgraph/src/resources/`, with unit tests on invented input: the curve of a machine from shapes, leases and the forecast's draws, its crossing and the deviation check; `takes` in `work-graph.v1` with its validation; the owner of each measured amount, planned and measured use on the nodes of the status, and other use with its rate; and learning from measured runs. Nothing outside the tests calls them yet, apart from the reading and validation of `takes`. Designed, not built: everything that reads a machine, keeps the measured runs, prints or acts (53.8).
+**Status:** written, in `crates/workgraph/src/resources.rs` and `crates/workgraph/src/resources/`, with unit tests on invented input: the curve of a machine from shapes, leases and the forecast's draws, its crossing and the deviation check; `takes` in `work-graph.v1` with its validation; the owner of each measured amount, planned and measured use on the nodes of the status, and other use with its rate; and learning from measured runs. Built on top, in shadow mode (RP3): `foremain room plan` and the keeper's pass a minute apart with `room.plan: true` (`crates/foremain/src/tools/room/plan.rs`), for the disk of the home folder and for memory of the machine it runs on, writing `readings.jsonl` and `plan.jsonl` (53.6). Designed, not built: the processor's curve, the curves of other machines (their room in the heartbeat), keeping measured runs to learn from, and every move (53.5, RP4 and RP5).
 
 The work graph (43) plans who does what and when, and its shadow, the actual layer ([drift.md](drift.md)), shows what happened. Neither knows what the work takes from a machine. Goldilocks (46.4) and placement (48.4) compare the disk that is free at the moment of a start with one number, so ten jobs that each fit now can fill the machine together three hours later. This section gives every node a third property beside its owner and its time: what it takes, when, and when it gives it back. The plan sums that per machine into a curve of free room, the shadow lays the measured use over the same nodes, and a difference between the two is acted on while there is still room.
 
@@ -5422,7 +5422,16 @@ Nothing is deleted without a finished lease, at any move and however little room
 
 As in 46.5, the pass first proposes and logs. Every curve, deviation and move goes to `${XDG_STATE_HOME}/foremain/room/plan.jsonl` when it differs from the last one, and nothing is started, delayed or ended. Acting is turned on per move, in the order of 53.5, once a week of logged curves had 80% or more of the measured readings above their P10, and each proposed move matched what people did or would have prevented a crossing that came.
 
-`foremain room plan` prints one line per machine, the nearest crossing first:
+Planning is off until the user config of the machine says so; `foremain room plan` prints without it, and writes nothing:
+
+```yaml
+room:
+  plan: true       # default false: the keeper plans this machine a minute apart
+```
+
+**What a pass reads.** The disk planned is the file system of the home folder, the leases on it, and the floor `fleet.min_disk_gib`; memory is what a new process can have, with a tenth of the machine's memory as its floor. A leased folder is walked at most every 10 minutes and its figure carried between. The nodes in the curve are those of the graphs in `dag.graphs` that a lease on this disk serves (its `node`): each is drawn from the forecast of its graph's last state, with the kinds' stated priors and the graph's own finished runs. A pass keeps its reading in `${XDG_STATE_HOME}/foremain/room/readings.jsonl`, of which a day is read; other use comes from those readings. The curve in force is made again when there is none, when it is an hour old, when a new one would cross, give back or leave out otherwise, and when a deviation is raised, which is logged with the crossing of the new curve. One pass runs at a time (`room/plan.lock`).
+
+`foremain room plan` prints one line per machine and resource, the nearest crossing first:
 
 ```text
 host-a  disk 41 GiB free, at the floor (20) in 3 h 10 min, as early as 2 h 05 min; at 14:20 the cleanup of site/build returns 9 GiB
@@ -5430,7 +5439,7 @@ host-b  disk 212 GiB free, no crossing in 24 h; 2 nodes not counted
 host-c  not measured for 26 min; last known 60 GiB free
 ```
 
-`--machine <name>` adds the nodes with planned and measured use side by side, and other use with its rate. `--json` prints the curve. The status surface (50) shows the same line.
+`--machine <name>` adds the leases and nodes with planned and measured use side by side, and other use with its rate; another machine's name is refused until the heartbeat carries its room. `--json` prints the curves in force. The status surface (50) is to show the same line.
 
 ### 53.7 When a part fails
 
@@ -5451,7 +5460,7 @@ Each step is one pull request with its tests.
 |---|---|---|
 | RP1, written | The core in `crates/workgraph/src/resources.rs`, with no I/O: shapes, the curve per machine, the crossing, other use and the deviation check | Table tests: a cleanup after the crossing and one before it, growth no node explains, a missing prior, a deviation that returns by itself |
 | RP2, its `crates/workgraph` part written | `takes` in `work-graph.v1` with its validation; the measured use per node from a list the caller gives; the update of the priors. Designed: reading the use of leases and jobs, and leases in brief in the heartbeat | A recorded day of readings gives the same priors on every run; a run with a failed reading is not learned from |
-| RP3 | `foremain room plan` and the pass in shadow mode, with `plan.jsonl` | On a recorded week, at least 80% of readings lie above their P10, and each real crossing was reported an hour or more ahead |
+| RP3, built for the machine it runs on | `foremain room plan` and the pass in shadow mode, with `plan.jsonl` | On a recorded week, at least 80% of readings lie above their P10, and each real crossing was reported an hour or more ahead |
 | RP4 | Moves 3 and 4 in goldilocks and placement, then 2 | The simulated fleet of RM4: ten jobs on three machines finish with no machine under its floor |
 | RP5 | Move 1 through the ending round of RM3, and move 5 | Fault tests: with every proof missing in turn, nothing is removed and the machine's keeper is told once, as 54.4 has it |
 

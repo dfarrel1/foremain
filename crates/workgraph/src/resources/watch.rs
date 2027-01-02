@@ -1,7 +1,7 @@
 //! Catching a deviation (design 53.4): each reading of free room against
 //! the curve in force, by level and by slope, with hysteresis.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::resource::{self, Kind};
 use super::{Curve, Reading};
@@ -75,7 +75,7 @@ impl From<&Reading> for Sample {
 }
 
 /// Why a reading is off.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Off {
     /// Less is free than the plan's 10th percentile.

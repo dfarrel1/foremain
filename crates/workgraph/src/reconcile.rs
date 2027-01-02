@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use super::actual::{Finding, Fix, Order, PrFacts, StageClaim, Take};
 use super::dist::Fit;
-use super::forecast::{Range, SEED, forecast};
+use super::forecast::{Range, SEED, Span, forecast, forecast_spans};
 use super::plan::{Plan, plan_with};
 use super::resources::nodes::NodeUse;
 use super::surprise::{self, Calibration, Class, Drift, Surprise};
@@ -841,25 +841,13 @@ pub fn reconcile(g: &WorkGraph, prev: &State, inp: &Inputs) -> Pass {
         .filter_map(|(k, r)| r.ready_since.map(|t| (k.clone(), t)))
         .collect();
     let model = Model::new(g, &st, &inp.history);
-    // Nodes with a kind: their kind's median, or the median of what is
-    // left given the time already spent.
-    let remaining_of: BTreeMap<String, i64> = g
-        .nodes
-        .iter()
-        .filter(|n| !done.contains_key(&n.id))
-        .filter_map(|n| {
-            let fit = model.fit(n)?;
-            let r = match ready.get(&n.id) {
-                Some(&since) => {
-                    let e = fl((now - since).max(0));
-                    fit.quantile(1.0 - fit.survival(e) / 2.0) - e
-                }
-                None => fit.quantile(0.5),
-            };
-            Some((n.id.clone(), secs_of(r).max(60)))
-        })
-        .collect();
-    let pl = plan_with(g, &done, &ready, now, &remaining_of);
+    let pl = plan_with(
+        g,
+        &done,
+        &ready,
+        now,
+        &remaining(g, &model, &done, &ready, now),
+    );
 
     // A node a person took over is theirs.
     for (id, t) in &inp.takes {
@@ -1940,6 +1928,64 @@ fn sig2(p: f64) -> String {
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let d = (1.0 - p.log10().floor()).max(1.0) as usize;
     format!("{p:.d$}")
+}
+
+/// Nodes with a kind: their kind's median, or the median of what is left
+/// given the time already spent.
+fn remaining(
+    g: &WorkGraph,
+    model: &Model,
+    done: &BTreeMap<String, i64>,
+    ready: &BTreeMap<String, i64>,
+    now: i64,
+) -> BTreeMap<String, i64> {
+    g.nodes
+        .iter()
+        .filter(|n| !done.contains_key(&n.id))
+        .filter_map(|n| {
+            let fit = model.fit(n)?;
+            let r = match ready.get(&n.id) {
+                Some(&since) => {
+                    let e = fl((now - since).max(0));
+                    fit.quantile(1.0 - fit.survival(e) / 2.0) - e
+                }
+                None => fit.quantile(0.5),
+            };
+            Some((n.id.clone(), secs_of(r).max(60)))
+        })
+        .collect()
+}
+
+/// When each node of `g` was done, and its start and finish in every pass
+/// of the forecast, from the state a pass wrote, for the curve of free room
+/// (design 53.2). Durations are the kinds' priors and the graph's own
+/// finished runs: the history sources of a pass are not read again.
+pub fn draws(
+    g: &WorkGraph,
+    st: &State,
+    now: i64,
+) -> (BTreeMap<String, i64>, BTreeMap<String, Vec<Span>>) {
+    let done: BTreeMap<String, i64> = st
+        .nodes
+        .iter()
+        .filter_map(|(k, r)| r.done_at.map(|t| (k.clone(), t)))
+        .collect();
+    let ready: BTreeMap<String, i64> = st
+        .nodes
+        .iter()
+        .filter(|(_, r)| r.done_at.is_none())
+        .filter_map(|(k, r)| r.ready_since.map(|t| (k.clone(), t)))
+        .collect();
+    let model = Model::new(g, st, &BTreeMap::new());
+    let pl = plan_with(
+        g,
+        &done,
+        &ready,
+        now,
+        &remaining(g, &model, &done, &ready, now),
+    );
+    let (_, spans) = forecast_spans(g, &model.fits, &pl, &done, &ready, now, g.samples(), SEED);
+    (done, spans)
 }
 
 #[allow(clippy::many_single_char_names, clippy::too_many_lines)]

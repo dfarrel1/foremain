@@ -285,6 +285,9 @@ pub struct Config {
     pub end_work: bool,
     /// The caches of this machine and the size each may grow to.
     pub caches: Vec<Cache>,
+    /// The keeper plans this machine's free room a minute apart and logs
+    /// it (design 53.6); it acts on nothing.
+    pub plan: bool,
 }
 
 /// A cache named in section `room` of the user config: a folder that is
@@ -307,6 +310,7 @@ impl Default for Config {
             grace_hours: 24,
             end_work: false,
             caches: Vec::new(),
+            plan: false,
         }
     }
 }

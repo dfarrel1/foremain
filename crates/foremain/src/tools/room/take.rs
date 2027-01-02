@@ -795,7 +795,7 @@ fn in_line(
 }
 
 /// `fleet.min_disk_gib` of the user config, in bytes.
-fn floor_of(u: &crate::user_config::Loaded) -> Result<u64, String> {
+pub(super) fn floor_of(u: &crate::user_config::Loaded) -> Result<u64, String> {
     let f = u.or_default().parse_section::<FleetConfig>("fleet")?;
     Ok(f.unwrap_or_default().min_disk_gib.saturating_mul(GIB))
 }
