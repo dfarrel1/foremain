@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+`room.caches` in the user config names this machine's caches, each with the size it may grow to. A `room end` round
+leases each one (`cache-<name>`, promising its size), keeps it while it is under its size, and lets it go like any other
+folder once it is over.
+
 `foremain room end` removes a folder only when its lease says it holds what can be made again (`content: remake`),
 or work with `room.end_work: true`; a lease that says nothing keeps its folder. A machine first lists 100 removals every
 proof allowed, with none found wrong, and removes nothing before: `foremain room wrong <lease> --why <text>` and

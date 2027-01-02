@@ -299,6 +299,63 @@ fn a_lease_that_does_not_say_what_its_folder_holds_stays() {
 }
 
 #[test]
+fn a_round_leases_each_cache_in_the_config_and_keeps_it_while_under_its_size() {
+    let w = world();
+    let cache = w.fx.home.join(".cache/tool");
+    fs::create_dir_all(&cache).unwrap();
+    fs::write(cache.join("blob"), "x".repeat(10_000)).unwrap();
+    let gone = "{name: later, path: ~/.cache/later, gib: 3}";
+    w.config(&format!(
+        "room: {{end: true, caches: [{{name: tool, path: ~/.cache/tool, gib: 1}}, {gone}]}}\n"
+    ));
+    let out = w.fx.run_env(&w.fx.root, &["room", "end"], &[]);
+    assert_eq!(out.code, Some(0), "{}", out.all());
+    assert!(
+        out.out.contains("cache tool: leased, 1 GiB"),
+        "{}",
+        out.all()
+    );
+    assert!(
+        !out.out.contains("cache later"),
+        "not there yet: {}",
+        out.all()
+    );
+    let l: Value =
+        serde_json::from_str(&fs::read_to_string(w.leases.join("cache-tool.json")).unwrap())
+            .unwrap();
+    assert_eq!(
+        l["path"],
+        fs::canonicalize(&cache).unwrap().to_str().unwrap()
+    );
+    assert_eq!(
+        (&l["content"], &l["gib"], &l["until"]["kind"]),
+        (&json!("cache"), &json!(1), &json!("keep"))
+    );
+    assert_eq!(World::answer(&out, "cache-tool").0, "keep", "{}", out.all());
+    assert!(
+        out.out.contains("the cache uses 0.0 GiB of its 1 GiB"),
+        "{}",
+        out.all()
+    );
+    // A round again changes nothing; a new size changes the promise.
+    let again = w.fx.run_env(&w.fx.root, &["room", "end"], &[]);
+    assert!(!again.out.contains("cache tool:"), "{}", again.all());
+    w.config("room: {end: true, caches: [{name: tool, path: ~/.cache/tool, gib: 2}]}\n");
+    let out = w.fx.run_env(&w.fx.root, &["room", "end"], &[]);
+    assert!(
+        out.out.contains("cache tool: its lease now promises 2 GiB"),
+        "{}",
+        out.all()
+    );
+    assert!(cache.join("blob").exists());
+    // A config that names a cache badly is refused whole.
+    w.config("room: {end: true, caches: [{name: tool, path: .cache/tool, gib: 2}]}\n");
+    let out = w.fx.run_env(&w.fx.root, &["room", "end"], &[]);
+    assert_eq!(out.code, Some(1), "{}", out.all());
+    assert!(out.err.contains("must be absolute"), "{}", out.all());
+}
+
+#[test]
 fn an_ended_job_with_everything_pushed_ends_and_nothing_changes() {
     let w = world();
     let repo = w.job("one");

@@ -5161,7 +5161,7 @@ Each step is one pull request with its tests.
 
 ## 52. Room: leases for disk
 
-**Status:** written: the lease, the decision and the promised room in `crates/foremain-core/src/room.rs`, with table tests; `foremain room list` (`crates/foremain/src/tools/room.rs`), which only reads; and `foremain room take` and the lease of a lane's checkout (`room/take.rs`); and `foremain room end` with its dry run, `foremain room back` and the keeper's hourly round (`room/end.rs`, `room/end/remove.rs`), off until `room.end` is true; and the early warning (`room/warn.rs`, 52.9); the line for room and its grant (`crates/foremain-core/src/resource.rs`, `room/line.rs`, `room/disk.rs`, 52.10). The lease of a job sent with `foremain job run` (`job_remote.rs`), which the job's own process adopts (`room adopt`, `room/adopt.rs`), and the lease of a track's worktree (`track_start.rs`). Removal by what a folder holds, after 100 listed removals with none found wrong (`room/end/listed.rs`, 52.3, 52.5). Designed, not built: everything that changes placement or adds to the heartbeat (52.8), and cache sizes.
+**Status:** written: the lease, the decision and the promised room in `crates/foremain-core/src/room.rs`, with table tests; `foremain room list` (`crates/foremain/src/tools/room.rs`), which only reads; and `foremain room take` and the lease of a lane's checkout (`room/take.rs`); and `foremain room end` with its dry run, `foremain room back` and the keeper's hourly round (`room/end.rs`, `room/end/remove.rs`), off until `room.end` is true; and the early warning (`room/warn.rs`, 52.9); the line for room and its grant (`crates/foremain-core/src/resource.rs`, `room/line.rs`, `room/disk.rs`, 52.10). The lease of a job sent with `foremain job run` (`job_remote.rs`), which the job's own process adopts (`room adopt`, `room/adopt.rs`), and the lease of a track's worktree (`track_start.rs`). Removal by what a folder holds, after 100 listed removals with none found wrong (`room/end/listed.rs`, 52.3, 52.5), and caches with their sizes from `room.caches` (52.5). Designed, not built: everything that changes placement or adds to the heartbeat (52.8).
 
 A machine fills up because nobody knows who made a folder and when it may go. Placement (48) reads free disk and refuses a full machine, but refusing makes no room. So room on disk is leased as a lane is: whoever takes a folder says who they are, how much they will write and what ends it. When that end comes the keeper removes the folder, after proving that nothing is lost.
 
@@ -5207,7 +5207,7 @@ Each proof is a fact somebody read. A fact that could not be read counts against
 | Proof | Stays when |
 |---|---|
 | The end has come | the process table or the merge state cannot be read, or, for `days`, the clock is in doubt (52.4) |
-| What it holds may go | its lease's `content` is `remake`, or `work` with `room.end_work: true`. It stays for `cache`, which goes only above its size and has none set, for `keep`, for a value this version does not know, and for a lease that does not say (one written before `content`) |
+| What it holds may go | its lease's `content` is `remake`, or `work` with `room.end_work: true`. A `cache` goes once its folder uses more than the size `room.caches` sets for it, whatever its `until` says, and is kept while it uses less; it stays when no size is set or its size cannot be read. It stays for `keep`, for a value this version does not know, and for a lease that does not say (one written before `content`) |
 | It is the leased folder | the device, inode or user differs from the lease, or the user is not the keeper's own |
 | It is where the lease says | the path runs through a link, or another file system is mounted inside |
 | Nobody holds it | a process holds the lease's lock file (`flock`, which the kernel releases when the holder dies) |
@@ -5236,7 +5236,13 @@ room:
   end: true        # default false
   grace_hours: 24  # 1 to 720
   end_work: true   # default false: folders whose lease says work may go too
+  caches:          # default none
+    - name: pip    # its lease is cache-pip
+      path: ~/.cache/pip
+      gib: 20      # the most it may hold; its lease promises this much
 ```
+
+**Caches.** Which folders are caches, and how large each may grow, is data in `room.caches`, never in the code. Each round (not a dry run) takes a lease `cache-<name>` for every cache whose folder is there and has no lease: `content: cache`, `until: keep`, promising its `gib`, held by the session or person whose keeper runs it. A changed size changes the lease's promise; a folder another lease holds is left to that lease. The keeper starts a round on a machine with a cache in the config even when it has no lease yet. A cache that grows over its size is put aside whole and removed like any other folder, after every proof and the hundred listed removals; the tool that uses it makes it again, and the next round leases it again.
 
 **Listed first.** A machine removes nothing until it has listed 100 removals, of different leases, that every proof allowed, with none found wrong since. Until then a round with `room.end` true does what a dry run does: each folder that could go is listed, nothing is moved. Both write the listing to `${XDG_STATE_HOME}/foremain/room/listed.jsonl` (time, lease, when it was taken, folder, proofs); one lease listed in many rounds counts once. `foremain room wrong <lease> --why <text>` says a listed removal was wrong, and `room back` says so of the folder it gives back; either starts the count again. The record is appended to, synced and never cut short; a line that cannot be read closes the way, and every round and dry run ends by saying how many are listed so far.
 

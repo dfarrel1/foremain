@@ -24,8 +24,10 @@ pub struct Round<'a> {
     dir: &'a Path,
     ctx: &'a Ctx,
     grace: i64,
-    /// `room.end_work`: a folder that holds work may end.
-    work_may_go: bool,
+    /// What the config says a decision reads.
+    rules: super::Rules,
+    /// The caches of `room.caches`, whose leases a round takes.
+    caches: Vec<core::Cache>,
     /// The record of listed removals lets this machine remove; otherwise a
     /// removal every proof allows is listed and not taken.
     open: bool,
@@ -65,7 +67,8 @@ impl<'a> Round<'a> {
             dir,
             ctx,
             grace: i64::from(c.grace_hours) * 3600,
-            work_may_go: c.end_work,
+            rules: super::Rules::of(c, &ctx.vars),
+            caches: c.caches.clone(),
             open: super::listed::gate(dir) == Ok(core::Gate::Open),
             #[cfg(test)]
             quiet: false,
@@ -78,7 +81,7 @@ impl<'a> Round<'a> {
     /// With `moved`, the time it is put aside for is not asked.
     fn decide(&self, l: &Lease, moved: bool) -> (Decision, Stamp) {
         let (leases, bad) = super::super::leases(self.dir);
-        let look = Look::new(&leases, &bad, self.dir, self.ctx, self.work_may_go);
+        let look = Look::new(&leases, &bad, self.dir, self.ctx, &self.rules);
         #[cfg(test)]
         if self.quiet {
             look.be_quiet();
@@ -111,6 +114,34 @@ impl<'a> Round<'a> {
         match (core::decide(held.as_ref(), &f), before) {
             (Decision::End { .. }, Err(e)) => (stays(e), Stamp::default()),
             (d, s) => (d, s.unwrap_or_default()),
+        }
+    }
+
+    /// Take or resize the lease of every cache in `room.caches` whose
+    /// folder is there, and say what became of each.
+    fn lease_caches(&self, io: &mut Io<'_>) {
+        use super::super::take::{CacheLease, for_cache};
+        let Some(state) = self.dir.parent().and_then(Path::parent) else {
+            return;
+        };
+        for c in &self.caches {
+            let Some(folder) = super::super::cache_folder(c, &self.ctx.vars) else {
+                crate::say!(
+                    io.err,
+                    "room end: cache {}: no home folder for {}",
+                    c.name,
+                    c.path
+                );
+                continue;
+            };
+            let said = match for_cache(state, c, &folder, &self.ctx.vars) {
+                Ok(CacheLease::Taken) => format!("leased, {} GiB", c.gib),
+                Ok(CacheLease::Resized) => format!("its lease now promises {} GiB", c.gib),
+                Ok(CacheLease::Had | CacheLease::NotThere) => continue,
+                Ok(CacheLease::LeasedAs(id)) => format!("lease {id} holds {}", folder.display()),
+                Err(e) => format!("not leased: {e}"),
+            };
+            crate::say!(io.out, "cache {}: {said}", c.name);
         }
     }
 
@@ -403,6 +434,7 @@ pub fn run(r: &Round<'_>, only: &[&str], io: &mut Io<'_>) -> u8 {
             return 1;
         }
     };
+    r.lease_caches(io);
     let (leases, bad) = super::super::leases(r.dir);
     let (mut keep, mut aside, mut gone, mut stays) = (0, 0, 0, bad.len());
     let mut listed = 0;
@@ -616,7 +648,8 @@ mod tests {
                 dir: &self.dir,
                 ctx: &self.ctx,
                 grace,
-                work_may_go: false,
+                rules: super::super::Rules::default(),
+                caches: Vec::new(),
                 open: true,
                 quiet: true,
                 between: None,

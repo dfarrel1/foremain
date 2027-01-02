@@ -283,6 +283,21 @@ pub struct Config {
     /// A folder whose lease says it holds work may end too; without this
     /// only what can be made again goes.
     pub end_work: bool,
+    /// The caches of this machine and the size each may grow to.
+    pub caches: Vec<Cache>,
+}
+
+/// A cache named in section `room` of the user config: a folder that is
+/// made again when it is gone, and may go once it is over its size.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Cache {
+    /// Its name; its lease is `cache-<name>`.
+    pub name: String,
+    /// The folder: absolute, or below the home folder as `~/`.
+    pub path: String,
+    /// The most it may hold, GiB; also the room its lease promises.
+    pub gib: u64,
 }
 
 impl Default for Config {
@@ -291,6 +306,7 @@ impl Default for Config {
             end: false,
             grace_hours: 24,
             end_work: false,
+            caches: Vec::new(),
         }
     }
 }
@@ -298,11 +314,32 @@ impl Default for Config {
 impl Config {
     /// What is wrong with it.
     pub fn check(&self) -> Result<(), String> {
-        if (1..=720).contains(&self.grace_hours) {
-            Ok(())
-        } else {
-            Err("room.grace_hours must be from 1 to 720".to_owned())
+        if !(1..=720).contains(&self.grace_hours) {
+            return Err("room.grace_hours must be from 1 to 720".to_owned());
         }
+        let mut names = BTreeSet::new();
+        let mut paths = BTreeSet::new();
+        for c in &self.caches {
+            let at = format!("room.caches {:?}", c.name);
+            if !crate::fleet::lane_name_ok(&c.name) || c.name.len() > 90 {
+                return Err(format!(
+                    "{at}: a name has at most 90 letters, digits, `-`, `_` and `.`"
+                ));
+            }
+            if !(c.path.starts_with('/') || c.path.starts_with("~/")) {
+                return Err(format!(
+                    "{at}: path {:?} must be absolute or begin with ~/",
+                    c.path
+                ));
+            }
+            if c.gib == 0 {
+                return Err(format!("{at}: gib must be above 0"));
+            }
+            if !names.insert(&c.name) || !paths.insert(&c.path) {
+                return Err(format!("{at}: a name or path is named twice"));
+            }
+        }
+        Ok(())
     }
 }
 
@@ -443,6 +480,17 @@ pub struct Facts {
     pub links_out: usize,
     /// `room.end_work`: a folder that holds work may end.
     pub work_may_go: bool,
+    /// For a cache named in `room.caches`: its size and what it uses.
+    pub cache: Option<CacheUse>,
+}
+
+/// What a cache may hold and what it holds now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CacheUse {
+    /// Its size from `room.caches`, GiB.
+    pub gib: u64,
+    /// What its folder uses.
+    pub used: crate::resource::Use,
 }
 
 /// The decision for one folder.
@@ -779,7 +827,13 @@ pub fn decide(lease: Option<&Result<Lease, String>>, f: &Facts) -> Decision {
         }
         unused(l, f, &mut x);
     } else {
-        match end_of(l, f) {
+        // A cache's end is its size, whatever its lease waits for.
+        let end = if l.content == Some(Content::Cache) {
+            over_size(f.cache)
+        } else {
+            end_of(l, f)
+        };
+        match end {
             End::NotYet(why) => return Decision::Keep { why },
             End::Come(p) => x.proofs.push(p),
             End::Unknown(why) => x.stays.push(why),
@@ -802,19 +856,46 @@ pub fn decide(lease: Option<&Result<Lease, String>>, f: &Facts) -> Decision {
     Decision::End { proofs: x.proofs }
 }
 
+/// Whether a cache is over its size: its end, in place of its lease's.
+fn over_size(c: Option<CacheUse>) -> End {
+    use crate::resource::Use;
+    let tenths = |b: u64| {
+        let t = b.saturating_mul(10) / GIB;
+        format!("{}.{} GiB", t / 10, t % 10)
+    };
+    let Some(c) = c else {
+        return End::Unknown(
+            "it is a cache, which goes only above its size, and room.caches sets none for it"
+                .to_owned(),
+        );
+    };
+    let size = c.gib.saturating_mul(GIB);
+    match c.used {
+        Use::Known(u) | Use::AtLeast(u) if u > size => End::Come(format!(
+            "the cache uses {}, over its size of {} GiB",
+            tenths(u),
+            c.gib
+        )),
+        Use::Known(u) => End::NotYet(format!("the cache uses {} of its {} GiB", tenths(u), c.gib)),
+        Use::AtLeast(u) => End::NotYet(format!(
+            "the cache uses at least {} of its {} GiB, as far as it was read",
+            tenths(u),
+            c.gib
+        )),
+        Use::Unknown => End::Unknown("the size of the cache cannot be read".to_owned()),
+    }
+}
+
 /// Whether what a folder holds lets it go once its lease is over: what can
-/// be made again does; work only with `room.end_work`; a cache only above
-/// its size, and no cache has a size; what is to be kept, and a folder
-/// whose lease does not say what it holds, never.
+/// be made again does, and a cache over its size ([`over_size`]); work
+/// only with `room.end_work`; what is to be kept, and a folder whose lease
+/// does not say what it holds, never.
 fn may_go(c: Option<&Content>, work_may_go: bool) -> Result<(), String> {
     match c {
-        Some(Content::Remake) => Ok(()),
+        Some(Content::Remake | Content::Cache) => Ok(()),
         Some(Content::Work) if work_may_go => Ok(()),
         Some(Content::Work) => {
             Err("it holds work, which goes only with room.end_work: true".to_owned())
-        }
-        Some(Content::Cache) => {
-            Err("it is a cache, which goes only above its size, and none is set for it".to_owned())
         }
         Some(Content::Keep) => Err("its lease says to keep it".to_owned()),
         Some(Content::Other(w)) => Err(format!("it holds {w:?}, which this version does not know")),
@@ -1025,6 +1106,7 @@ mod tests {
             trees: Ok(vec![tree()]),
             links_out: 0,
             work_may_go: false,
+            cache: None,
         }
     }
 
@@ -1623,7 +1705,9 @@ mod tests {
             (
                 Some(Content::Cache),
                 true,
-                Some("it is a cache, which goes only above its size, and none is set for it"),
+                Some(
+                    "it is a cache, which goes only above its size, and room.caches sets none for it",
+                ),
             ),
             (Some(Content::Keep), true, Some("its lease says to keep it")),
             (
@@ -1811,6 +1895,82 @@ mod tests {
         ];
         for (what, l, by, want) in cases {
             assert_eq!(adopt(l, &by), want.map_err(str::to_owned), "{what}");
+        }
+    }
+
+    #[test]
+    fn a_cache_goes_once_it_is_over_its_size_whatever_its_lease_waits_for() {
+        use crate::resource::Use;
+        let cache = Lease {
+            content: Some(Content::Cache),
+            ..lease(Until::Keep)
+        };
+        let of = |used| with(|f| f.cache = Some(CacheUse { gib: 2, used }));
+        let cases: [(Use, &str, &str); 5] = [
+            (
+                Use::Known(GIB),
+                "keep",
+                "the cache uses 1.0 GiB of its 2 GiB",
+            ),
+            (
+                Use::Known(2 * GIB),
+                "keep",
+                "the cache uses 2.0 GiB of its 2 GiB",
+            ),
+            (
+                Use::Known(5 * GIB / 2),
+                "end",
+                "the cache uses 2.5 GiB, over its size of 2 GiB",
+            ),
+            (
+                Use::AtLeast(3 * GIB),
+                "end",
+                "the cache uses 3.0 GiB, over its size of 2 GiB",
+            ),
+            (
+                Use::AtLeast(GIB),
+                "keep",
+                "the cache uses at least 1.0 GiB of its 2 GiB, as far as it was read",
+            ),
+        ];
+        for (used, word, why) in cases {
+            match (decide(Some(&Ok(cache.clone())), &of(used)), word) {
+                (Decision::Keep { why: w }, "keep") => assert_eq!(w, why),
+                (Decision::End { proofs }, "end") => assert_eq!(proofs[0], why),
+                (d, _) => panic!("{used:?}: {d:?}"),
+            }
+        }
+        match decide(Some(&Ok(cache)), &of(Use::Unknown)) {
+            Decision::Stays { because } => {
+                assert_eq!(because, ["the size of the cache cannot be read"]);
+            }
+            d => panic!("{d:?}"),
+        }
+    }
+
+    #[test]
+    fn the_caches_in_the_config_are_checked() {
+        let with = |caches: Vec<Cache>| Config {
+            caches,
+            ..Config::default()
+        };
+        let cache = |name: &str, path: &str, gib| Cache {
+            name: name.into(),
+            path: path.into(),
+            gib,
+        };
+        assert_eq!(with(vec![cache("pip", "~/.cache/pip", 5)]).check(), Ok(()));
+        for (c, says) in [
+            (vec![cache("../x", "/c", 1)], "a name has"),
+            (vec![cache("pip", ".cache/pip", 1)], "must be absolute"),
+            (vec![cache("pip", "/c", 0)], "gib must be above 0"),
+            (
+                vec![cache("a", "/c", 1), cache("b", "/c", 1)],
+                "named twice",
+            ),
+        ] {
+            let e = with(c).check().unwrap_err();
+            assert!(e.contains(says), "{e}");
         }
     }
 }
