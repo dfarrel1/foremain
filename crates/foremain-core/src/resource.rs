@@ -17,7 +17,19 @@ pub const PASS_SECS: i64 = 15 * 60;
 /// A kind of resource. Amounts of a kind are whole units: bytes for disk and
 /// memory, thousandths of a core for the processor, one for an account's
 /// session.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    Serialize,
+    Deserialize,
+    schemars::JsonSchema,
+)]
 #[serde(rename_all = "kebab-case")]
 pub enum Kind {
     /// Room on a file system.

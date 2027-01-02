@@ -610,6 +610,31 @@
         "until"
       ]
     },
+    "Kind": {
+      "description": "A kind of resource. Amounts of a kind are whole units: bytes for disk and\nmemory, thousandths of a core for the processor, one for an account's\nsession.",
+      "oneOf": [
+        {
+          "description": "Room on a file system.",
+          "type": "string",
+          "const": "disk"
+        },
+        {
+          "description": "Memory.",
+          "type": "string",
+          "const": "memory"
+        },
+        {
+          "description": "Processor time.",
+          "type": "string",
+          "const": "processor"
+        },
+        {
+          "description": "Sessions of an account.",
+          "type": "string",
+          "const": "account"
+        }
+      ]
+    },
     "KindStatus": {
       "description": "One kind of work in the status.",
       "type": "object",
@@ -931,6 +956,13 @@
           "description": "Predicate not read this pass.",
           "type": "boolean",
           "default": false
+        },
+        "uses": {
+          "description": "What it was planned to take from its machine and what it was\nmeasured to take (design 53.3).",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/NodeUse"
+          }
         }
       },
       "required": [
@@ -943,6 +975,71 @@
         "slack",
         "critical",
         "rung"
+      ]
+    },
+    "NodeUse": {
+      "description": "What one node was planned to take of one resource, and what it took.",
+      "type": "object",
+      "properties": {
+        "cleanup_by": {
+          "description": "When nine of ten cleanups of its kind have come, Unix seconds;\npresent while it still holds what stayed after its run.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        },
+        "held": {
+          "description": "Held at the time of the status; absent when it was not read.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "overdue": {
+          "description": "That time has passed.",
+          "type": "boolean"
+        },
+        "peak": {
+          "description": "The most it was measured to hold.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "planned_p50": {
+          "description": "The planned peak, median; absent when the plan has none.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "planned_p90": {
+          "description": "The planned peak, 90th percentile.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "read_at": {
+          "description": "When it was last read, Unix seconds.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        },
+        "resource": {
+          "description": "The resource.",
+          "$ref": "#/$defs/Kind"
+        }
+      },
+      "required": [
+        "resource"
       ]
     },
     "Order": {

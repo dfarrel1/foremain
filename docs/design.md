@@ -5316,13 +5316,13 @@ A killed job's promise ends with it: a lease `until: job` whose process has ende
 
 ## 53. Resources in the plan
 
-**Status:** written: the curve of a machine from shapes, leases and the forecast's draws, its crossing, other use between two readings, and the deviation check (`crates/workgraph/src/resources.rs`, `crates/workgraph/src/resources/watch.rs`), with unit tests on invented input. Nothing calls them yet. Designed, not built: everything that reads a machine or a graph file, learns, prints or acts (53.8).
+**Status:** written, in `crates/workgraph/src/resources.rs` and `crates/workgraph/src/resources/`, with unit tests on invented input: the curve of a machine from shapes, leases and the forecast's draws, its crossing and the deviation check; `takes` in `work-graph.v1` with its validation; the owner of each measured amount, planned and measured use on the nodes of the status, and other use with its rate; and learning from measured runs. Nothing outside the tests calls them yet, apart from the reading and validation of `takes`. Designed, not built: everything that reads a machine, keeps the measured runs, prints or acts (53.8).
 
 The work graph (43) plans who does what and when, and its shadow, the actual layer ([drift.md](drift.md)), shows what happened. Neither knows what the work takes from a machine. Goldilocks (46.4) and placement (48.4) compare the disk that is free at the moment of a start with one number, so ten jobs that each fit now can fill the machine together three hours later. This section gives every node a third property beside its owner and its time: what it takes, when, and when it gives it back. The plan sums that per machine into a curve of free room, the shadow lays the measured use over the same nodes, and a difference between the two is acted on while there is still room.
 
 ### 53.1 What a node takes
 
-For each of disk (GiB), memory (GiB) and processor (cores), a node has a **shape** over its run:
+For each of disk (GiB), memory (GiB) and processor (cores), a node has a **shape** over its run. These are kinds of the one list of resources, `foremain_core::resource::Kind`, that the line for room hands out (52.10); its fourth kind, `account`, has no takes in a graph yet, and `validate` refuses `takes: account`.
 
 | Part | Meaning | When nothing else is known |
 |---|---|---|
@@ -5343,7 +5343,7 @@ kinds:
       memory: {median: 6, p90: 10, rise: 0.2}
 ```
 
-**Learning.** The peak and the cleanup delay are log-normal and are updated as the kind's durations are ([workgraph.md](workgraph.md), `Fit::update`): the stated prior counts as `weight` runs, and each measured run adds one. `rise`, `stays` and `leaves` are the medians of the last 20 measured runs. A run counts only when it was measured at least five times and none of its readings failed. The record of a measured run carries the date and the tool version, and loses weight with age as a runtime prior does (44.1), because a tool's use changes with its releases.
+**Learning.** The peak and the cleanup delay are log-normal and are updated as the kind's durations are ([workgraph.md](workgraph.md), `Fit::update`): the stated prior counts as `weight` runs, and each measured run adds one. `rise`, `stays` and `leaves` are the medians of the last 20 measured runs. A run counts only when it was measured at least five times before its end and once within 20 minutes after it, and none of its readings failed. It begins with its first reading, its peak is reached at the first reading of 95% of the most that was read, and its cleanup has come when no more than half of what stayed is left. A kind without a stated peak takes its first run as the prior, with a P90 of twice the median, weighing what its age leaves it like every later run. A cleanup nobody stated is planned when more than half of the last 20 runs had one. The record of a measured run carries the date and the tool version, and loses weight with age as a runtime prior does (44.1), because a tool's use changes with its releases.
 
 ### 53.2 The planned curve of a machine
 
@@ -5354,7 +5354,7 @@ free now − Σ over nodes (held at *t* − held now) − what leases without a 
 The rules:
 
 - A running node starts from its measured use and rises to a peak not below it. Without a measurement it starts from its shape.
-- A finished node still holds what stayed until its cleanup. A cleanup that is overdue is not counted until it has been measured.
+- A finished node still holds what stayed until its cleanup. A cleanup that is overdue, which is past the P90 of its kind, is not counted until it has been measured. A run that was seen to end is finished for the curve, also while its node is not done; a done node that was never measured gives nothing back.
 - A lease (52) and the node it serves are one claim. When the node has a shape, the shape is used; when it has none, the lease's promise is.
 - Growth nobody owns goes on at its measured rate. How long is drawn so that growth that has lasted an hour has an even chance to last one more.
 - A node with neither a shape nor a lease is left out of the sum and named, and the machine's line says how many are not counted.
@@ -5369,7 +5369,9 @@ Free disk, available memory and load come from the readings of 30.8, taken once 
 
 Use is attributed in this order: the lease's owner (52.1), then the job, then the lane whose process it is. A measured amount is written to the node in the actual layer beside its planned one. What is left, the change in free room that no attributed change explains, is **other use**: files of other people, folders without a lease, logs. It has its own line with its rate and the largest folders behind it. It is planned for as growth and it is never removed.
 
-An owner that could not be read is named, and its change is inside other use until it can be.
+An owner that could not be read is named, and its change is inside other use until it can be. A figure older than 20 minutes counts as not read.
+
+A thing named by several sources, such as a folder that a lease and a lane both claim, is counted once, for the first source in that order that names a node. The status carries the result per node as `uses` (docs/workgraph.md).
 
 ### 53.4 Catching a deviation
 
@@ -5436,7 +5438,7 @@ Each step is one pull request with its tests.
 | Step | Builds | Proof |
 |---|---|---|
 | RP1, written | The core in `crates/workgraph/src/resources.rs`, with no I/O: shapes, the curve per machine, the crossing, other use and the deviation check | Table tests: a cleanup after the crossing and one before it, growth no node explains, a missing prior, a deviation that returns by itself |
-| RP2 | `takes` in `work-graph.v1` with its validation; the measured use per lease and job, and leases in brief in the heartbeat; the update of the priors | A recorded day of readings gives the same priors on every run; a run with a failed reading is not learned from |
+| RP2, its `crates/workgraph` part written | `takes` in `work-graph.v1` with its validation; the measured use per node from a list the caller gives; the update of the priors. Designed: reading the use of leases and jobs, and leases in brief in the heartbeat | A recorded day of readings gives the same priors on every run; a run with a failed reading is not learned from |
 | RP3 | `foremain room plan` and the pass in shadow mode, with `plan.jsonl` | On a recorded week, at least 80% of readings lie above their P10, and each real crossing was reported an hour or more ahead |
 | RP4 | Moves 3 and 4 in goldilocks and placement, then 2 | The simulated fleet of RM4: ten jobs on three machines finish with no machine under its floor |
 | RP5 | Move 1 through the ending round of RM3, and move 5 | Fault tests: with every proof missing in turn, nothing is removed and the machine's keeper is told once, as 54.4 has it |

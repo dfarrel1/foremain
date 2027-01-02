@@ -3,7 +3,8 @@
 
 use serde::Serialize;
 
-use super::Curve;
+use super::resource::{self, Kind};
+use super::{Curve, Reading};
 
 /// When a reading is off, and how many in a row count.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -29,6 +30,16 @@ pub struct Rule {
     pub skew: i64,
 }
 
+impl Rule {
+    /// The rule for one resource: they differ in the margin only.
+    pub fn of(r: Kind) -> Rule {
+        Rule {
+            margin: resource::margin(r),
+            ..Rule::default()
+        }
+    }
+}
+
 impl Default for Rule {
     fn default() -> Rule {
         Rule {
@@ -52,6 +63,15 @@ pub struct Sample {
     pub at: i64,
     /// Free.
     pub free: f64,
+}
+
+impl From<&Reading> for Sample {
+    fn from(r: &Reading) -> Sample {
+        Sample {
+            at: r.at,
+            free: r.free,
+        }
+    }
 }
 
 /// Why a reading is off.
