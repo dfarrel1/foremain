@@ -353,8 +353,14 @@ rm -rf "$d/tree" "$d/tmp" 2>/dev/null || {{ chmod -R u+rwX "$d/tree" "$d/tmp"; r
 /// Starts a received job, once however often it is run: only the run that
 /// makes `go` starts it. Returns when the supervisor has written its pid.
 pub fn start_script(j: Job<'_>) -> String {
+    // The job's own shell adopts its lease and then becomes the command, so
+    // the promise ends with the command; a machine whose foremAIn took no
+    // lease, or cannot adopt one, runs it as before.
     let job = format!(
-        "cd \"$1/tree/\"{} || exit 127\nshift\nexec {}\n",
+        "f=$(command -v foremain 2>/dev/null || echo \"$HOME/.local/bin/foremain\")\n\
+         [ -x \"$f\" ] && \"$f\" room adopt {} >/dev/null 2>&1\n\
+         cd \"$1/tree/\"{} || exit 127\nshift\nexec {}\n",
+        j.id,
         shell_quote(j.sub),
         j.command
             .iter()

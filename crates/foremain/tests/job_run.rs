@@ -333,10 +333,10 @@ fn room_leases(w: &W, host: &str) -> Vec<serde_json::Value> {
 }
 
 #[test]
-fn a_job_takes_its_lease_on_a_machine_with_foremain_before_it_starts() {
+fn a_job_takes_its_lease_before_it_starts_and_its_own_process_adopts_it() {
     let w = world(&["host-a"]);
     install(&w, "host-a", 0);
-    let r = w.on_a(&["--disk", "2", "--", "sh", "-c", "pwd"]);
+    let r = w.on_a(&["--disk", "2", "--", "sh", "-c", "echo $$; pwd"]);
     assert_eq!(r.code, Some(0), "{}", r.err);
     assert!(
         r.err.contains("host-a leases 2 GiB of disk for the job"),
@@ -351,13 +351,19 @@ fn a_job_takes_its_lease_on_a_machine_with_foremain_before_it_starts() {
     assert_eq!(l["path"], folder.to_str().unwrap());
     assert_eq!(l["gib"], 2);
     assert_eq!(l["content"], "remake");
-    assert_eq!(l["until"]["days"], 1, "an older version keeps it for a day");
-    assert!(l["starting"]["by_uptime"].as_i64().unwrap() > 0, "{l}");
+    let mut out = r.out.lines();
+    let pid: i64 = out.next().unwrap().parse().unwrap();
     assert!(
-        r.out.starts_with(folder.join("tree").to_str().unwrap()),
+        out.next()
+            .unwrap()
+            .starts_with(folder.join("tree").to_str().unwrap()),
         "{}",
         r.out
     );
+    // The command itself holds the lease: it lasted until the command ended.
+    assert_eq!(l["until"]["kind"], "job", "{l}");
+    assert_eq!(l["until"]["pid"], pid, "{l}");
+    assert!(l.get("starting").is_none(), "{l}");
 }
 
 #[test]

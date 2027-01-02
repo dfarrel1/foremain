@@ -218,6 +218,43 @@ pub struct Starting {
     pub by_uptime: i64,
 }
 
+/// What [`adopt`] came to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Adopted {
+    /// The lease as it is to be written.
+    Now(Box<Lease>),
+    /// The same process has it already; nothing changes.
+    Already,
+}
+
+/// The lease once the process `by` runs the work it was taken for: it lasts
+/// until `by` ends, and is no longer starting. The same process adopting it
+/// again changes nothing. Refused when `by` is not a process, when the
+/// lease does not wait for its work to start, when its removal has begun,
+/// or when it was taken in another boot than `by` runs in.
+pub fn adopt(l: &Lease, by: &Until) -> Result<Adopted, String> {
+    let Until::Job { boot, .. } = by else {
+        return Err("only a process can run the work".to_owned());
+    };
+    if l.until == *by && l.starting.is_none() {
+        return Ok(Adopted::Already);
+    }
+    if l.phase == Phase::Ending {
+        return Err("its removal has begun".to_owned());
+    }
+    let Some(s) = &l.starting else {
+        return Err("it does not wait for its work to start".to_owned());
+    };
+    if s.boot != *boot {
+        return Err("it was taken before this machine last started".to_owned());
+    }
+    Ok(Adopted::Now(Box::new(Lease {
+        until: by.clone(),
+        starting: None,
+        ..l.clone()
+    })))
+}
+
 /// A folder put aside under another name, to be removed later.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Ending {
@@ -1479,6 +1516,78 @@ mod tests {
                 Decision::Keep { why } => assert!(why.contains("day"), "{why}"),
                 d => panic!("{d:?}"),
             }
+        }
+    }
+
+    #[test]
+    fn a_starting_lease_is_adopted_by_the_process_that_runs_its_work() {
+        let starting = Starting {
+            pid: 10,
+            start: 100,
+            boot: "b1".into(),
+            by_uptime: 700,
+        };
+        let job = |pid, boot: &str| Until::Job {
+            pid,
+            start: 5,
+            boot: boot.into(),
+        };
+        let taken = Lease {
+            starting: Some(starting),
+            ..lease(Until::Days { days: 1 })
+        };
+        let Ok(Adopted::Now(l)) = adopt(&taken, &job(11, "b1")) else {
+            panic!("not adopted");
+        };
+        let l = *l;
+        assert_eq!((l.until.clone(), l.starting.clone()), (job(11, "b1"), None));
+        assert_eq!(
+            Lease {
+                until: taken.until.clone(),
+                starting: taken.starting.clone(),
+                ..l.clone()
+            },
+            taken
+        );
+        // Table: the lease, who adopts it, and what it comes to.
+        let ending = Lease {
+            phase: Phase::Ending,
+            ..taken.clone()
+        };
+        let cases: Vec<(&str, &Lease, Until, Result<Adopted, &str>)> = vec![
+            (
+                "the same process again",
+                &l,
+                job(11, "b1"),
+                Ok(Adopted::Already),
+            ),
+            (
+                "another process after it",
+                &l,
+                job(12, "b1"),
+                Err("it does not wait for its work to start"),
+            ),
+            (
+                "a lease of another boot",
+                &taken,
+                job(11, "b2"),
+                Err("it was taken before this machine last started"),
+            ),
+            (
+                "a lease whose removal has begun",
+                &ending,
+                job(11, "b1"),
+                Err("its removal has begun"),
+            ),
+            (
+                "not a process",
+                &taken,
+                Until::Keep,
+                Err("only a process can run the work"),
+            ),
+        ];
+        for (what, l, by, want) in cases {
+            assert_eq!(adopt(l, &by), want.map_err(str::to_owned), "{what}");
         }
     }
 }

@@ -232,7 +232,7 @@ fn until_merged(repo: &Path, branch: String) -> Result<Until, String> {
 }
 
 /// The process that ran this command, as what ends a lease.
-fn caller() -> Result<Until, String> {
+pub(super) fn caller() -> Result<Until, String> {
     let pid = i64::from(std::os::unix::process::parent_id());
     let start = procs::start_ticks(pid)
         .ok_or_else(|| format!("the start of process {pid} cannot be read from /proc"))?;
@@ -255,7 +255,7 @@ fn starter() -> Result<Starting, String> {
     })
 }
 
-/// What a lane's checkout is expected to hold, GiB.
+/// What a lane's or a track's checkout is expected to hold, GiB.
 const LANE_GIB: u64 = 5;
 
 /// The lease of a lane's checkout. It ends when `branch` is merged; a lane
@@ -268,29 +268,76 @@ pub fn for_lane(
     checkout: &Path,
     branch: Option<&str>,
 ) -> Result<(), String> {
-    let (until, why) = match branch {
-        None => (
-            Until::Keep,
-            "the lane names no branch whose merge could end it",
-        ),
-        Some(b) if Repo::discover(checkout).map_err(|e| e.to_string())?.trunk() == b => (
-            Until::Keep,
-            "the lane works on the trunk, which is never merged",
-        ),
-        Some(b) => (until_merged(checkout, b.to_owned())?, "a lane's checkout"),
-    };
-    let id = format!("lane-{lane}");
-    let new = lease(Want {
-        id: &id,
+    let c = Checkout {
+        id: format!("lane-{lane}"),
         owner: Owner {
             kind: OwnerKind::Lane,
             name: lane.to_owned(),
         },
+        whose: "lane",
+        content: None,
+    };
+    for_checkout(state, &c, checkout, branch)
+}
+
+/// The lease of a track's worktree, held by the session or person that
+/// starts it, with what it holds said to be work. Like a lane's, it ends
+/// when its branch is merged, and a start again keeps it.
+pub fn for_track(
+    state: &Path,
+    track: &str,
+    worktree: &Path,
+    branch: &str,
+    vars: &foremain_sys::ctx::Vars,
+) -> Result<(), String> {
+    let c = Checkout {
+        id: format!("track-{track}"),
+        owner: owner(Ask::BranchMerged, track, vars),
+        whose: "track",
+        content: Some(Content::Work),
+    };
+    for_checkout(state, &c, worktree, Some(branch))
+}
+
+/// A checkout that work starts in.
+struct Checkout {
+    id: String,
+    owner: Owner,
+    /// What works in it, as said: `lane`, `track`.
+    whose: &'static str,
+    content: Option<Content>,
+}
+
+fn for_checkout(
+    state: &Path,
+    c: &Checkout,
+    checkout: &Path,
+    branch: Option<&str>,
+) -> Result<(), String> {
+    let whose = c.whose;
+    let (until, why) = match branch {
+        None => (
+            Until::Keep,
+            format!("the {whose} names no branch whose merge could end it"),
+        ),
+        Some(b) if Repo::discover(checkout).map_err(|e| e.to_string())?.trunk() == b => (
+            Until::Keep,
+            format!("the {whose} works on the trunk, which is never merged"),
+        ),
+        Some(b) => (
+            until_merged(checkout, b.to_owned())?,
+            format!("a {whose}'s checkout"),
+        ),
+    };
+    let id = &c.id;
+    let new = lease(Want {
+        id,
+        owner: c.owner.clone(),
         path: checkout,
         gib: LANE_GIB,
         until,
-        why,
-        content: None,
+        why: &why,
+        content: c.content.clone(),
         node: None,
         starting: None,
     })?;
@@ -303,7 +350,7 @@ pub fn for_lane(
         Err(e) => return Err(format!("{}: {e}", file.display())),
     };
     let old = parse(&text).map_err(|e| format!("{}: {e}", file.display()))?;
-    if old.owner != new.owner || old.path != new.path || old.phase == Phase::Ending {
+    if old.path != new.path || old.phase == Phase::Ending {
         return Err(format!(
             "{} is held by {} for {}",
             file.display(),
@@ -312,7 +359,7 @@ pub fn for_lane(
         ));
     }
     let same_folder = (old.device, old.inode, old.uid) == (new.device, new.inode, new.uid);
-    if same_folder && same_end(&old.until, &new.until) {
+    if same_folder && same_end(&old.until, &new.until) && old.owner == new.owner {
         return Ok(());
     }
     write_private(&file, &text_of(&new)?).map_err(|e| format!("{}: {e}", file.display()))

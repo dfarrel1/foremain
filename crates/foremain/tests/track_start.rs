@@ -108,6 +108,27 @@ fn start_creates_worktree_picks_up_and_records_baseline() {
 }
 
 #[test]
+fn a_track_s_worktree_takes_a_lease_of_work_until_its_branch_is_merged() {
+    let f = Fixture::new();
+    let r = v2_repo(&f, "\"true\"");
+    let o = foremain(&f, &r, &["track", "start", "fix-a", "--json", "--no-check"]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let file = f.state.join("foremain/room/leases/track-fix-a.json");
+    let l: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    let wt = std::fs::canonicalize(r.join(".foremain/worktrees/fix-a")).unwrap();
+    assert_eq!(l["path"], wt.to_str().unwrap(), "{l}");
+    assert_eq!(l["content"], "work", "{l}");
+    assert_eq!(l["until"]["kind"], "branch-merged", "{l}");
+    assert_eq!(l["until"]["branch"], "track/fix-a", "{l}");
+    assert_eq!(l["gib"], 5, "{l}");
+    // Started again, it keeps the lease it has.
+    let before = std::fs::read_to_string(&file).unwrap();
+    let o = foremain(&f, &r, &["track", "start", "fix-a", "--json", "--no-check"]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), before);
+}
+
+#[test]
 fn a_failing_baseline_is_recorded_not_fatal() {
     let f = Fixture::new();
     let r = v2_repo(&f, "\"false\"");

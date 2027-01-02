@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+`foremain room adopt <name>` hands a lease taken with `room take --starting` to the process that runs its work, so
+the promise ends when the work does. A job sent with `foremain job run` adopts its lease from its own shell. `foremain
+track start` leases the track's worktree: 5 GiB of work until its branch is merged.
+
 A work graph may say what a kind of work or a node takes from its machine: `takes`, for disk, memory and processor, with
 its peak, how it rises, what stays and when the cleanup comes (design 53.1). `foremain dag validate` checks it. Graphs
 without it read as before, and nothing is planned from it yet.

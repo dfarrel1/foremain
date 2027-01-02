@@ -18,6 +18,8 @@ dir  0700 state/foremain/continuity
 dir  0700 state/foremain/continuity/ledger
 dir  0700 state/foremain/converge
 dir  0700 state/foremain/otel
+dir  0700 state/foremain/room
+dir  0700 state/foremain/room/leases
 dir  0700 state/foremain/sessions
 dir  0755 repo/.foremain
 dir  0755 repo/.foremain/worktrees
@@ -33,6 +35,8 @@ file 0600 state/foremain/continuity/ledger/sess-1.json
 file 0600 state/foremain/converge/audit.log
 file 0600 state/foremain/converge/state.json
 file 0600 state/foremain/otel/bus-hops.jsonl
+file 0600 state/foremain/room/leases/track-t1.json
+file 0600 state/foremain/room/line.lock
 file 0600 state/foremain/sessions/claude-code-sess-1.events.jsonl
 file 0600 state/foremain/sessions/claude-code-sess-1.json
 file 0644 repo/.foremain.yaml
