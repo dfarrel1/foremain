@@ -38,6 +38,7 @@ pub fn command(verb: &str) -> Command {
         "end" => end::command(),
         "back" => end::remove::back_command(),
         "take" => take::command(),
+        "wrong" => end::listed::wrong_command(),
         _ => list_command(),
     }
 }
@@ -518,6 +519,7 @@ pub fn run(verb: &str, m: &ArgMatches, ctx: &crate::repo::Ctx, io: &mut crate::r
         "adopt" => adopt::run(m, ctx, io),
         "end" => end::run(m, ctx, io),
         "back" => end::remove::back(m, ctx, io),
+        "wrong" => end::listed::wrong(m, ctx, io),
         "take" => take::run(m, ctx, io),
         _ => list(m, ctx, io),
     }

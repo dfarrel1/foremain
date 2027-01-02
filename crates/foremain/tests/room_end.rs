@@ -77,6 +77,7 @@ impl World {
             "owner": { "kind": "job", "name": id },
             "path": folder, "device": MetadataExt::dev(&m), "inode": m.ino(), "uid": m.uid(),
             "gib": 1, "taken_at": 1_000_000_000, "until": until, "why": "a test",
+            "content": "remake",
         });
         fs::write(self.leases.join(format!("{id}.json")), l.to_string()).unwrap();
     }
@@ -97,6 +98,26 @@ impl World {
         );
         self.lease(id, &self.jobs.join(id), &ended());
         repo
+    }
+
+    /// A record of a hundred removals listed and none found wrong, so this
+    /// machine may remove.
+    fn open_gate(&self) {
+        let mut lines = String::new();
+        for i in 0..100 {
+            let l = json!({"at": 1, "what": "listed", "lease": format!("old-{i}"),
+                "taken_at": 1, "folder": format!("/gone/{i}"), "why": []});
+            lines.push_str(&l.to_string());
+            lines.push('\n');
+        }
+        fs::write(self.leases.with_file_name("listed.jsonl"), lines).unwrap();
+    }
+
+    fn record(&self) -> Vec<Value> {
+        let t = fs::read_to_string(self.leases.with_file_name("listed.jsonl")).unwrap_or_default();
+        t.lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect()
     }
 
     fn end(&self) -> Ran {
@@ -156,7 +177,9 @@ fn switched_on_a_folder_is_put_aside_or_stays_with_its_reason() {
     let busy = w.job("two");
     fs::write(busy.join("only-here"), "x").unwrap();
     w.config("room: {end: true}\n");
+    w.open_gate();
     let out = w.fx.run_env(&w.fx.root, &["room", "end"], &[]);
+    assert!(out.out.contains("removal is open"), "{}", out.all());
     assert_eq!(out.code, Some(0), "{}", out.all());
     let aside = w.jobs.join(".foremain-ending-one/repo/a");
     assert_ne!(repo.join("a").exists(), aside.exists(), "{}", out.all());
@@ -166,6 +189,113 @@ fn switched_on_a_folder_is_put_aside_or_stays_with_its_reason() {
         assert_eq!(out.code, Some(0), "{}", out.all());
     }
     assert!(repo.join("a").exists());
+}
+
+#[test]
+fn until_a_hundred_removals_are_listed_a_round_lists_and_removes_nothing() {
+    let w = world();
+    let repo = w.job("one");
+    w.config("room: {end: true}\n");
+    let before = fs::read(w.leases.join("one.json")).unwrap();
+    let listed = |out: &Ran| {
+        out.out
+            .lines()
+            .any(|l| l.starts_with("listed") && l.contains(" one "))
+    };
+    let out = w.fx.run_env(&w.fx.root, &["room", "end"], &[]);
+    assert_eq!(out.code, Some(0), "{}", out.all());
+    assert!(
+        out.out
+            .contains("nothing is removed until 100 removals are listed"),
+        "{}",
+        out.all()
+    );
+    assert!(repo.join("a").exists());
+    assert_eq!(fs::read(w.leases.join("one.json")).unwrap(), before);
+    if !listed(&out) {
+        // This machine's processes hold it: write the line its round would.
+        let l = json!({"at": 1, "what": "listed", "lease": "one", "taken_at": 1_000_000_000,
+            "folder": w.jobs.join("one"), "why": []});
+        fs::write(w.leases.with_file_name("listed.jsonl"), format!("{l}\n")).unwrap();
+    }
+    assert_eq!(
+        (&w.record()[0]["what"], &w.record()[0]["lease"]),
+        (&json!("listed"), &json!("one"))
+    );
+    // A person finds it wrong: the count begins again.
+    let out = w.fx.run_env(
+        &w.fx.root,
+        &["room", "wrong", "one", "--why", "it held my notes"],
+        &[],
+    );
+    assert_eq!(out.code, Some(0), "{}", out.all());
+    assert!(
+        out.out.contains("0 so far since one was found wrong"),
+        "{}",
+        out.all()
+    );
+    let r = w.record();
+    assert_eq!(
+        (&r[r.len() - 1]["what"], &r[r.len() - 1]["why"][0]),
+        (&json!("wrong"), &json!("it held my notes"))
+    );
+    let out =
+        w.fx.run_env(&w.fx.root, &["room", "wrong", "never", "--why", "x"], &[]);
+    assert_eq!(out.code, Some(1), "{}", out.all());
+    assert!(
+        out.err.contains("no removal of \"never\" was listed"),
+        "{}",
+        out.all()
+    );
+}
+
+#[test]
+fn a_folder_given_back_is_a_removal_found_wrong_and_closes_the_gate() {
+    let w = world();
+    let repo = w.job("one");
+    w.config("room: {end: true}\n");
+    w.open_gate();
+    let out = w.fx.run_env(&w.fx.root, &["room", "end"], &[]);
+    if !w.jobs.join(".foremain-ending-one").exists() {
+        // This machine's processes hold it, so nothing was put aside.
+        assert!(repo.exists(), "{}", out.all());
+        return;
+    }
+    let out = w.fx.run_env(&w.fx.root, &["room", "back", "one"], &[]);
+    assert_eq!(out.code, Some(0), "{}", out.all());
+    let r = w.record();
+    assert_eq!(
+        (&r[100]["what"], &r[100]["lease"]),
+        (&json!("wrong"), &json!("one")),
+        "{r:?}"
+    );
+    let out = w.fx.run_env(&w.fx.root, &["room", "end", "--dry-run"], &[]);
+    assert!(
+        out.out.contains("since one was found wrong"),
+        "{}",
+        out.all()
+    );
+}
+
+#[test]
+fn a_lease_that_does_not_say_what_its_folder_holds_stays() {
+    let w = world();
+    w.job("one");
+    let file = w.leases.join("one.json");
+    let mut l: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+    l.as_object_mut().unwrap().remove("content");
+    fs::write(&file, l.to_string()).unwrap();
+    let out = w.end();
+    let (word, why) = World::answer(&out, "one");
+    assert_eq!(word, "stays", "{}", out.all());
+    assert!(why.contains("does not say what it holds"), "{why}");
+    // Work goes only with its own approval.
+    l["content"] = json!("work");
+    fs::write(&file, l.to_string()).unwrap();
+    let (_, why) = World::answer(&w.end(), "one");
+    assert!(why.contains("room.end_work: true"), "{why}");
+    w.config("room: {end_work: true}\n");
+    assert_eq!(World::answer(&w.end(), "one").0, "end");
 }
 
 #[test]
@@ -342,6 +472,8 @@ fn a_branch_ends_its_lease_only_with_a_merged_commit_of_its_own() {
             "branch-merged",
             "--why",
             "x",
+            "--content",
+            "remake",
         ];
         let out = w.fx.run_env(&work, &args, &[]);
         assert_eq!(out.code, Some(0), "{}", out.all());

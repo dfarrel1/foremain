@@ -24,6 +24,11 @@ pub struct Round<'a> {
     dir: &'a Path,
     ctx: &'a Ctx,
     grace: i64,
+    /// `room.end_work`: a folder that holds work may end.
+    work_may_go: bool,
+    /// The record of listed removals lets this machine remove; otherwise a
+    /// removal every proof allows is listed and not taken.
+    open: bool,
     /// What a test sees in place of this machine's processes, containers and
     /// clock.
     #[cfg(test)]
@@ -38,6 +43,8 @@ pub struct Round<'a> {
 enum Did {
     Kept(Vec<String>),
     Stays(Vec<String>),
+    /// Every proof allowed it; the gate is closed, so it was listed.
+    Listed(Vec<String>),
     Aside(PathBuf, u64),
     Removed(u64),
 }
@@ -58,6 +65,8 @@ impl<'a> Round<'a> {
             dir,
             ctx,
             grace: i64::from(c.grace_hours) * 3600,
+            work_may_go: c.end_work,
+            open: super::listed::gate(dir) == Ok(core::Gate::Open),
             #[cfg(test)]
             quiet: false,
             #[cfg(test)]
@@ -69,7 +78,7 @@ impl<'a> Round<'a> {
     /// With `moved`, the time it is put aside for is not asked.
     fn decide(&self, l: &Lease, moved: bool) -> (Decision, Stamp) {
         let (leases, bad) = super::super::leases(self.dir);
-        let look = Look::new(&leases, &bad, self.dir, self.ctx);
+        let look = Look::new(&leases, &bad, self.dir, self.ctx, self.work_may_go);
         #[cfg(test)]
         if self.quiet {
             look.be_quiet();
@@ -136,6 +145,10 @@ impl<'a> Round<'a> {
             (Decision::Stays { because }, _) => return Ok(Did::Stays(because)),
             (Decision::End { proofs }, s) => (proofs, s),
         };
+        if !self.open {
+            super::listed::add(self.dir, core::Said::Listed, l, &proofs)?;
+            return Ok(Did::Listed(proofs));
+        }
         #[cfg(test)]
         if let Some(f) = self.between {
             f();
@@ -392,6 +405,7 @@ pub fn run(r: &Round<'_>, only: &[&str], io: &mut Io<'_>) -> u8 {
     };
     let (leases, bad) = super::super::leases(r.dir);
     let (mut keep, mut aside, mut gone, mut stays) = (0, 0, 0, bad.len());
+    let mut listed = 0;
     for l in leases
         .iter()
         .filter(|l| only.is_empty() || only.contains(&&*l.id))
@@ -419,6 +433,10 @@ pub fn run(r: &Round<'_>, only: &[&str], io: &mut Io<'_>) -> u8 {
                 stays += 1;
                 ("stays", why)
             }
+            Ok(Did::Listed(why)) => {
+                listed += 1;
+                ("listed", why)
+            }
             Err(e) => {
                 stays += 1;
                 ("stays", vec![e])
@@ -429,8 +447,13 @@ pub fn run(r: &Round<'_>, only: &[&str], io: &mut Io<'_>) -> u8 {
     say_bad(io, &bad);
     crate::say!(
         io.out,
-        "{keep} keep, {aside} put aside, {gone} removed, {stays} stay; log: {}",
+        "{keep} keep, {listed} listed, {aside} put aside, {gone} removed, {stays} stay; log: {}",
         log_path(r.dir).display()
+    );
+    crate::say!(
+        io.out,
+        "{}",
+        super::listed::words(&super::listed::gate(r.dir))
     );
     0
 }
@@ -455,8 +478,21 @@ pub fn back(m: &ArgMatches, ctx: &Ctx, io: &mut Io<'_>) -> u8 {
         r.give_back(id)
     });
     match done {
-        Ok(path) => {
+        Ok((path, l)) => {
             crate::say!(io.out, "{id} is back at {path}; its lease says keep");
+            // A folder given back was a removal that was wrong.
+            let dir = super::super::leases_dir(ctx);
+            let found = dir.and_then(|d| {
+                let why = ["given back with room back".to_owned()];
+                super::listed::add(&d, core::Said::Wrong, &l, &why)
+            });
+            if let Err(e) = found {
+                crate::say!(
+                    io.err,
+                    "room back: it was not written down as a removal found wrong: {e}"
+                );
+                return 1;
+            }
             0
         }
         Err(e) => refuse_to(
@@ -470,7 +506,7 @@ pub fn back(m: &ArgMatches, ctx: &Ctx, io: &mut Io<'_>) -> u8 {
 }
 
 impl Round<'_> {
-    fn give_back(&self, id: &str) -> Result<String, String> {
+    fn give_back(&self, id: &str) -> Result<(String, Lease), String> {
         let file = |ext| {
             let name = format!("{id}.{ext}");
             match Path::new(&name).file_name() {
@@ -506,7 +542,7 @@ impl Round<'_> {
                 back.path
             )
         })?;
-        Ok(back.path)
+        Ok((back.path.clone(), back))
     }
 }
 
@@ -567,7 +603,7 @@ mod tests {
                 why: "a test".into(),
                 phase: Phase::Held,
                 ending: None,
-                content: None,
+                content: Some(core::Content::Remake),
                 node: None,
                 starting: None,
             };
@@ -580,6 +616,8 @@ mod tests {
                 dir: &self.dir,
                 ctx: &self.ctx,
                 grace,
+                work_may_go: false,
+                open: true,
                 quiet: true,
                 between: None,
             }
@@ -632,10 +670,40 @@ mod tests {
     }
 
     #[test]
+    fn a_closed_round_lists_a_removal_every_proof_allows_and_moves_nothing() {
+        let w = world();
+        let l = w.lease("one").unwrap();
+        let closed = Round {
+            open: false,
+            ..w.round(3600)
+        };
+        let did = closed.one(&l).unwrap();
+        assert!(matches!(&did, Did::Listed(p) if !p.is_empty()), "{did:?}");
+        assert!(w.root().join("one/sub/a").exists());
+        assert_eq!(w.lease("one").as_ref(), Some(&l));
+        assert_eq!(w.log(), Vec::<String>::new(), "no step was taken");
+        let r = super::super::listed::read(&w.dir).unwrap();
+        assert_eq!(
+            (r.len(), r[0].what, r[0].lease.as_str()),
+            (1, core::Said::Listed, "one")
+        );
+        assert_eq!(r[0].taken_at, l.taken_at);
+        // A second round lists it again; it still counts as one.
+        closed.one(&l).unwrap();
+        assert_eq!(
+            super::super::listed::gate(&w.dir),
+            Ok(core::Gate::Closed {
+                listed: 1,
+                wrong: None
+            })
+        );
+    }
+
+    #[test]
     fn a_folder_put_aside_is_given_back_whole_and_is_not_ended_again() {
         let w = world();
         w.round(1).one(&w.lease("one").unwrap()).unwrap();
-        let at = w.round(1).give_back("one").unwrap();
+        let (at, _) = w.round(1).give_back("one").unwrap();
         assert_eq!(Path::new(&at), w.root().join("one"));
         assert!(w.root().join("one/sub/a").exists());
         let l = w.lease("one").unwrap();
