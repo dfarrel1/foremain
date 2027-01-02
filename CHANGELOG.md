@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+`foremain room plan` prints this machine's planned free disk and memory for the next 24 hours: when each reaches its
+floor, as likely and as early, what comes back before then, and the nodes not counted. With `room.plan: true` the keeper
+plans a minute apart and logs each changed curve and each deviation to `room/plan.jsonl`; it starts, delays and ends
+nothing.
+
 `room.caches` in the user config names this machine's caches, each with the size it may grow to. A `room end` round
 leases each one (`cache-<name>`, promising its size), keeps it while it is under its size, and lets it go like any other
 folder once it is over.

@@ -14,7 +14,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::dist::{Fit, Rng};
 use crate::forecast::{SEED, Span};
@@ -165,7 +165,7 @@ impl Default for Grid {
 }
 
 /// Free room planned for one time.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Point {
     /// Unix seconds.
     pub at: i64,
@@ -176,7 +176,7 @@ pub struct Point {
 }
 
 /// The first time a curve is under the floor.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Crossing {
     /// On the median.
     pub likely: Option<i64>,
@@ -185,7 +185,7 @@ pub struct Crossing {
 }
 
 /// Room a cleanup or the end of a lease gives back.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Return {
     /// The node or the lease.
     pub id: String,
@@ -196,7 +196,7 @@ pub struct Return {
 }
 
 /// The planned free room of one machine.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Curve {
     /// The machine.
     pub machine: String,

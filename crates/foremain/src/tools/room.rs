@@ -20,6 +20,7 @@ mod adopt;
 mod disk;
 mod end;
 pub mod line;
+mod plan;
 mod take;
 pub mod warn;
 pub use take::{for_lane, for_track};
@@ -45,6 +46,7 @@ pub fn command(verb: &str) -> Command {
     match verb {
         "adopt" => adopt::command(),
         "end" => end::command(),
+        "plan" => plan::command(),
         "back" => end::remove::back_command(),
         "take" => take::command(),
         "wrong" => end::listed::wrong_command(),
@@ -507,6 +509,11 @@ fn pass(
     })
 }
 
+/// One keeper tick of `room plan` (design 53.6), with `room.plan` on.
+pub fn plan_pass(ctx: &crate::sessions::ctx::Ctx) -> Option<String> {
+    plan::keeper_pass(ctx, plan::start)
+}
+
 fn start_round(log: &Path) -> std::io::Result<u32> {
     let file = crate::hook::state::open_log(log)?;
     let mut child = std::process::Command::new(std::env::current_exe()?)
@@ -528,6 +535,7 @@ pub fn run(verb: &str, m: &ArgMatches, ctx: &crate::repo::Ctx, io: &mut crate::r
     match verb {
         "adopt" => adopt::run(m, ctx, io),
         "end" => end::run(m, ctx, io),
+        "plan" => plan::run(m, ctx, io),
         "back" => end::remove::back(m, ctx, io),
         "wrong" => end::listed::wrong(m, ctx, io),
         "take" => take::run(m, ctx, io),
@@ -815,6 +823,31 @@ mod tests {
         // A clock that went back does not hold it for ever.
         assert!(at(on, 5_000).is_some());
         assert_eq!(started.get(), 3);
+    }
+
+    #[test]
+    fn the_keeper_plans_a_minute_apart_and_only_when_it_is_switched_on() {
+        let t = tempfile::tempdir().unwrap();
+        let started = Cell::new(0);
+        let at = |config: &str, now: i64| {
+            let ctx = test_ctx(t.path(), now, config);
+            plan::keeper_pass(&ctx, |_| {
+                started.set(started.get() + 1);
+                Ok(7)
+            })
+        };
+        let on = "room: {plan: true}\n";
+        assert_eq!(at("", 10_000), None);
+        assert_eq!(at("room: {end: true}\n", 10_000), None);
+        let wrong = at("room: {plan: true, grace_hours: 0}\n", 10_000).unwrap();
+        assert!(wrong.contains("nothing is planned"), "{wrong}");
+        assert_eq!(started.get(), 0);
+        // A pass a minute, each without a line in the keeper's log.
+        assert_eq!(at(on, 10_000), None);
+        assert_eq!(at(on, 10_059), None);
+        assert_eq!(started.get(), 1);
+        assert_eq!(at(on, 10_060), None);
+        assert_eq!(started.get(), 2);
     }
 
     #[test]
