@@ -284,8 +284,7 @@ fn pass(sctx: &SCtx, keep: bool) -> Result<Pass, String> {
 }
 
 /// Those who wait in this machine's line for room (52.10), as jobs that
-/// wait for room. The time room is expected stands in `why` until a wait has
-/// a field of its own for it.
+/// wait for room.
 fn room_line(sctx: &SCtx) -> Result<Vec<Job>, String> {
     use crate::tools::room::line;
     let entries = line::read(&line::room_in(&sctx.state))?;
@@ -313,12 +312,8 @@ fn room_why(e: &foremain_core::resource::Entry) -> String {
             _ => format!("{n} of {}", k.word()),
         })
         .collect();
-    let expected = e.expected.map_or_else(
-        || "expected: not known".to_owned(),
-        |t| format!("expected: {}", utc_seconds(t)),
-    );
     let why = if e.why.is_empty() { "waits" } else { &e.why };
-    format!("{} asks {}; {why}; {expected}", e.who, need.join(", "))
+    format!("{} asks {}; {why}", e.who, need.join(", "))
 }
 
 /// Held while the record is read, changed and written.

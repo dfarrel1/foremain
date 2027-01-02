@@ -174,9 +174,6 @@ pub struct Entry {
     /// Why it waits, from the last decision.
     #[serde(default)]
     pub why: String,
-    /// When room is expected, seconds since the epoch, when anything tells.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub expected: Option<i64>,
 }
 
 /// The order of the line: oldest first, then by name.
@@ -219,6 +216,15 @@ pub enum Reason {
         /// What could not be read.
         why: String,
     },
+    /// It needs more of a kind than this machine can ever promise.
+    Never {
+        /// The kind.
+        kind: Kind,
+        /// What it needs.
+        need: u64,
+        /// The most of the kind that can ever be promised here.
+        most: u64,
+    },
     /// It needs a kind nothing on this machine hands out.
     NoSuchKind(Kind),
 }
@@ -237,9 +243,24 @@ impl std::fmt::Display for Reason {
                 )
             }
             Reason::Stopped { kind, why } => write!(f, "no {} is promised: {why}", kind.word()),
+            Reason::Never { kind, need, most } => write!(
+                f,
+                "needs {need} of {}, and the most ever promised here is {most}",
+                kind.word()
+            ),
             Reason::NoSuchKind(kind) => write!(f, "no {} is handed out here", kind.word()),
         }
     }
+}
+
+/// What can be promised of one kind when the line is decided.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Room {
+    /// What can be promised now ([`Reading::room`]); an error stops every
+    /// grant of the kind.
+    pub now: Result<u64, String>,
+    /// The most that can ever be promised ([`Resource::most`]), when known.
+    pub most: Option<u64>,
 }
 
 /// What is left of one kind while the line is walked.
@@ -250,20 +271,16 @@ enum Left {
 }
 
 /// The decision for the whole line at `now`, one verdict per entry in the
-/// order of [`order`]. `room` is what can be promised of each kind
-/// ([`Reading::room`]). Walking oldest first, an entry that fits has its
-/// room set aside; one that does not fit lets later ones pass until it has
-/// waited [`PASS_SECS`], and from then on holds every kind it needs, so
-/// that what comes free goes to it.
-pub fn decide(
-    line: &[Entry],
-    room: &BTreeMap<Kind, Result<u64, String>>,
-    now: i64,
-) -> Vec<(String, Verdict)> {
+/// order of [`order`]. Walking oldest first, an entry that fits has its room
+/// set aside; one that does not fit lets later ones pass until it has waited
+/// [`PASS_SECS`], and from then on holds every kind it needs, so that what
+/// comes free goes to it. It holds nothing while a kind it needs cannot be
+/// read, is not handed out, or can never give as much as it needs.
+pub fn decide(line: &[Entry], room: &BTreeMap<Kind, Room>, now: i64) -> Vec<(String, Verdict)> {
     let mut left: BTreeMap<Kind, Left> = room
         .iter()
         .map(|(k, r)| {
-            let l = match r {
+            let l = match &r.now {
                 Ok(n) => Left::Room(*n),
                 Err(e) => Left::Stopped(e.clone()),
             };
@@ -274,51 +291,51 @@ pub fn decide(
     order(&mut sorted);
     let mut out = Vec::with_capacity(sorted.len());
     for e in &sorted {
-        let mut why = None;
-        for (&kind, &need) in &e.need.0 {
-            if need == 0 {
-                continue;
-            }
-            let r = match left.get(&kind) {
-                None => Reason::NoSuchKind(kind),
-                Some(Left::Room(n)) if *n >= need => continue,
-                Some(Left::Room(n)) => Reason::Short {
+        let needs = || e.need.0.iter().filter(|(_, n)| **n > 0);
+        let never = needs().find_map(|(&kind, &need)| {
+            let most = room.get(&kind)?.most?;
+            (need > most).then_some(Reason::Never { kind, need, most })
+        });
+        let why = never.or_else(|| {
+            needs().find_map(|(&kind, &need)| match left.get(&kind) {
+                None => Some(Reason::NoSuchKind(kind)),
+                Some(Left::Room(n)) if *n >= need => None,
+                Some(Left::Room(n)) => Some(Reason::Short {
                     kind,
                     need,
                     left: *n,
-                },
-                Some(Left::Held(id)) => Reason::Behind {
+                }),
+                Some(Left::Held(id)) => Some(Reason::Behind {
                     id: id.clone(),
                     kind,
-                },
-                Some(Left::Stopped(w)) => Reason::Stopped {
+                }),
+                Some(Left::Stopped(w)) => Some(Reason::Stopped {
                     kind,
                     why: w.clone(),
-                },
-            };
-            why = Some(r);
-            break;
-        }
-        match why {
-            None => {
-                for (kind, need) in &e.need.0 {
-                    if let Some(Left::Room(n)) = left.get_mut(kind) {
-                        *n -= need;
-                    }
+                }),
+            })
+        });
+        let Some(r) = why else {
+            for (kind, need) in &e.need.0 {
+                if let Some(Left::Room(n)) = left.get_mut(kind) {
+                    *n -= need;
                 }
-                out.push((e.id.clone(), Verdict::Grant));
             }
-            Some(r) => {
-                if now - e.since >= PASS_SECS && !matches!(r, Reason::NoSuchKind(_)) {
-                    for kind in e.need.0.keys() {
-                        if let Some(l @ Left::Room(_)) = left.get_mut(kind) {
-                            *l = Left::Held(e.id.clone());
-                        }
-                    }
+            out.push((e.id.clone(), Verdict::Grant));
+            continue;
+        };
+        // Only one that could fit once enough comes free holds: every kind
+        // it needs is read and handed out, and none is short for ever.
+        let could_fit = matches!(r, Reason::Short { .. } | Reason::Behind { .. })
+            && needs().all(|(k, _)| matches!(left.get(k), Some(Left::Room(_) | Left::Held(_))));
+        if now - e.since >= PASS_SECS && could_fit {
+            for kind in e.need.0.keys() {
+                if let Some(l @ Left::Room(_)) = left.get_mut(kind) {
+                    *l = Left::Held(e.id.clone());
                 }
-                out.push((e.id.clone(), Verdict::Wait(r)));
             }
         }
+        out.push((e.id.clone(), Verdict::Wait(r)));
     }
     out
 }
@@ -334,6 +351,11 @@ pub trait Resource {
 
     /// The part of the kind that is never promised.
     fn limit(&self) -> u64;
+
+    /// The most of the kind that can ever be promised here: all this machine
+    /// has of it, less [`Resource::limit`]. A need over it is refused at
+    /// once. An error when it cannot be read.
+    fn most(&self) -> Result<u64, String>;
 
     /// Write the promise of a granted entry, under the line's lock.
     fn promise(&self, granted: &Entry) -> Result<(), String>;
@@ -360,12 +382,15 @@ mod tests {
                 boot: "b".into(),
             },
             why: String::new(),
-            expected: None,
         }
     }
 
-    fn disk(n: u64) -> BTreeMap<Kind, Result<u64, String>> {
-        BTreeMap::from([(Kind::Disk, Ok(n))])
+    fn room(now: Result<u64, String>, most: Option<u64>) -> Room {
+        Room { now, most }
+    }
+
+    fn disk(n: u64) -> BTreeMap<Kind, Room> {
+        BTreeMap::from([(Kind::Disk, room(Ok(n), None))])
     }
 
     fn granted(v: &[(String, Verdict)]) -> Vec<&str> {
@@ -486,7 +511,7 @@ mod tests {
                 kind: d
             })
         );
-        let stopped = BTreeMap::from([(d, Err("x cannot be read".to_owned()))]);
+        let stopped = BTreeMap::from([(d, room(Err("x cannot be read".to_owned()), None))]);
         let v = decide(&line[1..], &stopped, T0);
         assert!(
             matches!(&v[0].1, Verdict::Wait(Reason::Stopped { why, .. }) if why == "x cannot be read")
@@ -505,7 +530,7 @@ mod tests {
     #[test]
     fn a_need_of_two_kinds_fits_only_when_both_do() {
         let (d, m) = (Kind::Disk, Kind::Memory);
-        let room = BTreeMap::from([(d, Ok(10)), (m, Ok(2))]);
+        let room = BTreeMap::from([(d, room(Ok(10), None)), (m, room(Ok(2), None))]);
         let line = vec![
             entry("a", T0, &[(d, 5), (m, 3)]),
             entry("b", T0 + 1, &[(d, 8), (m, 1)]),
@@ -550,6 +575,67 @@ mod tests {
         assert!(r.lower(&Err("gone".into())).free.is_err());
     }
 
+    #[test]
+    fn a_need_over_the_most_ever_promised_never_holds() {
+        let d = Kind::Disk;
+        let line = vec![
+            entry("huge", T0, &[(d, 500)]),
+            entry("small", T0 + 1, &[(d, 3)]),
+        ];
+        let room_of = BTreeMap::from([(d, room(Ok(10), Some(100)))]);
+        // 16 minutes on, the impossible one has waited past the pass time.
+        let v = decide(&line, &room_of, T0 + 16 * 60);
+        assert_eq!(
+            v[0].1,
+            Verdict::Wait(Reason::Never {
+                kind: d,
+                need: 500,
+                most: 100
+            })
+        );
+        assert_eq!(granted(&v), vec!["small"]);
+        // Exactly the most is a need that can be met: it waits and holds.
+        let line = vec![
+            entry("all", T0, &[(d, 100)]),
+            entry("small", T0 + 1, &[(d, 3)]),
+        ];
+        assert_eq!(
+            granted(&decide(&line, &room_of, T0 + 16 * 60)),
+            Vec::<&str>::new()
+        );
+    }
+
+    #[test]
+    fn one_that_waits_for_a_reading_holds_no_other_kind() {
+        let (d, m) = (Kind::Disk, Kind::Memory);
+        let room_of = BTreeMap::from([
+            (d, room(Ok(10), None)),
+            (m, room(Err("memory cannot be read".into()), None)),
+        ]);
+        let line = vec![
+            entry("both", T0, &[(d, 5), (m, 1)]),
+            entry("disk", T0 + 1, &[(d, 5)]),
+        ];
+        let v = decide(&line, &room_of, T0 + 16 * 60);
+        assert!(matches!(
+            v[0].1,
+            Verdict::Wait(Reason::Stopped {
+                kind: Kind::Memory,
+                ..
+            })
+        ));
+        assert_eq!(granted(&v), vec!["disk"]);
+        // Short of disk while memory cannot be read: it holds nothing either.
+        let line = vec![
+            entry("both", T0, &[(d, 50), (m, 1)]),
+            entry("disk", T0 + 1, &[(d, 5)]),
+        ];
+        assert_eq!(
+            granted(&decide(&line, &room_of, T0 + 16 * 60)),
+            vec!["disk"]
+        );
+    }
+
     /// A resource in memory, with the line walked as waiters do it.
     #[test]
     fn a_hundred_at_once_are_never_promised_more_than_there_is() {
@@ -569,7 +655,7 @@ mod tests {
                     let me = entry(&format!("w{i:03}"), T0, &[(Kind::Disk, 1 + i % 7)]);
                     let mut s = p.lock().unwrap();
                     s.0.push(me.clone());
-                    let room = BTreeMap::from([(Kind::Disk, Ok(free - s.1))]);
+                    let room = BTreeMap::from([(Kind::Disk, room(Ok(free - s.1), None))]);
                     let v = decide(&s.0, &room, T0 + 1);
                     if v.iter().any(|(id, v)| *id == me.id && *v == Verdict::Grant) {
                         s.1 += me.need.amount(Kind::Disk);

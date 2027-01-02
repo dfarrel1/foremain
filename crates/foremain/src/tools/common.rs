@@ -260,6 +260,18 @@ pub fn free_bytes(p: &Path) -> Option<u64> {
     Some(s.f_bavail.saturating_mul(s.f_frsize))
 }
 
+/// Bytes that can ever be free to a user on the file system that holds `p`:
+/// its size less what is kept for the superuser.
+pub fn size_bytes(p: &Path) -> Option<u64> {
+    let mut q = p;
+    while !q.exists() {
+        q = q.parent()?;
+    }
+    let s = rustix::fs::statvfs(q).ok()?;
+    let kept = s.f_bfree.saturating_sub(s.f_bavail);
+    Some(s.f_blocks.saturating_sub(kept).saturating_mul(s.f_frsize))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
