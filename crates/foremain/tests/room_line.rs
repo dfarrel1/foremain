@@ -13,9 +13,6 @@ use std::time::{Duration, Instant};
 use common::{Fx, Ran};
 use serde_json::Value;
 
-/// A floor no disk reaches, so nothing is granted.
-const NO_ROOM: &str = "fleet: {min_disk_gib: 100000000}\n";
-
 fn world(config: &str) -> (Fx, PathBuf) {
     let fx = Fx::new();
     set(&fx, config);
@@ -96,6 +93,24 @@ fn free_gib(at: &Path) -> u64 {
     s.f_bavail * s.f_frsize / (1 << 30)
 }
 
+/// GiB a user can ever have on the file system where the jobs go, rounded
+/// down.
+fn size_gib(at: &Path) -> u64 {
+    let s = rustix::fs::statvfs(at).unwrap();
+    (s.f_blocks - (s.f_bfree - s.f_bavail)) * s.f_frsize / (1 << 30)
+}
+
+/// A world where a need of 1 GiB can be met by this file system but not
+/// now: the floor leaves 2 GiB of all there is, and less than that of what
+/// is free.
+fn without_room() -> (Fx, PathBuf) {
+    let (fx, at) = world("");
+    let size = size_gib(&at);
+    assert!(free_gib(&at) + 3 < size, "this test needs a disk in use");
+    set(&fx, &format!("fleet: {{min_disk_gib: {}}}\n", size - 2));
+    (fx, at)
+}
+
 #[test]
 fn without_gib_a_job_is_promised_ten_and_the_lease_says_what_it_holds() {
     let (fx, at) = world("fleet: {min_disk_gib: 0}\n");
@@ -126,8 +141,21 @@ fn without_gib_a_job_is_promised_ten_and_the_lease_says_what_it_holds() {
 }
 
 #[test]
+fn a_need_over_all_this_disk_can_give_is_refused_at_once_even_with_wait() {
+    let (fx, at) = world("fleet: {min_disk_gib: 0}\n");
+    let over = (size_gib(&at) + 1).to_string();
+    let out = take(&fx, &at, "j", &over, &["--wait"]);
+    assert_eq!(out.code, Some(1), "{}", out.all());
+    assert!(out.err.contains("can never be granted"), "{}", out.all());
+    let most = format!("ask for at most {} GiB", size_gib(&at));
+    assert!(out.err.contains(&most), "{}", out.all());
+    assert!(!at.join("j").exists());
+    assert_eq!(line(&fx), Vec::<Value>::new());
+}
+
+#[test]
 fn with_no_room_a_take_is_refused_and_leaves_nothing() {
-    let (fx, at) = world(NO_ROOM);
+    let (fx, at) = without_room();
     let out = take(&fx, &at, "j", "1", &[]);
     assert_eq!(out.code, Some(1), "{}", out.all());
     assert!(out.err.contains("no room for j now"), "{}", out.all());
@@ -139,7 +167,7 @@ fn with_no_room_a_take_is_refused_and_leaves_nothing() {
 
 #[test]
 fn a_wait_ends_with_exit_3_when_its_limit_comes_first() {
-    let (fx, at) = world(NO_ROOM);
+    let (fx, at) = without_room();
     let started = Instant::now();
     let out = take(&fx, &at, "j", "1", &["--wait", "3s"]);
     assert_eq!(out.code, Some(3), "{}", out.all());
@@ -152,7 +180,7 @@ fn a_wait_ends_with_exit_3_when_its_limit_comes_first() {
 
 #[test]
 fn a_waiter_is_granted_once_there_is_room() {
-    let (fx, at) = world(NO_ROOM);
+    let (fx, at) = without_room();
     let mut w = waiter(&fx, &at, "j", &["--wait"]);
     assert!(until(10, || line(&fx).len() == 1), "it stands in line");
     let e = &line(&fx)[0];
@@ -169,7 +197,7 @@ fn a_waiter_is_granted_once_there_is_room() {
 
 #[test]
 fn a_killed_waiter_leaves_the_line() {
-    let (fx, at) = world(NO_ROOM);
+    let (fx, at) = without_room();
     let mut w = waiter(&fx, &at, "dead", &["--wait"]);
     assert!(until(10, || line(&fx).len() == 1));
     w.kill().unwrap();
@@ -184,7 +212,7 @@ fn a_killed_waiter_leaves_the_line() {
 
 #[test]
 fn a_waiter_whose_output_closes_leaves_the_line() {
-    let (fx, at) = world(NO_ROOM);
+    let (fx, at) = without_room();
     let mut w = waiter(&fx, &at, "j", &["--wait"]);
     assert!(until(10, || line(&fx).len() == 1));
     drop(w.stdout.take());
@@ -195,7 +223,7 @@ fn a_waiter_whose_output_closes_leaves_the_line() {
 
 #[test]
 fn waiters_killed_at_any_moment_leave_nothing_that_stops_the_next() {
-    let (fx, at) = world(NO_ROOM);
+    let (fx, at) = without_room();
     for i in 0..12u64 {
         let mut w = waiter(&fx, &at, &format!("k{i}"), &["--wait"]);
         std::thread::sleep(Duration::from_millis(7 * i));
@@ -274,7 +302,7 @@ fn a_killed_jobs_promise_ends() {
 
 #[test]
 fn foremain_waits_shows_who_waits_in_line_for_room() {
-    let (fx, at) = world(NO_ROOM);
+    let (fx, at) = without_room();
     let mut w = waiter(&fx, &at, "j", &["--wait"]);
     assert!(until(10, || line(&fx).len() == 1));
     let out = fx.run(&at, &["waits", "--format", "json"]);
@@ -289,6 +317,6 @@ fn foremain_waits_shows_who_waits_in_line_for_room() {
     assert_eq!(rows.len(), 1, "{all}");
     let on = rows[0]["on"].as_str().unwrap();
     assert!(on.contains("asks 1.0 GiB of disk"), "{on}");
-    assert!(on.contains("expected: not known"), "{on}");
+    assert!(!on.contains("expected"), "{on}");
     assert_eq!(rows[0]["who"], "j", "{all}");
 }

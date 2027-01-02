@@ -114,11 +114,15 @@ pub enum Attempt {
     Granted,
     /// It waits, with the reason and its place in the line, from 1.
     Waits(Reason, usize),
+    /// It needs more than this machine can ever promise; it is out of the
+    /// line.
+    Refused(Reason),
 }
 
 /// One attempt of `me` to be granted what it needs, with `resources` handing
 /// out the kinds this machine has. `alive` says whether a process in the line
-/// still runs. The entry stays in the line when it waits.
+/// still runs. The entry stays in the line when it waits, and leaves it when
+/// what it needs can never be promised here.
 pub fn attempt(
     room: &Path,
     resources: &[&dyn Resource],
@@ -146,7 +150,11 @@ pub fn attempt(
     let mut by_kind: BTreeMap<Kind, &dyn Resource> = BTreeMap::new();
     for (r, b) in resources.iter().zip(&before) {
         let now_read = r.measure(Some(b));
-        room_of.insert(now_read.kind, now_read.room(r.limit()));
+        let room = resource::Room {
+            now: now_read.room(r.limit()),
+            most: r.most().ok(),
+        };
+        room_of.insert(now_read.kind, room);
         by_kind.insert(now_read.kind, *r);
     }
     let verdicts = resource::decide(&line, &room_of, now);
@@ -158,6 +166,11 @@ pub fn attempt(
             line.retain(|e| e.id != me.id);
             write(room, line)?;
             Ok(Attempt::Granted)
+        }
+        Some(Verdict::Wait(reason @ Reason::Never { .. })) => {
+            line.retain(|e| e.id != me.id);
+            write(room, line)?;
+            Ok(Attempt::Refused(reason))
         }
         Some(Verdict::Wait(reason)) => {
             if let Some(e) = line.iter_mut().find(|e| e.id == me.id) {
@@ -221,6 +234,8 @@ mod tests {
     /// A resource in memory: `free` units, with the promises written.
     struct Fake {
         free: AtomicU64,
+        /// All there is, free or not.
+        size: u64,
         limit: u64,
         promised: Mutex<Vec<(String, u64)>>,
         /// Promises whose holder has ended take nothing more.
@@ -231,6 +246,7 @@ mod tests {
         fn new(free: u64, limit: u64) -> Self {
             Self {
                 free: AtomicU64::new(free),
+                size: 1000,
                 limit,
                 promised: Mutex::new(Vec::new()),
                 ended: Mutex::new(Vec::new()),
@@ -261,6 +277,9 @@ mod tests {
         fn limit(&self) -> u64 {
             self.limit
         }
+        fn most(&self) -> Result<u64, String> {
+            Ok(self.size - self.limit)
+        }
         fn promise(&self, e: &Entry) -> Result<(), String> {
             let mut p = self.promised.lock().unwrap();
             p.push((e.id.clone(), e.need.amount(Kind::Disk)));
@@ -284,7 +303,6 @@ mod tests {
                 boot: "b".into(),
             },
             why: String::new(),
-            expected: None,
         }
     }
 
@@ -421,5 +439,48 @@ mod tests {
             Attempt::Waits(..)
         ));
         assert_eq!(read(&room).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_need_no_machine_of_this_size_can_meet_is_refused_at_once() {
+        let t = tempfile::tempdir().unwrap();
+        let room = t.path().join("room");
+        // 1000 units in all, 200 free, 100 never promised: 900 at most.
+        let fake = Fake::new(200, 100);
+        let r: &dyn Resource = &fake;
+        let alive = |_: &Process| true;
+        let huge = entry("huge", 1, T0, 901);
+        match attempt(&room, &[r], &huge, T0, &alive).unwrap() {
+            Attempt::Refused(Reason::Never {
+                need: 901,
+                most: 900,
+                ..
+            }) => {}
+            a => panic!("{a:?}"),
+        }
+        assert_eq!(read(&room).unwrap(), Vec::new(), "it is not in the line");
+        // Left in the line by a version that kept it, it holds nothing: 16
+        // minutes on, a small one behind it is granted.
+        write(&room, vec![huge]).unwrap();
+        let small = entry("small", 2, T0 + 1, 5);
+        assert_eq!(
+            attempt(&room, &[r], &small, T0 + 16 * 60, &alive).unwrap(),
+            Attempt::Granted
+        );
+    }
+
+    #[test]
+    fn a_line_written_with_an_expected_time_still_reads() {
+        let t = tempfile::tempdir().unwrap();
+        let room = t.path().join("room");
+        fs::create_dir_all(&room).unwrap();
+        let mut old = serde_json::to_value(Line {
+            schema: LINE_SCHEMA.into(),
+            entries: vec![entry("a", 1, T0, 5)],
+        })
+        .unwrap();
+        old["entries"][0]["expected"] = serde_json::json!(T0 + 60);
+        fs::write(room.join("line.json"), old.to_string()).unwrap();
+        assert_eq!(read(&room).unwrap(), vec![entry("a", 1, T0, 5)]);
     }
 }

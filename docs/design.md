@@ -5294,22 +5294,23 @@ The warning is one line: the free disk, the ask, the time left, and the three la
 
 Room is promised before it is used. Whoever asks stands in one line per machine, and the line decides who is granted. The decision is pure (`foremain-core::resource`): it knows kinds of resource (disk, memory, processor, account), a need as an amount of each, a reading of a kind with its promises, and the order of the line, and it names no kind in its rules. The I/O side has one trait, `Resource { measure, promise, limit, take_back }`; disk (`room/disk.rs`) is its only implementation, and a second kind is a second implementation, not a change to the line.
 
-**Grant.** What can be promised of a kind is free now, less what every standing promise may still take (52.6), less the part that is never promised: for disk `fleet.min_disk_gib`. The line is walked oldest first. One that fits has its room set aside, so a later one cannot take it. One that does not fit lets smaller ones pass for 15 minutes from its start; after that it holds everything that comes free of the kinds it needs until it fits.
+**Grant.** What can be promised of a kind is free now, less what every standing promise may still take (52.6), less the part that is never promised: for disk `fleet.min_disk_gib`. The line is walked oldest first. One that fits has its room set aside, so a later one cannot take it. One that does not fit lets smaller ones pass for 15 minutes from its start; after that it holds everything that comes free of the kinds it needs until it fits. It holds nothing while a kind it needs cannot be read: it waits for the reading, and others pass. A need over the most a machine can ever promise, all it has of the kind less the part never promised (for disk the file system's size, less what is kept for the superuser, less `fleet.min_disk_gib`), is refused at once with that number and never stands in line.
 
 **Lock.** `room/line.lock` in foremAIn's state folder, an `flock`, is held by every write of a lease: a take, a lane's checkout, and each step of an ending (52.5). One attempt first measures what is slow, the sizes of the leased folders, within 10 seconds, without the lock; then takes the lock, reads the leases again, counts a lease written in between as using nothing yet, reads free disk again and uses the lower of the two readings, decides, and when granted makes the folder and writes its lease before the lock is let go.
 
-**The line.** `room/line.json` (`room-line.v1`) is its only record. Each entry names the promise it waits for, who asks, the need, since when, the process that waits (pid, start and boot id), the reason of the last decision and, when anything tells, the time room is expected. An entry whose process has ended is dropped by the next attempt; a file that cannot be read is written anew, since each waiter puts itself back with its own start.
+**The line.** `room/line.json` (`room-line.v1`) is its only record. Each entry names the promise it waits for, who asks, the need, since when, the process that waits (pid, start and boot id), and the reason of the last decision. An entry whose process has ended is dropped by the next attempt; a file that cannot be read is written anew, since each waiter puts itself back with its own start.
 
 | `room take` | Exit |
 |---|---|
 | granted | 0; the folder is printed |
 | without `--wait`, no room now | 1, with the reason; it leaves the line |
+| the need is over the most this machine can ever promise | 1 at once, with or without `--wait`, naming that most in GiB |
 | `--wait LIMIT`, the limit came first | 3, with the reason; it leaves the line |
 | `--wait`, nobody reads its output any more | 1; it leaves the line |
 
 A waiter asks every 2 seconds and says on its error output when its reason changes. It reads `fleet.min_disk_gib` again each time, so a changed config reaches those already waiting.
 
-**Waits.** `foremain waits` reads the line of its machine and shows each live entry as a wait of kind `room` (54), with who asks, how much and the last reason. Until a wait has a field for the time room is expected, that time stands in the reason: `expected: not known` when nothing tells it yet.
+**Waits.** `foremain waits` reads the line of its machine and shows each live entry as a wait of kind `room` (54), with who asks, how much and the last reason.
 
 A killed job's promise ends with it: a lease `until: job` whose process has ended may take nothing more, so its room counts as free for the next grant, while its folder stays until `room end` decides.
 

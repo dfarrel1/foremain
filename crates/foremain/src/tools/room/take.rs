@@ -508,6 +508,20 @@ fn stand_in_line(
         let (reason, place) = match tried {
             Ok(Attempt::Granted) => return Ok(()),
             Ok(Attempt::Waits(r, p)) => (r, p),
+            Ok(Attempt::Refused(r)) => {
+                let fix = match r {
+                    Reason::Never { most, .. } => {
+                        format!("ask for at most {} GiB with --gib", most / GIB)
+                    }
+                    _ => "ask for less with --gib".to_owned(),
+                };
+                return Err(out(
+                    io,
+                    format!("{name} can never be granted on this machine"),
+                    r.to_string(),
+                    &fix,
+                ));
+            }
             Err(e) => {
                 return Err(out(
                     io,
@@ -590,7 +604,6 @@ fn in_line(
         since: foremain_sys::clock::unix_secs(),
         process,
         why: String::new(),
-        expected: None,
     };
     let want = |_: &Entry| -> Result<(), String> {
         let starting = if m.get_flag("starting") {

@@ -11,7 +11,7 @@ use foremain_core::resource::{Entry, Kind, Reading, Resource, Use};
 
 use foremain_core::room::{self, Lease, Phase, Until};
 
-use crate::tools::common::free_bytes;
+use crate::tools::common::{free_bytes, size_bytes};
 use crate::tools::procs;
 
 /// How long the sizes of all leased folders may take to read.
@@ -128,6 +128,12 @@ impl Resource for Disk<'_> {
 
     fn limit(&self) -> u64 {
         self.floor.get()
+    }
+
+    fn most(&self) -> Result<u64, String> {
+        size_bytes(&self.at)
+            .map(|s| s.saturating_sub(self.floor.get()))
+            .ok_or_else(|| format!("the size of {} cannot be read", self.at.display()))
     }
 
     fn promise(&self, granted: &Entry) -> Result<(), String> {
