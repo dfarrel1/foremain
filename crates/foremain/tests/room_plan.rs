@@ -20,11 +20,11 @@ fn config(fx: &Fx, text: &str) {
 fn lease(fx: &Fx, id: &str, folder: &Path, node: &str) {
     let leases = fx.state.join("foremain/room/leases");
     fs::create_dir_all(&leases).unwrap();
-    let m = fs::metadata(folder).unwrap();
+    let meta = fs::metadata(folder).unwrap();
     let l = json!({
         "schema": "room-lease.v1", "id": id,
         "owner": { "kind": "job", "name": id },
-        "path": folder, "device": m.dev(), "inode": m.ino(), "uid": m.uid(),
+        "path": folder, "device": MetadataExt::dev(&meta), "inode": meta.ino(), "uid": meta.uid(),
         "gib": 3, "taken_at": 1_000_000_000, "until": {"kind": "keep"}, "why": "a test",
         "content": "remake", "node": node,
     });

@@ -199,7 +199,7 @@ pub fn run(m: &ArgMatches, ctx: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>)
         crate::say!(io.out, "room plan: read less than a minute ago");
         return 0;
     }
-    let device = fs::metadata(&home).map(|m| m.dev()).ok();
+    let device = fs::metadata(&home).map(|meta| MetadataExt::dev(&meta)).ok();
     let (leases, _) = super::leases(&super::leases_in(&state));
     let leases: Vec<Lease> = leases
         .into_iter()
