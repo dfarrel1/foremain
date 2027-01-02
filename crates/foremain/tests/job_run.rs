@@ -376,7 +376,13 @@ fn a_machine_without_foremain_is_checked_as_before_and_said_to_be() {
 #[test]
 fn a_full_line_on_the_machine_refuses_the_job_before_anything_runs() {
     let w = world(&["host-a"]);
-    install(&w, "host-a", 100_000_000);
+    // A floor that leaves 2 GiB of all the host's disk and less than that
+    // of what is free: 1 GiB can be met by the disk, but not now.
+    let st = rustix::fs::statvfs(w.host("host-a")).unwrap();
+    let gib = |blocks: u64| blocks * st.f_frsize / (1 << 30);
+    let size = gib(st.f_blocks - (st.f_bfree - st.f_bavail));
+    assert!(gib(st.f_bavail) + 3 < size, "this test needs a disk in use");
+    install(&w, "host-a", size - 2);
     let r = w.on_a(&["--disk", "1", "--", "sh", "-c", "echo ran"]);
     assert_eq!((r.code, r.out.as_str()), (Some(1), ""), "{}", r.err);
     assert!(r.err.contains("nothing ran"), "{}", r.err);
