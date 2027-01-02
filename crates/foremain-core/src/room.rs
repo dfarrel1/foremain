@@ -6,10 +6,14 @@
 //!
 //! - a folder without a lease is never removed;
 //! - a fact that could not be read counts against the removal;
+//! - only what its lease says can be made again goes, and work with a
+//!   separate approval ([`Config::end_work`]);
 //! - every reason to stay is listed, not only the first.
 //!
 //! Nothing here reads a disk or removes anything; the caller gathers the
 //! facts.
+
+use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
@@ -276,6 +280,9 @@ pub struct Config {
     pub end: bool,
     /// Hours between putting a folder aside and removing it.
     pub grace_hours: u32,
+    /// A folder whose lease says it holds work may end too; without this
+    /// only what can be made again goes.
+    pub end_work: bool,
 }
 
 impl Default for Config {
@@ -283,6 +290,7 @@ impl Default for Config {
         Self {
             end: false,
             grace_hours: 24,
+            end_work: false,
         }
     }
 }
@@ -433,6 +441,8 @@ pub struct Facts {
     pub trees: Result<Vec<Tree>, String>,
     /// Links inside that lead out of the folder.
     pub links_out: usize,
+    /// `room.end_work`: a folder that holds work may end.
+    pub work_may_go: bool,
 }
 
 /// The decision for one folder.
@@ -774,6 +784,9 @@ pub fn decide(lease: Option<&Result<Lease, String>>, f: &Facts) -> Decision {
             End::Come(p) => x.proofs.push(p),
             End::Unknown(why) => x.stays.push(why),
         }
+        if let Err(why) = may_go(l.content.as_ref(), f.work_may_go) {
+            x.stays.push(why);
+        }
         unused(l, f, &mut x);
         nothing_lost(f, &mut x);
     }
@@ -787,6 +800,93 @@ pub fn decide(lease: Option<&Result<Lease, String>>, f: &Facts) -> Decision {
         ));
     }
     Decision::End { proofs: x.proofs }
+}
+
+/// Whether what a folder holds lets it go once its lease is over: what can
+/// be made again does; work only with `room.end_work`; a cache only above
+/// its size, and no cache has a size; what is to be kept, and a folder
+/// whose lease does not say what it holds, never.
+fn may_go(c: Option<&Content>, work_may_go: bool) -> Result<(), String> {
+    match c {
+        Some(Content::Remake) => Ok(()),
+        Some(Content::Work) if work_may_go => Ok(()),
+        Some(Content::Work) => {
+            Err("it holds work, which goes only with room.end_work: true".to_owned())
+        }
+        Some(Content::Cache) => {
+            Err("it is a cache, which goes only above its size, and none is set for it".to_owned())
+        }
+        Some(Content::Keep) => Err("its lease says to keep it".to_owned()),
+        Some(Content::Other(w)) => Err(format!("it holds {w:?}, which this version does not know")),
+        None => Err("its lease does not say what it holds (content)".to_owned()),
+    }
+}
+
+/// How many removals a machine lists, with none found wrong, before it
+/// removes any (design 52.5).
+pub const LISTED_FIRST: usize = 100;
+
+/// One line of the record of listed removals, `room/listed.jsonl`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Listed {
+    /// When, seconds since the epoch.
+    pub at: i64,
+    /// Listed, or found wrong.
+    pub what: Said,
+    /// The lease.
+    pub lease: String,
+    /// When the lease was taken; with its name it tells one lease from a
+    /// later one of the same name.
+    pub taken_at: i64,
+    /// The folder.
+    pub folder: String,
+    /// The proofs it was listed with, or why it was wrong.
+    #[serde(default)]
+    pub why: Vec<String>,
+}
+
+/// What a line of the record says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Said {
+    /// A removal every proof allowed, listed and not taken.
+    Listed,
+    /// A person found a listed removal wrong, or gave a folder back.
+    Wrong,
+}
+
+/// Whether this machine may remove, from its record in the order written.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Gate {
+    /// [`LISTED_FIRST`] removals were listed since the last found wrong.
+    Open,
+    /// Not yet: how many were listed since the last one found wrong.
+    Closed {
+        /// Different leases listed since then.
+        listed: usize,
+        /// The last one found wrong, when there was one.
+        wrong: Option<String>,
+    },
+}
+
+/// The gate from the record: removals of different leases listed after the
+/// last that was found wrong. One lease listed in many rounds counts once.
+pub fn gate(record: &[Listed]) -> Gate {
+    let last_wrong = record.iter().rposition(|r| r.what == Said::Wrong);
+    let after = last_wrong.map_or(0, |i| i + 1);
+    let listed: BTreeSet<(&str, i64)> = record[after..]
+        .iter()
+        .filter(|r| r.what == Said::Listed)
+        .map(|r| (r.lease.as_str(), r.taken_at))
+        .collect();
+    if listed.len() >= LISTED_FIRST {
+        Gate::Open
+    } else {
+        Gate::Closed {
+            listed: listed.len(),
+            wrong: last_wrong.map(|i| record[i].lease.clone()),
+        }
+    }
 }
 
 /// What a lease in [`Starting`] still waits for, while its work has time to
@@ -848,9 +948,18 @@ mod tests {
             why: "a test checkout".into(),
             phase: Phase::Held,
             ending: None,
-            content: None,
+            // What can be made again, the one content that goes.
+            content: Some(Content::Remake),
             node: None,
             starting: None,
+        }
+    }
+
+    /// [`lease`] as a version before `content` wrote it.
+    fn unsaid(until: Until) -> Lease {
+        Lease {
+            content: None,
+            ..lease(until)
         }
     }
 
@@ -915,6 +1024,7 @@ mod tests {
             leased_inside: vec![],
             trees: Ok(vec![tree()]),
             links_out: 0,
+            work_may_go: false,
         }
     }
 
@@ -1419,15 +1529,19 @@ mod tests {
 }"#;
 
     #[test]
-    fn an_old_lease_still_reads_and_decides_as_before() {
+    fn an_old_lease_still_reads_and_its_folder_stays_since_it_says_nothing_of_what_it_holds() {
         let old = parse(OLD_LEASE).unwrap();
-        assert_eq!(old, lease(job()));
+        assert_eq!(old, unsaid(job()));
         assert_eq!((old.content.as_ref(), old.node.as_ref()), (None, None));
         assert!(old.starting.is_none());
-        let d = decide(Some(&Ok(old)), &free());
-        assert!(matches!(d, Decision::End { .. }), "{d:?}");
+        match decide(Some(&Ok(old)), &free()) {
+            Decision::Stays { because } => {
+                assert_eq!(because, ["its lease does not say what it holds (content)"]);
+            }
+            d => panic!("{d:?}"),
+        }
         // A lease without the new fields is written without them too.
-        let text = serde_json::to_string(&lease(job())).unwrap();
+        let text = serde_json::to_string(&unsaid(job())).unwrap();
         for f in ["content", "node", "starting"] {
             assert!(!text.contains(&format!("\"{f}\"")), "{text}");
         }
@@ -1483,13 +1597,122 @@ mod tests {
                 .unwrap()
                 .contains(r#""content":"scratch-2""#)
         );
-        // A known content keeps today's decision.
-        let mut known = lease(job());
-        known.content = Some(Content::Remake);
+    }
+
+    #[test]
+    fn what_a_folder_holds_decides_whether_it_may_go() {
+        let stays = |c: Option<Content>, work: bool| match decide(
+            Some(&Ok(Lease {
+                content: c,
+                ..lease(job())
+            })),
+            &with(|f| f.work_may_go = work),
+        ) {
+            Decision::End { .. } => None,
+            Decision::Stays { because } => Some(because.join("; ")),
+            Decision::Keep { why } => panic!("{why}"),
+        };
+        let cases: [(Option<Content>, bool, Option<&str>); 7] = [
+            (Some(Content::Remake), false, None),
+            (
+                Some(Content::Work),
+                false,
+                Some("it holds work, which goes only with room.end_work: true"),
+            ),
+            (Some(Content::Work), true, None),
+            (
+                Some(Content::Cache),
+                true,
+                Some("it is a cache, which goes only above its size, and none is set for it"),
+            ),
+            (Some(Content::Keep), true, Some("its lease says to keep it")),
+            (
+                None,
+                true,
+                Some("its lease does not say what it holds (content)"),
+            ),
+            (
+                Some(Content::Other("x".into())),
+                true,
+                Some("it holds \"x\", which this version does not know"),
+            ),
+        ];
+        for (c, work, want) in cases {
+            assert_eq!(stays(c.clone(), work).as_deref(), want, "{c:?} {work}");
+        }
+        // While the lease runs, what it holds does not matter: it keeps.
+        let running = Lease {
+            content: Some(Content::Keep),
+            ..lease(job())
+        };
+        let alive = with(|f| f.job = Ok(JobSeen::Alive { start: 500 }));
         assert!(matches!(
-            decide(Some(&Ok(known)), &free()),
-            Decision::End { .. }
+            decide(Some(&Ok(running)), &alive),
+            Decision::Keep { .. }
         ));
+    }
+
+    #[test]
+    fn a_machine_removes_after_a_hundred_listed_removals_with_none_wrong() {
+        let line = |what, lease: &str, taken_at| Listed {
+            at: T0,
+            what,
+            lease: lease.into(),
+            taken_at,
+            folder: format!("/work/{lease}"),
+            why: vec![],
+        };
+        let listed = |n: usize| {
+            (0..n)
+                .map(|i| line(Said::Listed, &format!("l{i}"), T0))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            gate(&[]),
+            Gate::Closed {
+                listed: 0,
+                wrong: None
+            }
+        );
+        assert_eq!(
+            gate(&listed(99)),
+            Gate::Closed {
+                listed: 99,
+                wrong: None
+            }
+        );
+        assert_eq!(gate(&listed(100)), Gate::Open);
+        // One lease listed in a hundred rounds is one removal.
+        let same: Vec<_> = (0..100).map(|_| line(Said::Listed, "l0", T0)).collect();
+        assert_eq!(
+            gate(&same),
+            Gate::Closed {
+                listed: 1,
+                wrong: None
+            }
+        );
+        // A later lease of the same name is another.
+        let two = [
+            line(Said::Listed, "l0", T0),
+            line(Said::Listed, "l0", T0 + 1),
+        ];
+        assert_eq!(
+            gate(&two),
+            Gate::Closed {
+                listed: 2,
+                wrong: None
+            }
+        );
+        // One found wrong starts the count again.
+        let mut r = listed(150);
+        r.insert(120, line(Said::Wrong, "l7", T0));
+        assert_eq!(
+            gate(&r),
+            Gate::Closed {
+                listed: 30,
+                wrong: Some("l7".into())
+            }
+        );
     }
 
     #[test]

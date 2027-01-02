@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+`foremain room end` removes a folder only when its lease says it holds what can be made again (`content: remake`),
+or work with `room.end_work: true`; a lease that says nothing keeps its folder. A machine first lists 100 removals every
+proof allowed, with none found wrong, and removes nothing before: `foremain room wrong <lease> --why <text>` and
+`room back` start the count again. The listing is in `room/listed.jsonl`.
+
 `foremain room adopt <name>` hands a lease taken with `room take --starting` to the process that runs its work, so
 the promise ends when the work does. A job sent with `foremain job run` adopts its lease from its own shell. `foremain
 track start` leases the track's worktree: 5 GiB of work until its branch is merged.

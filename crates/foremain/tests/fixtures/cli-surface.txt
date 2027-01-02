@@ -104,6 +104,7 @@ foremain room take  json:-  <NAME> --gib= --until= --why= --content= --node= --s
 foremain room adopt  json:-  <NAME>
 foremain room end  json:-  <LEASE>... --dry-run
 foremain room back  json:-  <LEASE>
+foremain room wrong  json:-  <LEASE> --why=
 foremain scratch  json:-
 foremain scratch sweep  json:json  --harness= --root= --hours= --except= --apply --json
 foremain scratch watch  json:-  --harness= --root= --session= --project= --disk-min-gb= --self-max-gb= --every-min= --hook=

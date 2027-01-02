@@ -275,7 +275,7 @@ pub fn for_lane(
             name: lane.to_owned(),
         },
         whose: "lane",
-        content: None,
+        content: Some(Content::Work),
     };
     for_checkout(state, &c, checkout, branch)
 }

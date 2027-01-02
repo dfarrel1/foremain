@@ -3,6 +3,7 @@
 //! With `--dry-run` no lease is written and nothing is removed; without it,
 //! [`remove`] acts on the decision.
 
+pub(super) mod listed;
 pub(super) mod remove;
 
 use std::cell::OnceCell;
@@ -104,7 +105,7 @@ pub fn run(m: &ArgMatches, ctx: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>)
         return remove::run(&remove::Round::new(&dir, ctx, &config), &only, io);
     }
     let (leases, bad) = super::leases(&dir);
-    let look = Look::new(&leases, &bad, &dir, ctx);
+    let look = Look::new(&leases, &bad, &dir, ctx, config.end_work);
     let (mut keep, mut end, mut stays) = (0, 0, bad.len());
     for l in leases
         .iter()
@@ -117,6 +118,10 @@ pub fn run(m: &ArgMatches, ctx: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>)
             }
             Decision::End { proofs } => {
                 end += 1;
+                // A dry run lists it toward the hundred before removal.
+                if let Err(e) = listed::add(&dir, core::Said::Listed, l, &proofs) {
+                    crate::say!(io.err, "room end: {} was not listed: {e}", l.id);
+                }
                 ("end", proofs)
             }
             Decision::Stays { because } => {
@@ -131,6 +136,7 @@ pub fn run(m: &ArgMatches, ctx: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>)
         io.out,
         "{keep} keep, {end} end, {stays} stay; dry run: nothing was removed"
     );
+    crate::say!(io.out, "{}", listed::words(&listed::gate(&dir)));
     0
 }
 
@@ -157,6 +163,8 @@ struct Look<'a> {
     bad: &'a [super::BadLease],
     dir: &'a Path,
     ctx: &'a crate::repo::Ctx,
+    /// `room.end_work`.
+    work_may_go: bool,
     proc: &'a Path,
     running: OnceCell<Result<Running, String>>,
     containers: OnceCell<Result<Vec<Container>, String>>,
@@ -169,12 +177,14 @@ impl<'a> Look<'a> {
         bad: &'a [super::BadLease],
         dir: &'a Path,
         ctx: &'a crate::repo::Ctx,
+        work_may_go: bool,
     ) -> Self {
         Self {
             leases,
             bad,
             dir,
             ctx,
+            work_may_go,
             proc: Path::new("/proc"),
             running: OnceCell::new(),
             containers: OnceCell::new(),
@@ -239,6 +249,7 @@ impl<'a> Look<'a> {
             leased_inside: Vec::new(),
             trees: unread(),
             links_out: 0,
+            work_may_go: self.work_may_go,
         }
     }
 
