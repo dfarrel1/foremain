@@ -60,6 +60,7 @@ pub mod recover;
 pub mod redact;
 pub mod refusal;
 pub mod removed;
+pub mod resource;
 pub mod resubmit;
 pub mod retention;
 pub mod room;

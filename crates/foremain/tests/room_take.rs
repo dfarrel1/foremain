@@ -15,6 +15,10 @@ use serde_json::Value;
 /// The fixture and a folder to take room in.
 fn world() -> (Fx, PathBuf) {
     let fx = Fx::new();
+    // Whatever this disk has free, the floor leaves room for the tests.
+    let config = fx.config.join("foremain/config.yaml");
+    fs::create_dir_all(config.parent().unwrap()).unwrap();
+    fs::write(config, "fleet: {min_disk_gib: 0}\n").unwrap();
     let at = fx.p("jobs");
     fs::create_dir_all(&at).unwrap();
     let at = fs::canonicalize(at).unwrap();

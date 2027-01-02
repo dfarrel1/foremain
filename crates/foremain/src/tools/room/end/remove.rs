@@ -203,7 +203,14 @@ impl<'a> Round<'a> {
         Ok(Did::Removed(size.bytes))
     }
 
+    /// The line's lock, which every lease write holds (52.10).
+    fn lock(&self) -> Result<super::super::line::Held, String> {
+        let room = self.dir.parent().unwrap_or(self.dir);
+        super::super::line::lock(room)
+    }
+
     fn forget(&self, l: &Lease) -> Result<(), String> {
+        let _held = self.lock()?;
         let file = self.dir.join(format!("{}.json", l.id));
         fs::remove_file(&file).map_err(|e| format!("{}: {e}", file.display()))?;
         let _ = fs::remove_file(self.dir.join(format!("{}.lock", l.id)));
@@ -211,6 +218,7 @@ impl<'a> Round<'a> {
     }
 
     fn write(&self, l: &Lease) -> Result<(), String> {
+        let _held = self.lock()?;
         let file = self.dir.join(format!("{}.json", l.id));
         write_private(&file, &super::super::take::text_of(l)?)
             .map_err(|e| format!("{}: {e}", file.display()))
@@ -559,6 +567,9 @@ mod tests {
                 why: "a test".into(),
                 phase: Phase::Held,
                 ending: None,
+                content: None,
+                node: None,
+                starting: None,
             };
             self.round(1).write(&l).unwrap();
             l

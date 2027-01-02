@@ -100,7 +100,7 @@ foremain memory seed  json:-  --dir= --project= --harness= --dry-run
 foremain memory budget  json:json  --dir= --project= --harness= --cap-lines= --cap-bytes= --target-bytes= --json
 foremain room  json:-
 foremain room list  json:json  --root= --depth= --top= --seconds= --json
-foremain room take  json:-  <NAME> --gib= --until= --why=
+foremain room take  json:-  <NAME> --gib= --until= --why= --content= --node= --wait=
 foremain room end  json:-  <LEASE>... --dry-run
 foremain room back  json:-  <LEASE>
 foremain scratch  json:-

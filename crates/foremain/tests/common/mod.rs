@@ -175,6 +175,22 @@ impl Fx {
         self.run_full(dir, args, &[], None)
     }
 
+    /// foremain as a command not yet started, in this world's environment.
+    pub fn command(&self, dir: &Path, args: &[&str]) -> Command {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_foremain"));
+        self.env(&mut c);
+        c.args(args).current_dir(dir);
+        c
+    }
+
+    /// `sh -c script` in this world's environment.
+    pub fn shell(&self, dir: &Path, script: &str) -> Command {
+        let mut c = Command::new("sh");
+        self.env(&mut c);
+        c.args(["-c", script]).current_dir(dir);
+        c
+    }
+
     /// Run foremain with extra environment.
     pub fn run_env(&self, dir: &Path, args: &[&str], envs: &[(&str, &str)]) -> Ran {
         self.run_full(dir, args, envs, None)

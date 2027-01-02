@@ -227,6 +227,10 @@ fn pass(sctx: &SCtx, keep: bool) -> Result<Pass, String> {
         seen.min_disk_gib,
     );
     states.waiting = record.waiting();
+    match room_line(sctx) {
+        Ok(jobs) => states.jobs.extend(jobs),
+        Err(e) => seen.unread.push(format!("the line for room: {e}")),
+    }
     let (files, unread) = crate::waits_files::read(&sctx.home, &config, sctx.now, &mut states);
     seen.unread.extend(unread);
     let mut found = waits::waits(&states, sctx.now);
@@ -277,6 +281,39 @@ fn pass(sctx: &SCtx, keep: bool) -> Result<Pass, String> {
         change,
         untold,
     })
+}
+
+/// Those who wait in this machine's line for room (52.10), as jobs that
+/// wait for room.
+fn room_line(sctx: &SCtx) -> Result<Vec<Job>, String> {
+    use crate::tools::room::line;
+    let entries = line::read(&line::room_in(&sctx.state))?;
+    let boot = crate::tools::procs::boot_id()?;
+    Ok(entries
+        .into_iter()
+        .filter(|e| line::alive(&e.process, &boot))
+        .map(|e| Job {
+            why: room_why(&e),
+            name: e.id,
+            machine: sctx.machine.clone(),
+            since: e.since,
+        })
+        .collect())
+}
+
+/// What one who waits in the line for room waits for, in words.
+fn room_why(e: &foremain_core::resource::Entry) -> String {
+    let need: Vec<String> = (e.need.0.iter())
+        .map(|(k, n)| match k {
+            foremain_core::resource::Kind::Disk | foremain_core::resource::Kind::Memory => {
+                let tenths = n.saturating_mul(10) / (1u64 << 30);
+                format!("{}.{} GiB of {}", tenths / 10, tenths % 10, k.word())
+            }
+            _ => format!("{n} of {}", k.word()),
+        })
+        .collect();
+    let why = if e.why.is_empty() { "waits" } else { &e.why };
+    format!("{} asks {}; {why}", e.who, need.join(", "))
 }
 
 /// Held while the record is read, changed and written.

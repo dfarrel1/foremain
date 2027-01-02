@@ -6,10 +6,21 @@ use std::os::unix::fs::{DirBuilderExt as _, MetadataExt};
 use std::path::Path;
 
 use clap::{Arg, ArgMatches, Command, value_parser};
-use foremain_core::room::{LEASE_SCHEMA, Lease, Owner, OwnerKind, Phase, Until, parse};
+use foremain_core::fleet::FleetConfig;
+use foremain_core::resource::{Entry, Kind, Need, Reason};
+use foremain_core::room::GIB;
+use foremain_core::room::{Content, LEASE_SCHEMA, Lease, Owner, OwnerKind, Phase, Until, parse};
 
+use super::disk::Disk;
+use super::line::{self, Attempt};
 use crate::tools::common::{Repo, git, refuse_to, write_private};
 use crate::tools::procs;
+
+/// How often one who waits asks again.
+const POLL: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// The exit of `room take --wait` when its limit came before the room.
+pub const LIMIT_REACHED: u8 = 3;
 
 /// `--until`, as asked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -45,7 +56,7 @@ pub fn command() -> Command {
             Arg::new("gib")
                 .long("gib")
                 .value_name("N")
-                .required(true)
+                .default_value("10")
                 .value_parser(value_parser!(u64).range(1..=1_000_000))
                 .help("The most it will hold, GiB"),
         )
@@ -64,6 +75,46 @@ pub fn command() -> Command {
                 .required(true)
                 .help("What the folder is for"),
         )
+        .arg(
+            Arg::new("content")
+                .long("content")
+                .value_name("WHAT")
+                .value_parser(["work", "remake", "cache", "keep"])
+                .help("What it will hold: work found nowhere else, what can be made again, a cache, or what is kept"),
+        )
+        .arg(
+            Arg::new("node")
+                .long("node")
+                .value_name("GRAPH/NODE")
+                .value_parser(node)
+                .help("The node of a work graph it serves"),
+        )
+        .arg(
+            Arg::new("wait")
+                .long("wait")
+                .value_name("LIMIT")
+                .num_args(0..=1)
+                .default_missing_value("")
+                .value_parser(limit)
+                .help("Wait in line until there is room, at most LIMIT (30m, 2h) when given; exit 3 when it is reached"),
+        )
+}
+
+fn node(s: &str) -> Result<String, String> {
+    match s.split_once('/') {
+        Some((g, n)) if !g.is_empty() && !n.is_empty() && !n.contains('/') => Ok(s.to_owned()),
+        _ => Err("name it <graph>/<node id>".to_owned()),
+    }
+}
+
+/// `--wait`'s limit in seconds; 0 for none.
+fn limit(s: &str) -> Result<i64, String> {
+    if s.is_empty() {
+        return Ok(0);
+    }
+    foremain_core::track_rules::parse_duration(s)
+        .filter(|n| *n > 0)
+        .ok_or_else(|| format!("{s:?} is not a time such as 30m or 2h"))
 }
 
 /// What a new lease says about a folder that exists.
@@ -74,6 +125,8 @@ struct Want<'a> {
     gib: u64,
     until: Until,
     why: &'a str,
+    content: Option<Content>,
+    node: Option<String>,
 }
 
 /// The lease for a folder, with the folder's identity read from the disk.
@@ -98,6 +151,9 @@ fn lease(w: Want<'_>) -> Result<Lease, String> {
         why: w.why.to_owned(),
         phase: Phase::Held,
         ending: None,
+        content: w.content,
+        node: w.node,
+        starting: None,
     })
 }
 
@@ -209,8 +265,11 @@ pub fn for_lane(
         gib: LANE_GIB,
         until,
         why,
+        content: None,
+        node: None,
     })?;
     let leases = super::leases_in(state);
+    let _held = line::lock(&line::room_in(state))?;
     let file = leases.join(format!("{id}.json"));
     let text = match fs::read_to_string(&file) {
         Ok(t) => t,
@@ -314,37 +373,289 @@ pub fn run(m: &ArgMatches, ctx: &crate::repo::Ctx, io: &mut crate::repo::Io<'_>)
         }
     };
     let path = ctx.cwd.join(name);
-    if let Err(e) = fs::DirBuilder::new().mode(0o700).create(&path) {
+    if fs::symlink_metadata(&path).is_ok() {
         return no(
             &format!("cannot make {}", path.display()),
-            &e.to_string(),
+            "it exists",
             "choose a name that is free here",
         );
     }
-    let made = lease(Want {
-        id: name,
-        owner: owner(ask, name, &ctx.vars),
-        path: &path,
+    let h = match here(ctx) {
+        Ok(h) => h,
+        Err((what, why, fix)) => return no(what, &why, fix),
+    };
+    let t = Taking {
+        name,
+        why,
         gib,
         until,
-        why,
+        owner: owner(ask, name, &ctx.vars),
+        leases,
+        path,
+        here: h,
+    };
+    in_line(m, ctx, io, t)
+}
+
+/// What standing in line on this machine needs.
+struct Here {
+    state: std::path::PathBuf,
+    floor: u64,
+    device: u64,
+    boot: String,
+    process: foremain_core::resource::Process,
+}
+
+/// [`Here`], or what is missing: what, why and the fix.
+fn here(ctx: &crate::repo::Ctx) -> Result<Here, (&'static str, String, &'static str)> {
+    let state = (ctx.vars.paths().state()).map_err(|e| {
+        (
+            "no place for the line",
+            e.to_string(),
+            "set HOME or XDG_STATE_HOME",
+        )
+    })?;
+    let floor = floor_of(&crate::user_config::load(&ctx.vars)).map_err(|e| {
+        (
+            "the settings cannot be used",
+            e,
+            "correct section fleet of the user config",
+        )
+    })?;
+    let device = fs::metadata(&ctx.cwd)
+        .map(|m| MetadataExt::dev(&m))
+        .map_err(|e| {
+            (
+                "cannot read this folder",
+                e.to_string(),
+                "run it in a folder you can read",
+            )
+        })?;
+    let proc_fix = |e| ("cannot stand in line", e, "run it where /proc can be read");
+    Ok(Here {
+        state,
+        floor,
+        device,
+        boot: procs::boot_id().map_err(proc_fix)?,
+        process: line::me().map_err(proc_fix)?,
     })
-    .and_then(|l| write_new(&leases, &l).map(|()| l));
-    match made {
-        Ok(l) => {
-            let state = ctx.vars.paths().state().map_err(|e| e.to_string());
-            let kept = state
-                .and_then(|s| super::warn::asked(&s, l.taken_at, gib).map_err(|e| e.to_string()));
-            if let Err(e) = kept {
-                crate::say!(io.err, "the early warning does not count this ask: {e}");
-            }
-            crate::say!(io.out, "{}", l.path);
-            0
+}
+
+/// One who stands in line for room.
+struct Waiter<'a> {
+    room: &'a Path,
+    disk: &'a Disk<'a>,
+    me: &'a Entry,
+    boot: &'a str,
+    /// `--wait`: `None` to ask once, 0 to wait without a limit, else seconds.
+    limit: Option<i64>,
+}
+
+/// Ask until granted. Out of the line, with the exit code, when the room
+/// is refused once without `--wait`, the limit comes, or nobody reads the
+/// output any more.
+fn stand_in_line(
+    w: &Waiter<'_>,
+    vars: &foremain_sys::ctx::Vars,
+    io: &mut crate::repo::Io<'_>,
+) -> Result<(), u8> {
+    let name = &w.me.id;
+    let out = |io: &mut crate::repo::Io<'_>, what: String, why: String, fix: &str| {
+        let _ = line::leave(w.room, w.me);
+        refuse_to(io.err, "room take", &what, &why, fix)
+    };
+    let mut said: Option<Reason> = None;
+    loop {
+        let now = foremain_sys::clock::unix_secs();
+        // The floor is read again, so a waiter follows a changed config; a
+        // config that cannot be read keeps the last floor.
+        if let Ok(f) = floor_of(&crate::user_config::load(vars)) {
+            w.disk.floor.set(f);
         }
-        Err(e) => no(
-            &format!("{} has no lease", path.display()),
-            &e,
-            "the new folder is empty: remove it, then take it again",
-        ),
+        let tried = line::attempt(w.room, &[w.disk], w.me, now, &|p| line::alive(p, w.boot));
+        let (reason, place) = match tried {
+            Ok(Attempt::Granted) => return Ok(()),
+            Ok(Attempt::Waits(r, p)) => (r, p),
+            Ok(Attempt::Refused(r)) => {
+                let fix = match r {
+                    Reason::Never { most, .. } => {
+                        format!("ask for at most {} GiB with --gib", most / GIB)
+                    }
+                    _ => "ask for less with --gib".to_owned(),
+                };
+                return Err(out(
+                    io,
+                    format!("{name} can never be granted on this machine"),
+                    r.to_string(),
+                    &fix,
+                ));
+            }
+            Err(e) => {
+                return Err(out(
+                    io,
+                    format!("{name} cannot stand in line"),
+                    e,
+                    "take it again",
+                ));
+            }
+        };
+        let Some(limit) = w.limit else {
+            return Err(out(
+                io,
+                format!("no room for {name} now"),
+                reason.to_string(),
+                "wait for it with --wait [LIMIT], or ask for less with --gib",
+            ));
+        };
+        if said.as_ref() != Some(&reason) {
+            crate::say!(io.err, "room take: {name} waits, {place} in line: {reason}");
+            said = Some(reason.clone());
+        }
+        if limit > 0 && now - w.me.since >= limit {
+            out(
+                io,
+                format!("no room for {name} within the limit"),
+                reason.to_string(),
+                "wait longer, or ask for less with --gib",
+            );
+            return Err(LIMIT_REACHED);
+        }
+        if output_closed() {
+            let _ = line::leave(w.room, w.me);
+            return Err(1);
+        }
+        std::thread::sleep(POLL);
     }
+}
+
+/// What a take that passed every check asks for.
+struct Taking<'a> {
+    name: &'a str,
+    why: &'a str,
+    gib: u64,
+    until: Until,
+    owner: Owner,
+    leases: std::path::PathBuf,
+    path: std::path::PathBuf,
+    here: Here,
+}
+
+/// Stand in line until the room is granted, then write the lease and print
+/// the folder.
+fn in_line(
+    m: &ArgMatches,
+    ctx: &crate::repo::Ctx,
+    io: &mut crate::repo::Io<'_>,
+    t: Taking<'_>,
+) -> u8 {
+    let Taking {
+        name,
+        why,
+        gib,
+        until,
+        owner,
+        leases,
+        path,
+        here:
+            Here {
+                state,
+                floor,
+                device,
+                boot,
+                process,
+            },
+    } = t;
+    let me = Entry {
+        id: name.to_owned(),
+        who: owner.to_string(),
+        need: Need::of(Kind::Disk, gib.saturating_mul(GIB)),
+        since: foremain_sys::clock::unix_secs(),
+        process,
+        why: String::new(),
+    };
+    let want = |_: &Entry| -> Result<(), String> {
+        fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&path)
+            .map_err(|e| format!("cannot make {}: {e}", path.display()))?;
+        let made = lease(Want {
+            id: name,
+            owner: owner.clone(),
+            path: &path,
+            gib,
+            until: until.clone(),
+            why,
+            content: m
+                .get_one::<String>("content")
+                .map(|c| Content::from_word(c)),
+            node: m.get_one::<String>("node").cloned(),
+        })
+        .and_then(|l| write_new(&leases, &l));
+        if made.is_err() {
+            let _ = fs::remove_dir(&path);
+        }
+        made
+    };
+    let undo = |id: &str| -> Result<(), String> {
+        let file = leases.join(format!("{id}.json"));
+        fs::remove_file(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+        let _ = fs::remove_dir(&path);
+        Ok(())
+    };
+    let disk = Disk {
+        leases: leases.clone(),
+        at: ctx.cwd.clone(),
+        device,
+        floor: std::cell::Cell::new(floor),
+        boot: boot.clone(),
+        write: Box::new(want),
+        undo: Box::new(undo),
+    };
+    let room = line::room_in(&state);
+    let limit = m.get_one::<i64>("wait").copied();
+    if let Err(code) = stand_in_line(
+        &Waiter {
+            room: &room,
+            disk: &disk,
+            me: &me,
+            boot: &boot,
+            limit,
+        },
+        &ctx.vars,
+        io,
+    ) {
+        return code;
+    }
+    let kept = super::warn::asked(&state, me.since, gib).map_err(|e| e.to_string());
+    if let Err(e) = kept {
+        crate::say!(io.err, "the early warning does not count this ask: {e}");
+    }
+    crate::say!(
+        io.out,
+        "{}",
+        fs::canonicalize(&path)
+            .unwrap_or_else(|_| path.clone())
+            .display()
+    );
+    0
+}
+
+/// `fleet.min_disk_gib` of the user config, in bytes.
+fn floor_of(u: &crate::user_config::Loaded) -> Result<u64, String> {
+    let f = u.or_default().parse_section::<FleetConfig>("fleet")?;
+    Ok(f.unwrap_or_default().min_disk_gib.saturating_mul(GIB))
+}
+
+/// Whether nobody reads this process's output any more: whoever waits for
+/// it has gone, so it leaves the line.
+fn output_closed() -> bool {
+    use rustix::event::{PollFd, PollFlags, Timespec, poll};
+    let out = std::io::stdout();
+    let mut fds = [PollFd::new(&out, PollFlags::empty())];
+    let zero = Timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    poll(&mut fds, Some(&zero)).is_ok()
+        && fds[0].revents().intersects(PollFlags::ERR | PollFlags::HUP)
 }
