@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::resource::Resource;
+use super::resource::Kind;
 use super::{Other, Reading, growth};
 
 /// Seconds a figure stands for what is held now: two rounds of the slowest
@@ -39,7 +39,7 @@ pub struct Measure {
     /// `None` when it serves none, and then `of` is the owner.
     pub node: Option<String>,
     /// The resource.
-    pub resource: Resource,
+    pub resource: Kind,
     /// What it holds; `None` when it could not be read. What is gone is
     /// given once more, as 0.
     pub amount: Option<f64>,
@@ -53,7 +53,7 @@ pub struct Measure {
 /// Measurements by the thing measured, each in order of time.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Measured {
-    things: BTreeMap<(Resource, String), Vec<Measure>>,
+    things: BTreeMap<(Kind, String), Vec<Measure>>,
 }
 
 impl Measured {
@@ -88,12 +88,12 @@ impl Measured {
     /// job's, else its lane's, else its own name. `None` before it was
     /// first read. A lease given to [`super::curve`] takes its node from
     /// here, so that the two stay one claim.
-    pub fn owner(&self, r: Resource, of: &str, at: i64) -> Option<&str> {
+    pub fn owner(&self, r: Kind, of: &str, at: i64) -> Option<&str> {
         owner(until(self.things.get(&(r, of.to_owned()))?, at), at)
     }
 
     /// What every owner held at `at`, beside the room that was free then.
-    pub fn reading(&self, r: Resource, at: i64, free: f64) -> Reading {
+    pub fn reading(&self, r: Kind, at: i64, free: f64) -> Reading {
         let mut used: BTreeMap<String, Option<f64>> = BTreeMap::new();
         for ((_, _), rows) in self.things.iter().filter(|((x, _), _)| *x == r) {
             let rows = until(rows, at);
@@ -106,7 +106,7 @@ impl Measured {
     }
 
     /// One owner's use over time; `None` when it was never measured.
-    pub(super) fn series(&self, r: Resource, who: &str) -> Option<Series> {
+    pub(super) fn series(&self, r: Kind, who: &str) -> Option<Series> {
         let mine: Vec<&Vec<Measure>> = self
             .things
             .iter()

@@ -1,10 +1,11 @@
 use super::*;
+use crate::resources::resource;
 use crate::resources::{Grid, Machine, curve};
 
 const T0: i64 = 1_800_000_000;
 const M: i64 = 60;
 const H: i64 = 3600;
-const D: Resource = Resource::Disk;
+const D: Kind = Kind::Disk;
 
 fn row(of: &str, by: By, node: Option<&str>, amount: impl Into<Option<f64>>, at: i64) -> Measure {
     Measure {
@@ -123,7 +124,7 @@ fn the_order_of_the_list_changes_nothing() {
 
 /// Free room every ten minutes, with one node that holds `own`.
 #[allow(clippy::cast_possible_wrap)]
-fn readings(r: Resource, free: &[f64], own: &[f64]) -> Vec<Reading> {
+fn readings(r: Kind, free: &[f64], own: &[f64]) -> Vec<Reading> {
     let times = || (0..).map(|i| T0 - 10 * M * (free.len() as i64 - 1 - i));
     let rows: Vec<Measure> = own
         .iter()
@@ -142,7 +143,7 @@ fn readings(r: Resource, free: &[f64], own: &[f64]) -> Vec<Reading> {
 
 #[test]
 fn growth_nobody_owns_has_a_rate_and_an_age_for_every_resource() {
-    for r in Resource::ALL {
+    for r in resource::IN_GRAPH {
         // The node takes 1 each time, and after two quiet readings someone
         // else takes 2 each time.
         let v = readings(

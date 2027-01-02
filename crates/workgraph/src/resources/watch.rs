@@ -3,7 +3,7 @@
 
 use serde::Serialize;
 
-use super::resource::Resource;
+use super::resource::{self, Kind};
 use super::{Curve, Reading};
 
 /// When a reading is off, and how many in a row count.
@@ -32,9 +32,9 @@ pub struct Rule {
 
 impl Rule {
     /// The rule for one resource: they differ in the margin only.
-    pub fn of(r: Resource) -> Rule {
+    pub fn of(r: Kind) -> Rule {
         Rule {
-            margin: r.margin(),
+            margin: resource::margin(r),
             ..Rule::default()
         }
     }

@@ -147,6 +147,9 @@ Status shows each node's probe state as `none`, `needed` or `passed <time>`.
 
 A kind may say what a run of it takes: disk and memory in GiB, processor in
 cores (design 53.1). A node's own `takes` replaces its kind's part by part.
+The words are the kinds of resource the line for room hands out (design
+52.10); `account` is one of them and has no takes in a graph yet, so
+`validate` refuses it.
 
 ```yaml
 kinds:

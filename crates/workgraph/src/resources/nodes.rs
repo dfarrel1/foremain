@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use super::Work;
 use super::learn::Priors;
 use super::measured::Measured;
-use super::resource::Resource;
+use super::resource::{self, Kind};
 use super::takes::shape;
 use crate::WorkGraph;
 use crate::forecast::Span;
@@ -37,7 +37,7 @@ impl Planned {
     pub fn add(
         &mut self,
         g: &WorkGraph,
-        r: Resource,
+        r: Kind,
         on: &BTreeMap<String, String>,
         spans: &BTreeMap<String, Vec<Span>>,
         done: &BTreeMap<String, i64>,
@@ -83,7 +83,7 @@ impl Planned {
 }
 
 /// What a node holds at `now`, when that could be read.
-fn held(m: &Measured, r: Resource, node: &str, now: i64) -> Option<f64> {
+fn held(m: &Measured, r: Kind, node: &str, now: i64) -> Option<f64> {
     *m.reading(r, now, 0.0).used.get(node)?
 }
 
@@ -91,7 +91,7 @@ fn held(m: &Measured, r: Resource, node: &str, now: i64) -> Option<f64> {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct NodeUse {
     /// The resource.
-    pub resource: Resource,
+    pub resource: Kind,
     /// The planned peak, median; absent when the plan has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub planned_p50: Option<f64>,
@@ -125,7 +125,7 @@ pub fn lay(g: &WorkGraph, status: &mut Status, priors: &Priors, m: &Measured) {
         let Some(n) = g.node(&row.id) else { continue };
         let id = g.full_id(&n.id);
         let mut uses = Vec::new();
-        for r in Resource::ALL {
+        for r in resource::IN_GRAPH {
             let shape = shape(g, n, r, priors);
             let s = m.series(r, &id);
             if s.is_none() && (shape.is_none() || row.outcome == Outcome::Done) {

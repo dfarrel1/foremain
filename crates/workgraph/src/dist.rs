@@ -226,7 +226,13 @@ impl Fit {
     /// [`Fit::prior`] for amounts that are not seconds: a median below 1 is
     /// kept as it is.
     pub fn around(median: f64, p90: f64, weight: f64) -> Fit {
-        let w = weight.max(0.1);
+        Self::weighing(median, p90, weight.max(0.1))
+    }
+
+    /// The same prior counting as `weight`, however little: one measured
+    /// run at the weight its age leaves it.
+    pub fn weighing(median: f64, p90: f64, weight: f64) -> Fit {
+        let w = weight.max(1e-9);
         let mu = median.max(f64::MIN_POSITIVE).ln();
         let kappa = w;
         // One more than half the weight: the predictive t then has at least

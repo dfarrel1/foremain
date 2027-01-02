@@ -8,13 +8,13 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::learn::Priors;
-use super::resource::Resource;
+use super::resource;
 use super::{Cleanup, Shape, Size};
 use crate::dist::Fit;
 use crate::{DEFAULT_PRIOR_WEIGHT, Kind, Node, WorkGraph, secs};
 
 /// What work takes, by resource.
-pub type Takes = BTreeMap<Resource, ResourceTakes>;
+pub type Takes = BTreeMap<resource::Kind, ResourceTakes>;
 
 /// What work takes of one resource: GiB of disk or memory, cores of the
 /// processor. A part left out is learned, or has its default.
@@ -86,7 +86,7 @@ pub(super) fn weight(k: Option<&Kind>) -> f64 {
 /// What node `n` takes of `r`: part by part its own words, else what
 /// `priors` has for its kind, else the default. `None` when nobody knows
 /// its peak.
-pub fn shape(g: &WorkGraph, n: &Node, r: Resource, priors: &Priors) -> Option<Shape> {
+pub fn shape(g: &WorkGraph, n: &Node, r: resource::Kind, priors: &Priors) -> Option<Shape> {
     let own = n.takes.get(&r).cloned().unwrap_or_default();
     let kind = n.kind.as_deref();
     let known = kind
@@ -97,7 +97,7 @@ pub fn shape(g: &WorkGraph, n: &Node, r: Resource, priors: &Priors) -> Option<Sh
     Some(Shape {
         peak: Size::Fitted(own.peak(weight).or(known.peak)?),
         rise: own.rise.or(known.rise).unwrap_or(1.0),
-        stays: own.stays.or(known.stays).unwrap_or(r.stays()),
+        stays: own.stays.or(known.stays).unwrap_or(resource::stays(r)),
         cleanup: own.after(weight).or(known.after).map(|after| Cleanup {
             after: Size::Fitted(after),
             leaves: own.leaves().or(known.leaves).unwrap_or(0.0),
@@ -126,12 +126,16 @@ pub(crate) fn problems(g: &WorkGraph) -> Vec<String> {
 /// One `takes` entry; `over` is the kind's, whose parts it replaces.
 fn one(
     of: &str,
-    r: Resource,
+    r: resource::Kind,
     t: &ResourceTakes,
     over: Option<&ResourceTakes>,
     out: &mut Vec<String>,
 ) {
     let mut bad = |m: String| out.push(format!("{of}: takes {} {m}", r.word()));
+    if !resource::in_graph(r) {
+        bad("is not planned: an account has no takes in a graph yet; leave it out".into());
+        return;
+    }
     if *t == ResourceTakes::default() {
         bad("says nothing; give it a median and a p90, or leave it out".into());
     }

@@ -5322,7 +5322,7 @@ The work graph (43) plans who does what and when, and its shadow, the actual lay
 
 ### 53.1 What a node takes
 
-For each of disk (GiB), memory (GiB) and processor (cores), a node has a **shape** over its run:
+For each of disk (GiB), memory (GiB) and processor (cores), a node has a **shape** over its run. These are kinds of the one list of resources, `foremain_core::resource::Kind`, that the line for room hands out (52.10); its fourth kind, `account`, has no takes in a graph yet, and `validate` refuses `takes: account`.
 
 | Part | Meaning | When nothing else is known |
 |---|---|---|
@@ -5343,7 +5343,7 @@ kinds:
       memory: {median: 6, p90: 10, rise: 0.2}
 ```
 
-**Learning.** The peak and the cleanup delay are log-normal and are updated as the kind's durations are ([workgraph.md](workgraph.md), `Fit::update`): the stated prior counts as `weight` runs, and each measured run adds one. `rise`, `stays` and `leaves` are the medians of the last 20 measured runs. A run counts only when it was measured at least five times before its end and once within 20 minutes after it, and none of its readings failed. It begins with its first reading, its peak is reached at the first reading of 95% of the most that was read, and its cleanup has come when no more than half of what stayed is left. A kind without a stated peak takes its first run as the prior, with weight 1 and a P90 of twice the median. A cleanup nobody stated is planned when more than half of the last 20 runs had one. The record of a measured run carries the date and the tool version, and loses weight with age as a runtime prior does (44.1), because a tool's use changes with its releases.
+**Learning.** The peak and the cleanup delay are log-normal and are updated as the kind's durations are ([workgraph.md](workgraph.md), `Fit::update`): the stated prior counts as `weight` runs, and each measured run adds one. `rise`, `stays` and `leaves` are the medians of the last 20 measured runs. A run counts only when it was measured at least five times before its end and once within 20 minutes after it, and none of its readings failed. It begins with its first reading, its peak is reached at the first reading of 95% of the most that was read, and its cleanup has come when no more than half of what stayed is left. A kind without a stated peak takes its first run as the prior, with a P90 of twice the median, weighing what its age leaves it like every later run. A cleanup nobody stated is planned when more than half of the last 20 runs had one. The record of a measured run carries the date and the tool version, and loses weight with age as a runtime prior does (44.1), because a tool's use changes with its releases.
 
 ### 53.2 The planned curve of a machine
 

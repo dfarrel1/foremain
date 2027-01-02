@@ -37,7 +37,7 @@ nodes:
 /// The curve of the one machine `free` room, through every step a caller
 /// takes.
 fn planned(
-    r: Resource,
+    r: Kind,
     free: f64,
     rows: &[Measure],
     holds: &[Hold],
@@ -79,7 +79,7 @@ fn about(a: f64, b: f64) -> bool {
     (a - b).abs() < 0.1
 }
 
-fn row(r: Resource, amount: f64, at: i64, after_end: Option<i64>) -> Measure {
+fn row(r: Kind, amount: f64, at: i64, after_end: Option<i64>) -> Measure {
     Measure {
         of: "room-second".into(),
         by: By::Lease,
@@ -94,14 +94,14 @@ fn row(r: Resource, amount: f64, at: i64, after_end: Option<i64>) -> Measure {
 #[test]
 fn a_node_that_starts_late_takes_its_room_late() {
     let on_time = planned(
-        Resource::Disk,
+        Kind::Disk,
         40.0,
         &[],
         &[],
         &[("first", T0)],
         &[("second", T0)],
     );
-    let late = planned(Resource::Disk, 40.0, &[], &[], &[], &[("first", T0)]);
+    let late = planned(Kind::Disk, 40.0, &[], &[], &[], &[("first", T0)]);
     assert!(
         about(at(&on_time, T0 + H), 30.0),
         "{}",
@@ -119,25 +119,25 @@ fn a_lease_and_its_node_are_one_claim_in_the_plan_and_in_the_reading() {
     let ready = [("second", T0 - 30 * M)];
     let done = [("first", T0 - 30 * M)];
     let rows = [
-        row(Resource::Disk, 4.0, T0 - 30 * M, None),
-        row(Resource::Disk, 4.0, T0, None),
+        row(Kind::Disk, 4.0, T0 - 30 * M, None),
+        row(Kind::Disk, 4.0, T0, None),
     ];
     let m = Measured::new(&rows);
     let hold = Hold {
         id: "room-second".into(),
         on: "host-a".into(),
-        node: m.owner(Resource::Disk, "room-second", T0).map(Into::into),
+        node: m.owner(Kind::Disk, "room-second", T0).map(Into::into),
         used: 4.0,
         still: 20.0,
         ends: None,
     };
-    let reading = m.reading(Resource::Disk, T0, 40.0);
+    let reading = m.reading(Kind::Disk, T0, 40.0);
     assert_eq!(
         reading.used,
         BTreeMap::from([("site/second".to_owned(), Some(4.0))])
     );
-    let alone = planned(Resource::Disk, 40.0, &rows, &[], &done, &ready);
-    let both = planned(Resource::Disk, 40.0, &rows, &[hold], &done, &ready);
+    let alone = planned(Kind::Disk, 40.0, &rows, &[], &done, &ready);
+    let both = planned(Kind::Disk, 40.0, &rows, &[hold], &done, &ready);
     assert_eq!(alone, both);
     // 6 of its 10 are still to come, not 10 and not the lease's 20.
     assert!(
@@ -148,7 +148,7 @@ fn a_lease_and_its_node_are_one_claim_in_the_plan_and_in_the_reading() {
 }
 
 /// `second` ended `ago` seconds before now and holds 10 since.
-fn over(r: Resource, ago: i64) -> Vec<Measure> {
+fn over(r: Kind, ago: i64) -> Vec<Measure> {
     vec![
         row(r, 10.0, T0 - ago - H, None),
         row(r, 10.0, T0 - ago, Some(0)),
@@ -158,7 +158,7 @@ fn over(r: Resource, ago: i64) -> Vec<Measure> {
 
 #[test]
 fn an_overdue_cleanup_is_shown_and_not_counted_on() {
-    for r in Resource::ALL {
+    for r in resource::IN_GRAPH {
         // Also when the node is not done yet: its run is over.
         for done in [
             vec![("first", T0 - 5 * H)],
@@ -178,12 +178,12 @@ fn an_overdue_cleanup_is_shown_and_not_counted_on() {
 
 #[test]
 fn a_cleanup_that_came_is_not_planned_again() {
-    let mut rows = over(Resource::Disk, 20 * M);
-    rows.push(row(Resource::Disk, 2.0, T0, Some(20 * M)));
+    let mut rows = over(Kind::Disk, 20 * M);
+    rows.push(row(Kind::Disk, 2.0, T0, Some(20 * M)));
     rows[2].at -= M;
     rows[2].after_end = Some(19 * M);
     let c = planned(
-        Resource::Disk,
+        Kind::Disk,
         33.0,
         &rows,
         &[],
@@ -197,7 +197,7 @@ fn a_cleanup_that_came_is_not_planned_again() {
 #[test]
 fn a_done_node_nobody_measured_has_nothing_to_give_back() {
     let c = planned(
-        Resource::Disk,
+        Kind::Disk,
         25.0,
         &[],
         &[],
@@ -221,8 +221,8 @@ fn every_resource_has_the_same_curve_and_its_own_margin() {
             &[("second", T0 - 10 * M)],
         )
     };
-    let disk = of(Resource::Disk);
-    for r in Resource::ALL {
+    let disk = of(Kind::Disk);
+    for r in resource::IN_GRAPH {
         let c = of(r);
         assert_eq!(c, disk);
         // 0.7 under the plan, three readings in a row.
@@ -237,7 +237,7 @@ fn every_resource_has_the_same_curve_and_its_own_margin() {
             last = w.look(&c, &seen, t, &Rule::of(r));
         }
         let raised = matches!(last, Look::Raised(Off::Level { .. }));
-        assert_eq!(raised, r == Resource::Processor, "{r:?}: {last:?}");
+        assert_eq!(raised, r == Kind::Processor, "{r:?}: {last:?}");
     }
 }
 
@@ -255,7 +255,7 @@ fn planned_and_measured_use_stand_side_by_side_on_the_node() {
             .into(),
         ..Status::default()
     };
-    let mut rows = over(Resource::Disk, 2 * H);
+    let mut rows = over(Kind::Disk, 2 * H);
     rows[0].amount = Some(12.0);
     lay(&g, &mut s, &priors, &Measured::new(&rows));
     assert_eq!(s.nodes[0].uses, Vec::new());

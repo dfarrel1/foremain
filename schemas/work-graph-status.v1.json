@@ -610,6 +610,31 @@
         "until"
       ]
     },
+    "Kind": {
+      "description": "A kind of resource. Amounts of a kind are whole units: bytes for disk and\nmemory, thousandths of a core for the processor, one for an account's\nsession.",
+      "oneOf": [
+        {
+          "description": "Room on a file system.",
+          "type": "string",
+          "const": "disk"
+        },
+        {
+          "description": "Memory.",
+          "type": "string",
+          "const": "memory"
+        },
+        {
+          "description": "Processor time.",
+          "type": "string",
+          "const": "processor"
+        },
+        {
+          "description": "Sessions of an account.",
+          "type": "string",
+          "const": "account"
+        }
+      ]
+    },
     "KindStatus": {
       "description": "One kind of work in the status.",
       "type": "object",
@@ -1010,7 +1035,7 @@
         },
         "resource": {
           "description": "The resource.",
-          "$ref": "#/$defs/Resource"
+          "$ref": "#/$defs/Kind"
         }
       },
       "required": [
@@ -1329,26 +1354,6 @@
         "p10",
         "p50",
         "p90"
-      ]
-    },
-    "Resource": {
-      "description": "Something a node takes from its machine.",
-      "oneOf": [
-        {
-          "description": "Disk, GiB.",
-          "type": "string",
-          "const": "disk"
-        },
-        {
-          "description": "Memory, GiB.",
-          "type": "string",
-          "const": "memory"
-        },
-        {
-          "description": "Processor, cores.",
-          "type": "string",
-          "const": "processor"
-        }
       ]
     },
     "RootCause": {

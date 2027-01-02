@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use super::measured::{FRESH, Measured, Series};
 use super::quantile;
-use super::resource::Resource;
+use super::resource::{self, Kind};
 use super::takes::weight;
 use crate::WorkGraph;
 use crate::dist::Fit;
@@ -31,7 +31,7 @@ pub struct Run {
     /// The node, `<program>/<node id>`.
     pub node: String,
     /// The resource.
-    pub resource: Resource,
+    pub resource: Kind,
     /// When it ended, Unix seconds.
     pub ended: i64,
     /// Version of the tool that ran, when known.
@@ -79,7 +79,7 @@ pub struct Runs {
     /// To learn from.
     pub runs: Vec<Run>,
     /// Not to learn from, by node and resource.
-    pub left_out: BTreeMap<(String, Resource), LeftOut>,
+    pub left_out: BTreeMap<(String, Kind), LeftOut>,
 }
 
 /// The finished runs in `m` of the nodes of `g`. `tools` is the version in
@@ -89,7 +89,7 @@ pub fn runs(g: &WorkGraph, m: &Measured, tools: &BTreeMap<String, String>) -> Ru
     let mut out = Runs::default();
     for n in &g.nodes {
         let node = g.full_id(&n.id);
-        for r in Resource::ALL {
+        for r in resource::IN_GRAPH {
             let Some(s) = m.series(r, &node) else {
                 continue;
             };
@@ -185,11 +185,11 @@ pub struct Known {
 
 /// What is known of every kind of a graph.
 #[derive(Debug, Clone, Default, PartialEq)]
-pub struct Priors(BTreeMap<(String, Resource), Known>);
+pub struct Priors(BTreeMap<(String, Kind), Known>);
 
 impl Priors {
     /// Of one resource of a kind.
-    pub fn get(&self, kind: &str, r: Resource) -> Option<&Known> {
+    pub fn get(&self, kind: &str, r: Kind) -> Option<&Known> {
         self.0.get(&(kind.to_owned(), r))
     }
 }
@@ -201,7 +201,7 @@ impl Priors {
 pub fn learn(g: &WorkGraph, runs: &[Run], tools: &BTreeMap<String, String>, now: i64) -> Priors {
     let mut out = BTreeMap::new();
     for (name, kind) in &g.kinds {
-        for r in Resource::ALL {
+        for r in resource::IN_GRAPH {
             let stated = kind.takes.get(&r).cloned().unwrap_or_default();
             let runs = of_kind(runs, name, r);
             if runs.is_empty() && !kind.takes.contains_key(&r) {
@@ -242,7 +242,7 @@ pub fn learn(g: &WorkGraph, runs: &[Run], tools: &BTreeMap<String, String>, now:
 
 /// The runs of one kind and resource, oldest first. Of two records of one
 /// run the one that saw its cleanup is kept.
-fn of_kind<'a>(runs: &'a [Run], kind: &str, r: Resource) -> Vec<&'a Run> {
+fn of_kind<'a>(runs: &'a [Run], kind: &str, r: Kind) -> Vec<&'a Run> {
     let mut out: BTreeMap<(i64, &str), &Run> = BTreeMap::new();
     for run in runs.iter().filter(|x| x.kind == kind && x.resource == r) {
         let kept = out.entry((run.ended, &run.node)).or_insert(run);
@@ -254,13 +254,13 @@ fn of_kind<'a>(runs: &'a [Run], kind: &str, r: Resource) -> Vec<&'a Run> {
 }
 
 /// The stated prior with the runs laid on it; without one, the first run is
-/// the prior and counts as one.
+/// the prior and counts as what its age leaves it, as every other run does.
 fn update(stated: Option<Fit>, runs: &[(f64, f64)]) -> Option<Fit> {
     if let Some(prior) = stated {
         return Some(prior.update_weighted(runs));
     }
-    let ((first, _), rest) = runs.split_first()?;
-    Some(Fit::around(*first, first * ONE_RUN_SPREAD, 1.0).update_weighted(rest))
+    let ((first, weight), rest) = runs.split_first()?;
+    Some(Fit::weighing(*first, first * ONE_RUN_SPREAD, *weight).update_weighted(rest))
 }
 
 /// What a run still weighs, by its age in whole days and its tool.

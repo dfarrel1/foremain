@@ -31,7 +31,7 @@ nodes:
 }
 
 /// One reading every ten minutes: `during` the run, then `after` it.
-fn day(node: &str, r: Resource, during: &[Option<f64>], after: &[Option<f64>]) -> Vec<Measure> {
+fn day(node: &str, r: Kind, during: &[Option<f64>], after: &[Option<f64>]) -> Vec<Measure> {
     let end = T0 + 10 * M * during.len() as i64;
     during
         .iter()
@@ -66,7 +66,7 @@ fn near(a: f64, b: f64) -> bool {
 
 #[test]
 fn a_run_gives_its_peak_rise_stays_and_cleanup() {
-    for r in Resource::ALL {
+    for r in resource::IN_GRAPH {
         let rows = day(
             "a",
             r,
@@ -91,39 +91,35 @@ fn a_failed_thin_or_open_run_is_named_and_teaches_nothing() {
     let five = some(&[1.0, 2.0, 3.0, 4.0, 5.0]);
     let mut failed = five.clone();
     failed[2] = None;
-    let mut late = day("a", Resource::Disk, &five, &some(&[5.0]));
+    let mut late = day("a", Kind::Disk, &five, &some(&[5.0]));
     late[5].at += 3 * H;
     late[5].after_end = Some(3 * H);
     for (name, rows, why) in [
-        (
-            "no end",
-            day("a", Resource::Disk, &five, &[]),
-            LeftOut::Running,
-        ),
+        ("no end", day("a", Kind::Disk, &five, &[]), LeftOut::Running),
         (
             "a failed reading",
-            day("a", Resource::Disk, &failed, &some(&[5.0])),
+            day("a", Kind::Disk, &failed, &some(&[5.0])),
             LeftOut::Failed,
         ),
         (
             "a failed reading after the end",
-            day("a", Resource::Disk, &five, &[Some(5.0), None]),
+            day("a", Kind::Disk, &five, &[Some(5.0), None]),
             LeftOut::Failed,
         ),
         (
             "four readings",
-            day("a", Resource::Disk, &five[..4], &some(&[5.0])),
+            day("a", Kind::Disk, &five[..4], &some(&[5.0])),
             LeftOut::Thin,
         ),
         ("its end read hours later", late, LeftOut::Thin),
         (
             "nothing held",
-            day("a", Resource::Disk, &some(&[0.0; 5]), &some(&[0.0])),
+            day("a", Kind::Disk, &some(&[0.0; 5]), &some(&[0.0])),
             LeftOut::Nothing,
         ),
         (
             "no kind",
-            day("d", Resource::Disk, &five, &some(&[5.0])),
+            day("d", Kind::Disk, &five, &some(&[5.0])),
             LeftOut::NoKind,
         ),
     ] {
@@ -143,7 +139,7 @@ fn the_same_recorded_day_gives_the_same_priors_on_every_run() {
     let g = graph();
     let mut rows = Vec::new();
     for (node, top) in [("a", 20.0), ("b", 24.0), ("c", 3.0)] {
-        for r in [Resource::Disk, Resource::Memory] {
+        for r in [Kind::Disk, Kind::Memory] {
             let during: Vec<Option<f64>> =
                 (1..=6).map(|i| Some(top * f64::from(i) / 6.0)).collect();
             rows.extend(day(node, r, &during, &some(&[top, top, 0.0])));
@@ -164,7 +160,7 @@ fn the_same_recorded_day_gives_the_same_priors_on_every_run() {
     assert_eq!(learned(&rows), first);
 
     // And it has learned: the stated median of 9 moves towards 20 and 24.
-    let disk = first.get("build", Resource::Disk).unwrap();
+    let disk = first.get("build", Kind::Disk).unwrap();
     assert_eq!(disk.runs, 2);
     let median = disk.peak.unwrap().quantile(0.5);
     assert!(median > 9.0 && median < 20.0, "{median}");
@@ -174,7 +170,7 @@ fn run(i: i64, peak: f64, cleanup: Option<(f64, f64)>) -> Run {
     Run {
         kind: "build".into(),
         node: format!("site/n{i}"),
-        resource: Resource::Disk,
+        resource: Kind::Disk,
         ended: T0 + i,
         tool: Some("1.0".into()),
         peak,
@@ -185,15 +181,15 @@ fn run(i: i64, peak: f64, cleanup: Option<(f64, f64)>) -> Run {
 }
 
 #[test]
-fn a_kind_without_a_prior_takes_its_first_run_as_one() {
+fn a_kind_without_a_prior_takes_its_first_run_as_the_prior() {
     let g = graph();
-    assert_eq!(learn(&g, &[], &none(), T0).get("new", Resource::Disk), None);
+    assert_eq!(learn(&g, &[], &none(), T0).get("new", Kind::Disk), None);
     let first = Run {
         kind: "new".into(),
         ..run(0, 0.5, Some((600.0, 0.0)))
     };
     let p = learn(&g, std::slice::from_ref(&first), &none(), T0);
-    let k = p.get("new", Resource::Disk).unwrap();
+    let k = p.get("new", Kind::Disk).unwrap();
     let peak = k.peak.unwrap();
     assert!((peak.quantile(0.5) - 0.5).abs() < 1e-6, "{peak:?}");
     assert!(near(peak.kappa, 1.0));
@@ -206,11 +202,40 @@ fn a_kind_without_a_prior_takes_its_first_run_as_one() {
         ..first.clone()
     };
     let p = learn(&g, &[second, first], &none(), T0);
-    let peak = p.get("new", Resource::Disk).unwrap().peak.unwrap();
+    let peak = p.get("new", Kind::Disk).unwrap().peak.unwrap();
     assert!(
         (peak.quantile(0.5) - 1.0).abs() < 1e-6,
         "the middle of 0.5 and 2"
     );
+}
+
+#[test]
+fn a_first_run_without_a_prior_ages_as_every_other_run() {
+    let g = graph();
+    let now = T0 + 300 * DAY;
+    let of = |i: i64, ended: i64, peak: f64| Run {
+        kind: "new".into(),
+        ended,
+        ..run(i, peak, None)
+    };
+    // 300 days old and 100 GiB, then three of this week at 2 GiB.
+    let runs = [
+        of(0, T0, 100.0),
+        of(1, now - 3 * DAY, 2.0),
+        of(2, now - 2 * DAY, 2.0),
+        of(3, now - DAY, 2.0),
+    ];
+    let peak = learn(&g, &runs, &none(), now)
+        .get("new", Kind::Disk)
+        .unwrap()
+        .peak
+        .unwrap();
+    // Each weighs 2^(-days/30): the first 2^-10 of a run, so this week's
+    // three decide.
+    let week: f64 = [3.0f64, 2.0, 1.0].iter().map(|d| (-d / 30.0).exp2()).sum();
+    assert!(near(peak.kappa, week + (-10.0f64).exp2()), "{peak:?}");
+    let median = peak.quantile(0.5);
+    assert!((median - 2.0).abs() < 0.01, "{median}");
 }
 
 #[test]
@@ -219,7 +244,7 @@ fn a_run_weighs_less_with_age_and_after_a_new_tool() {
     let kappa = |days: i64, tool: &str| {
         let tools = BTreeMap::from([("build".to_owned(), tool.to_owned())]);
         let p = learn(&g, &[run(0, 20.0, None)], &tools, T0 + days * DAY);
-        p.get("build", Resource::Disk).unwrap().peak.unwrap().kappa
+        p.get("build", Kind::Disk).unwrap().peak.unwrap().kappa
     };
     // The stated prior counts as the kind's weight, 4.
     assert!(near(kappa(0, "1.0"), 5.0));
@@ -242,7 +267,7 @@ fn the_shares_are_the_medians_of_the_last_twenty_runs() {
     // One odd run moves no median.
     v[39].rise = 1.0;
     let p = learn(&g, &v, &none(), T0);
-    let k = p.get("build", Resource::Disk).unwrap();
+    let k = p.get("build", Kind::Disk).unwrap();
     assert_eq!(k.runs, 40);
     assert_eq!(
         (k.rise, k.stays, k.leaves),
@@ -261,7 +286,7 @@ fn a_cleanup_nobody_stated_is_planned_when_most_runs_had_one() {
             })
             .collect();
         let p = learn(&g, &v, &none(), T0);
-        let k = p.get("new", Resource::Disk).unwrap();
+        let k = p.get("new", Kind::Disk).unwrap();
         assert_eq!(k.after.is_some(), planned, "{cleaned} of {of}");
     }
 }
@@ -271,7 +296,7 @@ fn a_run_recorded_again_after_its_cleanup_counts_once() {
     let g = graph();
     let v = [run(0, 20.0, None), run(0, 20.0, Some((900.0, 0.0)))];
     let p = learn(&g, &v, &none(), T0);
-    let k = p.get("build", Resource::Disk).unwrap();
+    let k = p.get("build", Kind::Disk).unwrap();
     assert_eq!(k.runs, 1);
     assert!(near(k.after.unwrap().kappa, 5.0), "its cleanup is learned");
 }

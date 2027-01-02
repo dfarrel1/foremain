@@ -26,7 +26,7 @@ fn done(id: &str, more: &str) -> String {
 }
 
 /// The shape of the graph's first node, from the file alone.
-fn stated(g: &WorkGraph, r: Resource) -> Option<Shape> {
+fn stated(g: &WorkGraph, r: resource::Kind) -> Option<Shape> {
     shape(g, &g.nodes[0], r, &learn(g, &[], &BTreeMap::new(), 0))
 }
 
@@ -39,17 +39,17 @@ fn a_node_takes_what_its_kind_states_and_the_defaults_for_the_rest() {
     let (g, text) = graph(&done("a", ", kind: build"));
     assert_eq!(validate::problems(&g, &text), Vec::<String>::new());
 
-    let disk = stated(&g, Resource::Disk).unwrap();
+    let disk = stated(&g, resource::Kind::Disk).unwrap();
     assert!(near(disk.peak.quantile(0.5), 9.0) && near(disk.peak.quantile(0.9), 14.0));
     assert!(near(disk.rise, 0.8) && near(disk.stays, 1.0));
     let c = disk.cleanup.unwrap();
     assert!(near(c.after.quantile(0.5), 600.0) && near(c.after.quantile(0.9), 3600.0));
     assert!(near(c.leaves, 0.0));
 
-    let memory = stated(&g, Resource::Memory).unwrap();
+    let memory = stated(&g, resource::Kind::Memory).unwrap();
     assert!(near(memory.stays, 0.0), "memory goes with the process");
     assert_eq!(memory.cleanup, None);
-    assert_eq!(stated(&g, Resource::Processor), None);
+    assert_eq!(stated(&g, resource::Kind::Processor), None);
 }
 
 #[test]
@@ -57,7 +57,7 @@ fn a_node_replaces_its_kind_part_by_part() {
     let more = ", kind: build, takes: {disk: {median: 0.2, p90: 0.5, cleanup: {leaves: 0.25}}}";
     let (g, text) = graph(&done("a", more));
     assert_eq!(validate::problems(&g, &text), Vec::<String>::new());
-    let s = stated(&g, Resource::Disk).unwrap();
+    let s = stated(&g, resource::Kind::Disk).unwrap();
     // Its own peak, also under one unit, and its own share left.
     assert!(near(s.peak.quantile(0.5), 0.2) && near(s.peak.quantile(0.9), 0.5));
     let c = s.cleanup.unwrap();
@@ -75,7 +75,7 @@ fn a_graph_without_takes_reads_and_writes_as_before() {
     let g = WorkGraph::parse(&text).unwrap();
     assert_eq!(validate::problems(&g, &text), Vec::<String>::new());
     assert!(!serde_json::to_string(&g).unwrap().contains("takes"));
-    for r in Resource::ALL {
+    for r in resource::IN_GRAPH {
         assert_eq!(stated(&g, r), None);
     }
 }
@@ -133,4 +133,16 @@ fn a_mistake_in_a_kind_names_the_kind_and_an_unknown_resource_does_not_parse() {
     let text = KINDS.to_owned() + &done("a", ", takes: {tape: {median: 1, p90: 2}}");
     let e = WorkGraph::parse(&text).unwrap_err();
     assert!(e.contains("tape") && e.contains("processor"), "{e}");
+}
+
+#[test]
+fn an_account_is_a_kind_of_resource_with_no_takes_in_a_graph_yet() {
+    let text = KINDS.to_owned() + &done("a", ", takes: {account: {median: 1, p90: 2}}");
+    let g = WorkGraph::parse(&text).unwrap();
+    assert_eq!(
+        validate::problems(&g, &text),
+        [
+            "node a: takes account is not planned: an account has no takes in a graph yet; leave it out"
+        ]
+    );
 }
